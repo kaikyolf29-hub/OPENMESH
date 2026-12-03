@@ -15,6 +15,8 @@ interface ou config, e sinalize no PR.
 | D7 | Inglês é o idioma padrão; PT-BR completo; nada de texto fixo no código | Complemento i18n |
 | D8 | Docs de planejamento em PT-BR; código, identificadores, commits e comentários em inglês | Este plano |
 | D3 | Contrato do Ignis: API local compatível com OpenAI em `127.0.0.1:11470` + rotas `/motor/*` (saúde em `/motor/versao`, métricas em `/motor/estado`), API versão 1. Resumo em SPEC.md 6.1 | Repositório do Ignis (`CONTRATO_VALKODE.md`) |
+| D13 | O Ignis roda **por dentro do OpenMesh Desktop, invisível** (`ignis-cli servir` embutido como sidecar); a pessoa não instala o Ignis separado. Mudanças necessárias no Ignis são pedidas por prompt ao chat do Ignis | Kaiky |
+| D14 | Voz local: avisar a licença não comercial do OmniVoice e oferecer opções de uso comercial, com interruptor "só uso comercial" | Kaiky |
 
 ## Pendentes
 
@@ -25,5 +27,4 @@ interface ou config, e sinalize no PR.
 | D9 | Onde mora o código Pro (`packages/pro-features`, `packages/ui`, `apps/*`): neste repo público com licença comercial, ou num repo privado separado | Este repo, com licença comercial nas pastas Pro (modelo usado por vários projetos open core); mais simples para os dois agentes | Nada até a F2 |
 | D10 | Licença do Core: MIT ou Apache-2.0 | Apache-2.0 (inclui concessão de patentes) | F1-12 |
 | D11 | Nome do "App Principal" para o selo de cross-promotion e o bônus de licença | — | F5-04, F7-02 (usar placeholder até lá) |
-| D13 | Como o Desktop Pro integra o Ignis: reaproveitar/instalar o app oficial do Ignis, ou rodar o núcleo do Ignis sem janela dentro do OpenMesh | App oficial (já tem bandeja, atualizador e auto-otimização; evita dois motores na mesma placa) | F4-04 |
 | D12 | Este repositório é **público**. O SPEC inclui preços e estratégia comercial. Manter público? | Manter (preço vai estar na landing de qualquer jeito) | — |

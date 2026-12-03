@@ -161,7 +161,9 @@ Fonte: `CONTRATO_VALKODE.md` (API versão 1) e `ESTADO.md` do repositório do Ig
   intenção `code`); `deep`/`max` → o maior que roda na placa, mas abaixo dos provedores de nuvem
   fortes na ordem padrão.
 - **Licença de voz:** o OmniVoice (voz e clonagem) é CC BY-NC 4.0, uso não comercial. O
-  OpenMesh deve avisar isso ao oferecer voz local.
+  OpenMesh avisa isso ao oferecer voz local e também oferece **opções de voz com licença que
+  permite uso comercial** (ex.: Kokoro-82M, Apache-2.0), com um interruptor "só licenças de uso
+  comercial" que esconde e bloqueia as opções não comerciais.
 
 ## 7. Trava de Gastos (Hard Spending Cap) — Pro
 
@@ -226,11 +228,12 @@ Comandos mínimos: `om serve`, `om models`, `om status`, `om logs`, `om config -
 
 ### 10.2 Desktop (Pro)
 App gráfico Tauri que roda o servidor local, guarda chaves no cofre do sistema (Keychain,
-Credential Manager, Secret Service) e traz o **Ignis integrado**: se o Ignis já está instalado
-ou aberto, o OpenMesh usa esse; se não está, instala o Ignis oficial com um clique (conferindo o
-SHA-256 da release). A detecção de placa e a auto-otimização (CPUs Intel/AMD, GPUs NVIDIA, AMD
-incluindo RX 580 8 GB, Intel) são do próprio Ignis: o OpenMesh lê e mostra, não refaz. No
-macOS, enquanto o Ignis não tiver versão, a linha local usa Ollama. Instaladores assinados
+Credential Manager, Secret Service) e traz o **Ignis rodando por dentro, invisível**: a pessoa
+instala só o OpenMesh e nunca vê o app do Ignis. O OpenMesh empacota o `ignis-cli` (fixado numa
+versão do Ignis) e roda `ignis-cli servir` em modo embutido como processo filho. A detecção de
+placa e a auto-otimização (CPUs Intel/AMD, GPUs NVIDIA, AMD incluindo RX 580 8 GB, Intel) são do
+próprio Ignis: o OpenMesh lê e mostra, não refaz. No macOS, enquanto o Ignis não tiver versão, a
+linha local usa Ollama. Instaladores assinados
 `.exe`, `.AppImage`/`.deb` (e `.dmg` depois) com auto-update. Funciona
 100% offline após ativar a licença.
 
@@ -266,7 +269,7 @@ sincronizar perfis e travas entre os dois, ou manter tudo offline no Desktop.
 | Roteamento básico BYOK | Sim, via arquivo/CLI | Sim, com interface visual |
 | Nomes virtuais (Modal, Titan, Studio) | Sim | Sim |
 | Fallback básico + circuit breaker | Sim | Sim |
-| Ignis | Conexão com Ignis já instalado | Instalado e gerenciado pelo app, com status no dashboard |
+| Ignis | Conexão com Ignis já instalado | Embutido e invisível, gerenciado pelo app |
 | Versão Web (site + chave na nuvem) | Não | Sim |
 | App Desktop 1-clique | Não (build manual) | Sim |
 | Trava de Gastos | Não | Sim |

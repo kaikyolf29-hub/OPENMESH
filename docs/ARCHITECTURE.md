@@ -153,14 +153,15 @@ Contrato completo em [SPEC.md seção 6.1](./SPEC.md) (vem do `CONTRATO_VALKODE.
   leitura dos campos `ignis.*` de `/v1/models`, mapeamento dos erros próprios
   (`ocupado`, `motor_sem_resposta`, `ignis_pausado`, `sem_motor`, `sem_modelo`) para `FailureKind`,
   e `readQuota` substituído por um "estado" (fase, modelo carregado, contexto).
-- **Desktop Pro:** o Ignis continua sendo **o app oficial do Ignis**, com bandeja e
-  atualizador próprios. O OpenMesh Desktop (1) procura um Ignis aberto (`/motor/versao`) ou
-  instalado; (2) se não houver, baixa o instalador oficial da última release do Ignis para o
-  sistema e confere pelo `SHA256SUMS.txt`; (3) abre o Ignis se estiver fechado. Assim não há
-  dois motores disputando a placa e a porta 11470, e os modelos não são baixados duas vezes.
-  Alternativa em aberto (DECISIONS D13): rodar o núcleo do Ignis sem janela
-  (`ignis-cli servir`, ou o crate `ignis-core` linkado no Tauri do OpenMesh) para quem não quer
-  o app do Ignis separado.
+- **Desktop Pro: Ignis embutido e invisível** (decisão D13). O app `apps/desktop` empacota o
+  binário `ignis-cli` de uma tag fixada do Ignis (compilado no CI do OpenMesh a partir do repo do
+  Ignis) como sidecar do Tauri e roda `ignis-cli servir` em modo embutido: pasta de dados dentro
+  da pasta do OpenMesh, porta livre informada numa linha JSON no stdout, sem bandeja, sem
+  atualizador próprio, encerrando junto com o OpenMesh. O OpenMesh atualiza o Ignis trocando o
+  binário nas próprias atualizações. Os motores llama.cpp continuam sendo baixados pelo Ignis
+  sob demanda (etapa "preparando o motor local" no primeiro uso do OpenMesh).
+  O que o Ignis ainda precisa ganhar para isso está em
+  [docs/ignis/PROMPT_IGNIS_EMBUTIDO.md](./ignis/PROMPT_IGNIS_EMBUTIDO.md) (tarefa F4-08).
 - **Hardware:** não reimplementar detecção de placa. Ler do Ignis (`/motor/estado`,
   `/motor/relatorio`) e mostrar no Inspetor. CPU% é medido pelo próprio Desktop.
 - **macOS:** sem Ignis por enquanto; a linha local usa o adaptador Ollama.
