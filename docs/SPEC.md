@@ -17,7 +17,7 @@ Virtuais** com nome fixo, três fontes de execução:
 
 1. **APIs públicas/gratuitas** (NVIDIA NIM, OpenCode, Groq, Google AI Studio, GitHub Models, etc.).
 2. **APIs pagas do próprio usuário** (OpenAI, Anthropic, Google Gemini), no modelo BYOK (Bring Your Own Key).
-3. **Ignis**, o motor de IA local do projeto (modelos locais via Ollama, GGUF e runtimes otimizados).
+3. **Ignis**, o motor de IA local do próprio Kaiky ([kaikydev1-jpg/Ignis](https://github.com/kaikydev1-jpg/Ignis)): roda modelos GGUF no computador pelo llama.cpp, escolhendo sozinho o melhor motor da placa (ROCm, CUDA, Vulkan ou processador), e atende por uma API local compatível com a OpenAI. Detalhes na seção 6.1.
 
 O cliente (um app estilo ChatGPT/Claude Code, um terminal, qualquer ferramenta compatível
 com a API da OpenAI) enxerga só o nome do Modelo Virtual e o Nível de Esforço. A troca de
@@ -28,7 +28,7 @@ OpenMesh existe em três formas, que compartilham o mesmo núcleo:
 | Forma | O que é | Camada comercial |
 |---|---|---|
 | **CLI / servidor local** (`openmesh`, alias `om`) | Servidor HTTP local compatível com OpenAI, configurado por arquivo | Core (grátis, open source) |
-| **Desktop** (Win/macOS/Linux) | App gráfico com instalador 1-clique, Ignis embutido, dashboard | Pro (licença vitalícia) |
+| **Desktop** (Win/Linux; macOS depois) | App gráfico com instalador 1-clique, Ignis integrado, dashboard | Pro (licença vitalícia) |
 | **Web** (site + nuvem) | Conta, cofre de chaves, chave unificada `om-...`, dashboard | Pro (licença vitalícia) |
 
 ## 2. Identidade oficial
@@ -68,6 +68,8 @@ Comportamento por linha:
 
 O Ignis participa da linha gratuita e também serve de **fallback offline de emergência**
 para qualquer linha de texto quando a internet cai ou todas as APIs pagas ficam sem saldo.
+Ele também oferece voz (OmniVoice) e transcrição (Whisper) locais, que a Studio V1 Max pode
+usar como provedor de áudio gratuito.
 
 ## 4. Níveis de Esforço
 
@@ -125,6 +127,42 @@ rastreio de cotas RPM/TPM/diárias a partir dos headers de rate limit de cada pr
 
 O nome do modelo na resposta ao cliente **nunca muda** durante um fallback.
 
+### 6.1 Ignis como provedor
+
+Fonte: `CONTRATO_VALKODE.md` (API versão 1) e `ESTADO.md` do repositório do Ignis, versão 0.3.1.
+
+- **O que é:** app de bandeja (Tauri 2 + Rust) para Windows e Linux que detecta a placa,
+  baixa só o motor llama.cpp certo para ela, mede qual é o mais rápido, cai para o próximo se
+  um falhar, calcula camadas na placa e contexto pela VRAM livre, e descarrega o modelo depois
+  de 10 min parado. Não depende do Ollama: usa o llama-server oficial e reaproveita modelos já
+  baixados pelo Ollama, Hugging Face ou LM Studio. Ainda **não tem versão para macOS**.
+- **Endereço:** `http://127.0.0.1:11470` (porta configurável, lida em `"porta"` do
+  `config.json` do Ignis: `~/.config/ignis/`, `~/.var/app/io.github.kaikydev1jpg.Ignis/config/ignis/`
+  no Flatpak, `%APPDATA%\ignis\` no Windows). Só aceita `Host` local; sem chave (qualquer valor serve).
+- **Saúde e compatibilidade:** `GET /motor/versao` → `nome: "Ignis"`, `api: 1`, versão do
+  llama.cpp e motor em uso. `api` diferente de 1 = incompatível. Sem resposta = Ignis fechado.
+- **Chat:** `POST /v1/chat/completions` no formato OpenAI, com streaming SSE, `tools`,
+  imagens/áudio (modelos com `mmproj`) e `reasoning_content` separado nos modelos que pensam
+  (desliga com `chat_template_kwargs.enable_thinking: false`, útil no esforço `instant`).
+  Cancelar = fechar a conexão. Header `X-Ignis-Requisicao` identifica o pedido.
+- **Modelos:** `GET /v1/models` traz, por modelo, `ignis.carregado`, `ignis.contexto_carregado`
+  (janela real da conversa), `ignis.embeddings` e `ignis.tipo` (`voz`/`transcricao`). Um modelo
+  carregado por vez: pedir outro espera e troca, o que custa segundos.
+- **Erros mapeados para o roteador:** 409 `ocupado` → tentar outro candidato; 502
+  `motor_sem_resposta` → retry (o Ignis troca de motor sozinho); 503 `ignis_pausado`,
+  `sem_motor`, `sem_modelo` → abrir o circuito e avisar a pessoa (não adianta retry); 404
+  `model_not_found` → atualizar a lista de modelos; 499 `parado` → cancelado pela pessoa.
+- **Métricas:** `GET /motor/estado` traz fase (`parado`/`carregando`/`pronto`/`pausado`...),
+  placa (VRAM total/livre), RAM total/livre, motor em uso, modelo carregado e velocidade
+  (tokens/s de leitura e geração). Uso de CPU não vem do Ignis: o Desktop mede por conta própria.
+- **Como o roteador usa o Ignis:** prefere o modelo já carregado (evita troca lenta),
+  descarta o Ignis quando a conversa passa de `contexto_carregado`, e escolhe o modelo pelo
+  esforço: `instant` → modelo pequeno sem raciocínio; `balanced` → modelo médio (coder para
+  intenção `code`); `deep`/`max` → o maior que roda na placa, mas abaixo dos provedores de nuvem
+  fortes na ordem padrão.
+- **Licença de voz:** o OmniVoice (voz e clonagem) é CC BY-NC 4.0, uso não comercial. O
+  OpenMesh deve avisar isso ao oferecer voz local.
+
 ## 7. Trava de Gastos (Hard Spending Cap) — Pro
 
 Um disjuntor financeiro que intercepta **toda** requisição paga antes do envio.
@@ -180,17 +218,20 @@ Erros seguem o formato de erro da OpenAI, com mensagens vindas do i18n.
 
 ### 10.1 Core (CLI)
 Servidor local, configuração em arquivo (`openmesh.config.json` ou `.yaml`, segredos em
-`.env`), comandos de terminal, conexão **manual** com Ignis ou Ollama já instalados
-(apontando a URL local). Distribuído via `npm` (e, depois, binários).
+`.env`), comandos de terminal, conexão com Ignis ou Ollama já instalados (o Ignis é achado
+sozinho pela porta do `config.json` dele; também dá para apontar a URL à mão). Distribuído via `npm` (e, depois, binários).
 
 Comandos mínimos: `om serve`, `om models`, `om status`, `om logs`, `om config --lang en|pt`,
 `om config set ...`, `om --about` (menção discreta ao ecossistema/app principal).
 
 ### 10.2 Desktop (Pro)
 App gráfico Tauri que roda o servidor local, guarda chaves no cofre do sistema (Keychain,
-Credential Manager, Secret Service), traz o **Ignis embutido** e auto-configura o hardware
-detectado: CPUs Intel/AMD, GPUs NVIDIA, AMD (incluindo 8 GB como RX 580), Intel Arc e Apple
-Silicon. Instaladores assinados `.exe`, `.dmg`, `.AppImage`/`.deb` com auto-update. Funciona
+Credential Manager, Secret Service) e traz o **Ignis integrado**: se o Ignis já está instalado
+ou aberto, o OpenMesh usa esse; se não está, instala o Ignis oficial com um clique (conferindo o
+SHA-256 da release). A detecção de placa e a auto-otimização (CPUs Intel/AMD, GPUs NVIDIA, AMD
+incluindo RX 580 8 GB, Intel) são do próprio Ignis: o OpenMesh lê e mostra, não refaz. No
+macOS, enquanto o Ignis não tiver versão, a linha local usa Ollama. Instaladores assinados
+`.exe`, `.AppImage`/`.deb` (e `.dmg` depois) com auto-update. Funciona
 100% offline após ativar a licença.
 
 ### 10.3 Web (Pro)
@@ -225,7 +266,7 @@ sincronizar perfis e travas entre os dois, ou manter tudo offline no Desktop.
 | Roteamento básico BYOK | Sim, via arquivo/CLI | Sim, com interface visual |
 | Nomes virtuais (Modal, Titan, Studio) | Sim | Sim |
 | Fallback básico + circuit breaker | Sim | Sim |
-| Ignis | Conexão manual (externo) | Embutido e auto-otimizado |
+| Ignis | Conexão com Ignis já instalado | Instalado e gerenciado pelo app, com status no dashboard |
 | Versão Web (site + chave na nuvem) | Não | Sim |
 | App Desktop 1-clique | Não (build manual) | Sim |
 | Trava de Gastos | Não | Sim |
@@ -240,6 +281,8 @@ Licenças sugeridas: Core em MIT ou Apache-2.0. Ver [DECISIONS.md](./DECISIONS.m
 | Tema | Antes | Agora |
 |---|---|---|
 | Nome do motor local | "Iglis" | **Ignis** |
+| O que o Ignis usa por baixo | "Gerencia Ollama" | llama.cpp (llama-server oficial); só reaproveita modelos do Ollama |
+| Plataformas do Ignis | Inclui Apple Silicon | Windows e Linux hoje; macOS ainda não |
 | Nome do produto | Em aberto (NexaRouter, OmniCore, Kora...) | **OpenMesh**, CLI `openmesh` / `om` |
 | Linha paga | Apex P1 Ultra, Prime X1 Pro, Titan Core 1.0... | **Titan T1 Ultra** |
 | Linha multimídia | Forma M1 Studio, Render V1 Ultra... | **Studio V1 Max** |

@@ -146,14 +146,24 @@ cliente ──POST /v1/chat/completions──▶ server
 
 ## 6. Ignis
 
-- Integrado como adaptador `providers/ignis`. No Core, o usuário aponta a URL local
-  manualmente. No Desktop Pro, o Ignis vem como **sidecar** do Tauri, iniciado e monitorado
-  pelo app, com auto-configuração pelo hardware detectado.
-- **Contrato a confirmar com o dono do projeto** (ver DECISIONS.md): protocolo HTTP exposto
-  pelo Ignis (OpenAI-compatível? Ollama-compatível? próprio), endpoint de saúde, endpoint de
-  métricas (VRAM/RAM/CPU) e como ele é distribuído (binário por plataforma).
-- Até a confirmação, o adaptador assume HTTP OpenAI-compatível em URL configurável e trata
-  métricas como opcionais.
+Contrato completo em [SPEC.md seção 6.1](./SPEC.md) (vem do `CONTRATO_VALKODE.md` do Ignis, API versão 1).
+
+- **Adaptador `providers/ignis`** (Core): estende o adaptador OpenAI-compatível com
+  descoberta da porta pelo `config.json` do Ignis, checagem `GET /motor/versao` (`api == 1`),
+  leitura dos campos `ignis.*` de `/v1/models`, mapeamento dos erros próprios
+  (`ocupado`, `motor_sem_resposta`, `ignis_pausado`, `sem_motor`, `sem_modelo`) para `FailureKind`,
+  e `readQuota` substituído por um "estado" (fase, modelo carregado, contexto).
+- **Desktop Pro:** o Ignis continua sendo **o app oficial do Ignis**, com bandeja e
+  atualizador próprios. O OpenMesh Desktop (1) procura um Ignis aberto (`/motor/versao`) ou
+  instalado; (2) se não houver, baixa o instalador oficial da última release do Ignis para o
+  sistema e confere pelo `SHA256SUMS.txt`; (3) abre o Ignis se estiver fechado. Assim não há
+  dois motores disputando a placa e a porta 11470, e os modelos não são baixados duas vezes.
+  Alternativa em aberto (DECISIONS D13): rodar o núcleo do Ignis sem janela
+  (`ignis-cli servir`, ou o crate `ignis-core` linkado no Tauri do OpenMesh) para quem não quer
+  o app do Ignis separado.
+- **Hardware:** não reimplementar detecção de placa. Ler do Ignis (`/motor/estado`,
+  `/motor/relatorio`) e mostrar no Inspetor. CPU% é medido pelo próprio Desktop.
+- **macOS:** sem Ignis por enquanto; a linha local usa o adaptador Ollama.
 
 ## 7. Esquema de dados
 
