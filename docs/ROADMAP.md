@@ -163,7 +163,7 @@ UI compartilhada e app Tauri. Depende das mudanças no Ignis (F4-08, feitas pelo
   - _Pronto quando:_ Gráfico ao vivo de VRAM/RAM/CPU e tokens/s durante uma geração local no Ignis.
 - [ ] **Ativação de licença no Desktop** `F4-06`. Tela de ativação, armazenamento seguro, modo offline, mensagens via i18n.
   - _Pronto quando:_ Ativar uma vez e usar desconectado; revogação respeitada quando online.
-- [ ] **Instaladores assinados e auto-update** `F4-07`. Pipeline de release gerando .exe, .dmg, .AppImage e .deb assinados, com auto-update do Tauri.
+- [ ] **Instaladores e auto-update** `F4-07`. Pipeline de release gerando .exe, .dmg, .AppImage e .deb, com auto-update do Tauri assinado pela chave do atualizador. Sem certificado pago do Windows e da Apple (D22): o instalador do Windows sai sem assinatura e o app do macOS com assinatura ad hoc.
   - _Pronto quando:_ Instalar versão N e atualizar para N+1 automaticamente nas três plataformas.
 
 
