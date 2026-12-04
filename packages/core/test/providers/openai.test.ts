@@ -198,6 +198,20 @@ describe("rate-limit headers and SSE parsing", () => {
     expect(readOpenAIRateLimitHeaders(new Headers())).toBeUndefined();
   });
 
+  it("waits for the latest reset when both counters are exhausted", () => {
+    const now = 1_000_000;
+    const snap = readOpenAIRateLimitHeaders(
+      new Headers({
+        "x-ratelimit-remaining-requests": "0",
+        "x-ratelimit-reset-requests": "1s",
+        "x-ratelimit-remaining-tokens": "0",
+        "x-ratelimit-reset-tokens": "60s",
+      }),
+      now,
+    );
+    expect(snap?.resetAt).toBe(now + 60_000);
+  });
+
   it("handles CRLF split across chunks and multi-line data", async () => {
     const text = "event: a\r\ndata: one\r\ndata: two\r\n\r\ndata: three\n\n";
     const events = [];

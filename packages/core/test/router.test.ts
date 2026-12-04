@@ -381,6 +381,29 @@ describe("review fixes", () => {
     expect(adapter.calls.map((c) => c.model)).toEqual(["big"]);
   });
 
+  it("numbers stream-failure contexts across successive resumes", async () => {
+    const seen: number[] = [];
+    const hooks: RouterHooks = {
+      onStreamFailure: async (ctx) => {
+        seen.push(ctx.attempt);
+        if (seen.length > 2) return undefined;
+        return {
+          candidate: { credentialId: "free", provider: "mock", model: "small", tier: "free" },
+          request: { ...(ctx.request as NormalizedChatRequest), model: "small" },
+        };
+      },
+    };
+    const adapter = mockAdapter("mock", {
+      big: [{ chunks: textChunks("one two three"), failAfter: 1 }],
+      small: [{ chunks: textChunks("two three"), failAfter: 1 }],
+    });
+    const router = routerWith(adapter, config, { hooks });
+    await expect(
+      collect(router.route({ virtualModel: "titan-t1-ultra", request: ask, effort: "balanced" })),
+    ).rejects.toMatchObject({ code: "stream_interrupted" });
+    expect(seen).toEqual([1, 2, 3]);
+  });
+
   it("does not resume on a replacement whose quota is exhausted", async () => {
     const hooks: RouterHooks = {
       onStreamFailure: async (ctx) => ({

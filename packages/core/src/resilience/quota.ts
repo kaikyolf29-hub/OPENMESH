@@ -56,3 +56,23 @@ export class QuotaTracker {
     return Math.max(this.blockedUntil.get(key) ?? 0, this.snapshots.get(key)?.resetAt ?? 0) || undefined;
   }
 }
+
+/**
+ * When a credential can take requests again, from per-counter reset times. If any counter is at
+ * zero, the latest reset among the exhausted counters wins, so a short request window never hides a
+ * longer token window. Otherwise the requests reset (or the tokens one) is reported.
+ */
+export function quotaResetAt(counters: {
+  requestsRemaining?: number | undefined;
+  tokensRemaining?: number | undefined;
+  requestsResetAt?: number | undefined;
+  tokensResetAt?: number | undefined;
+}): number | undefined {
+  const exhausted: number[] = [];
+  if (counters.requestsRemaining === 0 && counters.requestsResetAt !== undefined)
+    exhausted.push(counters.requestsResetAt);
+  if (counters.tokensRemaining === 0 && counters.tokensResetAt !== undefined)
+    exhausted.push(counters.tokensResetAt);
+  if (exhausted.length > 0) return Math.max(...exhausted);
+  return counters.requestsResetAt ?? counters.tokensResetAt;
+}

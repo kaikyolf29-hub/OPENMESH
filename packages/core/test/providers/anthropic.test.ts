@@ -255,4 +255,16 @@ describe("Anthropic adapter streaming (official SDK with injected fetch)", () =>
       resetAt: Date.parse("2026-12-04T00:01:00Z"),
     });
   });
+
+  it("uses the latest reset among exhausted counters", () => {
+    const snap = readAnthropicRateLimitHeaders(
+      new Headers({
+        "anthropic-ratelimit-requests-remaining": "0",
+        "anthropic-ratelimit-requests-reset": "2026-12-04T00:00:01Z",
+        "anthropic-ratelimit-tokens-remaining": "0",
+        "anthropic-ratelimit-tokens-reset": "2026-12-04T00:01:00Z",
+      }),
+    );
+    expect(snap?.resetAt).toBe(Date.parse("2026-12-04T00:01:00Z"));
+  });
 });

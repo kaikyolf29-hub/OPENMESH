@@ -16,6 +16,7 @@ import type {
   ToolDefinition,
 } from "../../contracts/index.js";
 import { parseDuration } from "../../resilience/backoff.js";
+import { quotaResetAt } from "../../resilience/quota.js";
 
 // ---------------------------------------------------------------------------
 // Wire types (only the fields OpenMesh reads or writes)
@@ -349,12 +350,14 @@ export function readOpenAIRateLimitHeaders(
   if (requestsRemaining !== undefined) snap.requestsRemaining = requestsRemaining;
   if (tokensLimit !== undefined) snap.tokensLimit = tokensLimit;
   if (tokensRemaining !== undefined) snap.tokensRemaining = tokensRemaining;
-  // Reset time of whichever counter is exhausted (or the requests window by default).
-  const resetHeader =
-    tokensRemaining === 0 && requestsRemaining !== 0
-      ? headers.get("x-ratelimit-reset-tokens")
-      : (headers.get("x-ratelimit-reset-requests") ?? headers.get("x-ratelimit-reset-tokens"));
-  const resetMs = parseDuration(resetHeader);
-  if (resetMs !== undefined) snap.resetAt = now + resetMs;
+  const requestsResetMs = parseDuration(headers.get("x-ratelimit-reset-requests"));
+  const tokensResetMs = parseDuration(headers.get("x-ratelimit-reset-tokens"));
+  const resetAt = quotaResetAt({
+    requestsRemaining,
+    tokensRemaining,
+    requestsResetAt: requestsResetMs === undefined ? undefined : now + requestsResetMs,
+    tokensResetAt: tokensResetMs === undefined ? undefined : now + tokensResetMs,
+  });
+  if (resetAt !== undefined) snap.resetAt = resetAt;
   return Object.keys(snap).length > 0 ? snap : undefined;
 }

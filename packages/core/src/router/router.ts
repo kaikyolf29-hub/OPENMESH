@@ -578,6 +578,8 @@ export class Router {
         const plan = await this.hooks
           .onStreamFailure({
             ...args.ctx,
+            // Request-wide numbering: a resumed attempt that fails again reports its own number.
+            attempt: attemptNo,
             candidate,
             request,
             failure,

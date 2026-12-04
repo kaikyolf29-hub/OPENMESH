@@ -18,6 +18,7 @@ import type {
   QuotaSnapshot,
   RealModel,
 } from "../../contracts/index.js";
+import { quotaResetAt } from "../../resilience/quota.js";
 import {
   classifyCommonError,
   type FetchLike,
@@ -376,14 +377,17 @@ export function readAnthropicRateLimitHeaders(headers: Headers): QuotaSnapshot |
       found = true;
     }
   }
-  const reset =
-    snap.tokensRemaining === 0 && snap.requestsRemaining !== 0
-      ? headers.get("anthropic-ratelimit-tokens-reset")
-      : headers.get("anthropic-ratelimit-requests-reset");
-  if (reset) {
-    const at = Date.parse(reset);
-    if (!Number.isNaN(at)) snap.resetAt = at;
-  }
+  const dateOf = (name: string): number | undefined => {
+    const at = Date.parse(headers.get(name) ?? "");
+    return Number.isNaN(at) ? undefined : at;
+  };
+  const resetAt = quotaResetAt({
+    requestsRemaining: snap.requestsRemaining,
+    tokensRemaining: snap.tokensRemaining,
+    requestsResetAt: dateOf("anthropic-ratelimit-requests-reset"),
+    tokensResetAt: dateOf("anthropic-ratelimit-tokens-reset"),
+  });
+  if (resetAt !== undefined) snap.resetAt = resetAt;
   return found ? snap : undefined;
 }
 
