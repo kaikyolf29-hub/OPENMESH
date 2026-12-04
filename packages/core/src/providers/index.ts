@@ -1,3 +1,4 @@
+export * from "./additional-free.js";
 export * from "./anthropic/index.js";
 export * from "./gemini/index.js";
 export * from "./ignis/index.js";

@@ -5,15 +5,29 @@
   "description": "OpenMesh Desktop (Tauri 2) with embedded Ignis",
   "license": "UNLICENSED",
   "type": "module",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    }
-  },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "vite build",
+    "dev": "vite",
+    "preview": "vite preview",
+    "sidecars": "node scripts/build-sidecars.mjs",
+    "tauri": "tauri",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@openmesh/i18n": "workspace:*",
+    "@openmesh/ui": "workspace:*",
+    "@tauri-apps/api": "^2.13.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@openmesh/core": "workspace:*",
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "esbuild": "^0.28.2",
+    "vite": "^8.4.1"
   }
 }

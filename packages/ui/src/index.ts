@@ -1,2 +1,21 @@
-// Placeholder. Filled in by its stage package (see docs/ROADMAP.md).
-export {};
+import { getCatalog, type Locale } from "@openmesh/i18n";
+import { createInstance } from "i18next";
+import { initReactI18next } from "react-i18next";
+
+export { Dashboard } from "./dashboard.js";
+export type { DesktopClient, DesktopCommands } from "./desktop-client.js";
+export { previewClient as createPreviewClient } from "./preview-client.js";
+
+export async function initializeDashboardLanguage(locale: Locale) {
+  const i18n = createInstance();
+  await i18n.use(initReactI18next).init({
+    lng: locale,
+    fallbackLng: "en",
+    supportedLngs: ["en", "pt"],
+    resources: {
+      en: { translation: getCatalog("en") },
+      pt: { translation: getCatalog("pt") },
+    },
+    interpolation: { escapeValue: false, prefix: "{", suffix: "}" },
+  });
+}

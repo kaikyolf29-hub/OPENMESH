@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/openmesh-core", "binaries/openmesh-ignis"],
+    "resources": { "binaries/vcrt/": "vcrt/" },
+    "targets": ["nsis"]
+  }
+}

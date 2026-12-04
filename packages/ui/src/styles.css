@@ -1,0 +1,602 @@
+:root {
+  color-scheme: dark;
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  color: #f2eef4;
+  background: #121016;
+  --surface: #1b1922;
+  --rail: #16141c;
+  --input: #18161e;
+  --raised: #25212d;
+  --line: #393342;
+  --dim: #b9b0c5;
+  --accent: #9aebd1;
+  --accent-ink: #102620;
+  --route: #192923;
+  --route-line: #36554b;
+  --amber: #f7c47f;
+  --error: #ffb4bf;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  color: #27202e;
+  background: #f4f1f6;
+  --surface: #fff;
+  --rail: #f9f6fb;
+  --input: #fff;
+  --raised: #eee9f2;
+  --line: #d9d1df;
+  --dim: #5b5265;
+  --accent: #146245;
+  --accent-ink: #fff;
+  --route: #e4f1e9;
+  --route-line: #aecfbf;
+  --amber: #875000;
+  --error: #952c48;
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-width: 300px;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+input,
+select,
+button {
+  min-height: 38px;
+}
+button,
+select {
+  cursor: pointer;
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 7px 13px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+button:hover {
+  border-color: var(--dim);
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+input,
+select {
+  padding: 7px 10px;
+  background: var(--input);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  max-width: 100%;
+  min-width: 0;
+}
+input[type="checkbox"] {
+  margin: 0;
+  min-height: auto;
+  accent-color: var(--accent);
+  width: 17px;
+  height: 17px;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--dim);
+  font-size: 0.88rem;
+}
+label:has(input[type="checkbox"]) {
+  flex-direction: row;
+  align-items: center;
+}
+label input:not([type="checkbox"]),
+label select {
+  width: 100%;
+  color: inherit;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+h1,
+h2,
+h3,
+p,
+dl,
+dd {
+  margin: 0;
+}
+h1 {
+  font-size: clamp(1.75rem, 4vw, 2.55rem);
+  font-weight: 620;
+  letter-spacing: -0.045em;
+}
+h2 {
+  font-size: 1.03rem;
+  font-weight: 650;
+  letter-spacing: -0.012em;
+}
+h3 {
+  font-size: 0.94rem;
+}
+p {
+  line-height: 1.55;
+  color: var(--dim);
+}
+code {
+  font:
+    0.87em ui-monospace,
+    "Cascadia Mono",
+    Consolas,
+    monospace;
+  overflow-wrap: anywhere;
+}
+ul {
+  padding-left: 1.15rem;
+}
+
+.mesh-shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 222px minmax(0, 1fr);
+}
+.mesh-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  padding: 26px 16px 19px;
+  border-right: 1px solid var(--line);
+  background: var(--rail);
+}
+.mesh-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 1.18rem;
+  font-weight: 665;
+  letter-spacing: -0.03em;
+  padding: 0 9px 29px;
+}
+.mesh-mark {
+  width: 23px;
+  height: 23px;
+  flex: 0 0 auto;
+  background: var(--accent);
+  clip-path: polygon(
+    50% 0,
+    100% 27%,
+    100% 72%,
+    50% 100%,
+    0 72%,
+    0 27%,
+    50% 0,
+    50% 22%,
+    20% 38%,
+    20% 63%,
+    50% 79%,
+    80% 63%,
+    80% 38%,
+    50% 22%
+  );
+}
+.mesh-nav {
+  display: grid;
+  gap: 5px;
+}
+.mesh-nav button {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 43px;
+  padding-left: 11px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--dim);
+}
+:where(.mesh-nav) button:hover {
+  background: var(--raised);
+}
+.mesh-nav button[aria-current="page"] {
+  background: var(--raised);
+  border-color: var(--line);
+  color: inherit;
+}
+:where(.mesh-nav button[aria-current="page"]) svg {
+  color: var(--accent);
+}
+.mesh-sidebar-status {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: auto;
+  padding: 15px 10px 0;
+  border-top: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 0.86rem;
+}
+.mesh-dot {
+  width: 8px;
+  height: 8px;
+  display: inline-block;
+  flex: 0 0 8px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+.mesh-dot.is-live,
+.mesh-dot.is-available {
+  background: var(--accent);
+}
+.mesh-dot.is-limited {
+  background: var(--amber);
+}
+.mesh-dot.is-offline {
+  background: var(--error);
+}
+.mesh-main {
+  min-width: 0;
+}
+.mesh-topbar {
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 10px clamp(16px, 4vw, 48px);
+  border-bottom: 1px solid var(--line);
+}
+.mesh-preferences {
+  margin-left: auto;
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+.mesh-language select {
+  font-size: 0.85rem;
+}
+.mesh-icon-button {
+  padding: 0;
+  width: 38px;
+}
+.mesh-preview {
+  color: var(--amber);
+  font-size: 0.83rem;
+}
+.mesh-content {
+  width: min(100%, 1240px);
+  margin-inline: auto;
+  padding: 27px clamp(16px, 4vw, 48px) 48px;
+}
+.mesh-view {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+.mesh-feedback {
+  min-height: 28px;
+  font-size: 0.85rem;
+}
+.mesh-error,
+.mesh-feedback .mesh-error {
+  color: var(--error);
+}
+.mesh-stack {
+  display: grid;
+  gap: 16px;
+}
+.mesh-toolbar,
+.mesh-actions,
+.mesh-section-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.mesh-toolbar:has(label > select),
+.mesh-toolbar:has(label > input:not([type="checkbox"])) {
+  align-items: end;
+}
+.mesh-section-title {
+  justify-content: space-between;
+}
+.mesh-route {
+  padding: 20px;
+  border-radius: 11px;
+  background: var(--route);
+  border: 1px solid var(--route-line);
+}
+.mesh-route-top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 15px;
+  color: var(--accent);
+}
+.mesh-route-flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  background: var(--route-line);
+  border: 1px solid var(--route-line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.mesh-route-node {
+  flex: 1 1 165px;
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  padding: 15px 13px;
+  background: var(--route);
+}
+.mesh-route-node span,
+.mesh-route-node small {
+  color: var(--dim);
+  font-size: 0.85rem;
+}
+.mesh-route-node strong {
+  font-size: 1.06rem;
+  font-weight: 630;
+  overflow-wrap: anywhere;
+}
+.mesh-route-real strong {
+  color: var(--accent);
+}
+.mesh-overview-grid {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 16px;
+}
+.mesh-panel {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+  padding: 19px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+.mesh-panel > button {
+  justify-self: start;
+}
+.mesh-provider-summary,
+.mesh-record-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.mesh-provider-summary li {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+}
+.mesh-provider-summary li > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  overflow-wrap: anywhere;
+}
+.mesh-provider-summary small,
+.mesh-muted {
+  color: var(--dim);
+}
+.mesh-endpoint svg {
+  color: var(--accent);
+}
+.mesh-endpoint code {
+  font-size: 0.93rem;
+}
+.mesh-chip {
+  width: fit-content;
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--dim);
+  font-size: 0.78rem;
+}
+.mesh-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr));
+  gap: 13px;
+}
+.mesh-metrics dt {
+  color: var(--dim);
+  font-size: 0.8rem;
+  margin-bottom: 4px;
+}
+.mesh-metrics dd {
+  overflow-wrap: anywhere;
+}
+.mesh-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.mesh-grid-row {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+}
+.mesh-grid-row > label:not(:has(input[type="checkbox"])) {
+  flex: 1 1 150px;
+}
+.mesh-primary {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 620;
+}
+.mesh-text-button {
+  min-width: 36px;
+  padding: 7px;
+  background: transparent;
+}
+.mesh-record-list li {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.mesh-record-list summary {
+  cursor: pointer;
+}
+.mesh-record-list summary :is(time, span) {
+  display: inline-block;
+  margin: 3px 12px 3px 0;
+  overflow-wrap: anywhere;
+}
+.mesh-record-list details[open] summary {
+  margin-bottom: 13px;
+}
+.mesh-cost-chart {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 12px;
+}
+.mesh-cost-chart > div {
+  display: grid;
+  gap: 7px;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.mesh-cost-interval {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  gap: 10px;
+}
+.mesh-cost-interval div {
+  display: grid;
+  gap: 5px;
+}
+.mesh-budget-alert {
+  color: var(--amber);
+}
+meter {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.mesh-code,
+.mesh-key {
+  background: var(--input);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  margin: 0;
+  padding: 13px;
+}
+.mesh-code {
+  overflow: auto;
+}
+.mesh-key {
+  display: grid;
+  gap: 10px;
+}
+.mesh-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.mesh-meter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+  gap: 12px;
+}
+.mesh-meter {
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.mesh-meter figcaption {
+  color: var(--dim);
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font-size: 0.84rem;
+}
+.mesh-meter strong {
+  color: var(--accent);
+}
+.mesh-meter canvas {
+  width: 100%;
+  height: 44px;
+  display: block;
+}
+
+@media (max-width: 800px) {
+  .mesh-shell {
+    grid-template-columns: 174px minmax(0, 1fr);
+  }
+  .mesh-sidebar {
+    padding-inline: 11px;
+  }
+  .mesh-overview-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 610px) {
+  .mesh-shell {
+    display: flex;
+    flex-direction: column;
+  }
+  .mesh-sidebar {
+    position: static;
+    min-height: 0;
+    height: auto;
+    padding: 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .mesh-brand {
+    padding: 2px 5px 13px;
+  }
+  .mesh-nav {
+    display: flex;
+    overflow-x: auto;
+    padding: 4px;
+  }
+  .mesh-nav button {
+    flex: 0 0 auto;
+    width: auto;
+    white-space: nowrap;
+  }
+  .mesh-sidebar-status {
+    display: none;
+  }
+  .mesh-route-node {
+    flex-basis: 110px;
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "identifier": "dashboard",
+  "description": "Local OpenMesh dashboard",
+  "windows": ["main"],
+  "permissions": []
+}
