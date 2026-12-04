@@ -22,6 +22,17 @@ export const credentialSchema = z.object({
     .regex(/^[A-Z_][A-Z0-9_]*$/)
     .optional(),
   label: z.string().optional(),
+  /**
+   * Overrides the preset's data policy for this credential, e.g. for a custom endpoint or an
+   * account where training was switched off (docs/INSPECTOR_API.md).
+   */
+  dataPolicy: z
+    .object({
+      training: z.enum(["yes", "no", "depends"]),
+      prototypeOnly: z.boolean().default(false),
+      termsUrl: z.url({ protocol: /^https$/ }),
+    })
+    .optional(),
 });
 
 export const candidateSchema = z.object({
@@ -80,6 +91,8 @@ export const configSchema = z
           .default({ "claude-*haiku*": "mesh-go", "claude-*": "mesh-pro" }),
       })
       .prefault({}),
+    /** `noTraining`: route only to providers that do not train on what is sent (local ones included). */
+    privacy: z.object({ noTraining: z.boolean().default(false) }).prefault({}),
     credentials: z.array(credentialSchema).default([]),
     profiles: z.object(profilesShape).prefault({}),
     logging: z

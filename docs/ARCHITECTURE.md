@@ -132,6 +132,10 @@ controle do provedor quando o modelo tem um (DECISIONS D18). Documentos (`Conten
 `document`, em base64) seguem como arquivo para quem lê PDF (OpenAI, Anthropic, Gemini) e viram
 texto ou um aviso curto para quem não lê, sem derrubar a requisição.
 
+Os contratos do Motor Pro (política de dados, preços, histórico, Trava de Gastos, licença e eventos
+ao vivo) ficam em `contracts/inspector.ts`; o Pro entra no servidor pela interface `ProInspector`.
+Rotas e exemplos em [INSPECTOR_API.md](./INSPECTOR_API.md).
+
 ## 5. Fluxo de uma requisição de chat
 
 ```

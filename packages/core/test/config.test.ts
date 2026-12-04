@@ -28,6 +28,32 @@ describe("loadConfig", () => {
     expect(config.server.host).toBe("127.0.0.1");
     expect(config.locale).toBe("en");
     expect(config.credentials).toEqual([]);
+    expect(config.privacy.noTraining).toBe(false);
+  });
+
+  it("reads the privacy switch and per-credential data policies, https terms only", () => {
+    const withPolicy = {
+      ...minimal,
+      privacy: { noTraining: true },
+      credentials: [
+        { ...minimal.credentials[0], dataPolicy: { training: "no", termsUrl: "https://example.com/terms" } },
+      ],
+    };
+    const { config } = loadConfig({
+      cwd: dir({ "openmesh.config.json": JSON.stringify(withPolicy) }),
+      env: {},
+    });
+    expect(config.privacy.noTraining).toBe(true);
+    expect(config.credentials[0]?.dataPolicy).toEqual({
+      training: "no",
+      prototypeOnly: false,
+      termsUrl: "https://example.com/terms",
+    });
+    const insecure = structuredClone(withPolicy);
+    (insecure.credentials[0] as { dataPolicy: { termsUrl: string } }).dataPolicy.termsUrl = "http://x.com";
+    expect(() =>
+      loadConfig({ cwd: dir({ "openmesh.config.json": JSON.stringify(insecure) }), env: {} }),
+    ).toThrow(ConfigError);
   });
 
   it("loads JSON and fills defaults", () => {

@@ -319,7 +319,11 @@ export interface FailureContext extends AttemptContext {
   failure: ProviderFailure;
   /** Text already streamed to the client before the failure. */
   partialText: string;
-  /** Tool calls already streamed (possibly incomplete). */
+  /**
+   * Tool calls already streamed to the client. While an `onStreamFailure` hook is registered, the
+   * router sends each tool call only once its arguments are complete, so these are always whole
+   * calls; a call cut off mid-arguments never reached the client and is not listed.
+   */
   partialToolCalls: ToolCall[];
 }
 
@@ -369,8 +373,13 @@ export interface RouterHooks {
   beforeAttempt?(ctx: AttemptContext): Promise<BeforeAttemptDecision>;
   /** Stateful failover (docs/SPEC.md section 6). Return undefined to fail cleanly. */
   onStreamFailure?(ctx: FailureContext): Promise<ResumePlan | undefined>;
-  /** Persistent history, costs and savings (docs/SPEC.md section 8). */
+  /**
+   * Persistent history, costs and savings (docs/SPEC.md section 8). The hook may set
+   * `costMicros` and `savedMicros` on the record; the `request.end` Inspector event carries them.
+   */
   afterRequest?(record: RequestRecord): Promise<void>;
 }
 
 export const NOOP_HOOKS: Readonly<RouterHooks> = Object.freeze({});
+
+export * from "./inspector.js";
