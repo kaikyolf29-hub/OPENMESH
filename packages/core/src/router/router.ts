@@ -456,6 +456,12 @@ export class Router {
     /** True after a stateful-failover switch: the new credential still needs its circuit slot. */
     let resumed = false;
     let attemptNo = args.ctx.attempt;
+    /**
+     * A replacement provider numbers its tool calls from 0 again. Its indices are shifted past the
+     * calls already streamed so the client and the accumulator never merge two different calls.
+     */
+    let toolIndexOffset = 0;
+    let maxToolIndex = -1;
 
     while (true) {
       const started = this.clock.now();
@@ -516,7 +522,11 @@ export class Router {
             }
           }
           if (next.done) break;
-          const chunk = next.value;
+          let chunk = next.value;
+          if (chunk.type === "tool_call") {
+            if (toolIndexOffset > 0) chunk = { ...chunk, index: chunk.index + toolIndexOffset };
+            maxToolIndex = Math.max(maxToolIndex, chunk.index);
+          }
           if (chunk.type === "text") state.text += chunk.text;
           else if (chunk.type === "tool_call") state.tools.push(chunk);
           else if (chunk.type === "usage") state.usage = chunk.usage;
@@ -569,6 +579,7 @@ export class Router {
         candidate = plan.candidate;
         request = plan.request;
         resumed = true;
+        toolIndexOffset = maxToolIndex + 1;
         yield { type: "switch", candidate };
       } finally {
         // Ended without a verdict (e.g. the consumer closed the generator): free a half-open probe

@@ -308,6 +308,37 @@ describe("router hooks", () => {
     expect(textOf(events)).toBe("one two three");
     expect(events.filter((e) => e.type === "start")).toHaveLength(1);
   });
+
+  it("keeps tool calls from the replacement provider apart from the ones already streamed", async () => {
+    const call = (id: string, args: string) => ({
+      type: "tool_call" as const,
+      index: 0,
+      id,
+      name: "lookup",
+      argumentsDelta: args,
+    });
+    const hooks: RouterHooks = {
+      onStreamFailure: async (ctx) => ({
+        candidate: { credentialId: "free", provider: "mock", model: "small", tier: "free" },
+        request: { ...(ctx.request as NormalizedChatRequest), model: "small" },
+      }),
+    };
+    const adapter = mockAdapter("mock", {
+      big: [{ chunks: [call("call_a", '{"a":1}'), call("call_a", "")], failAfter: 1 }],
+      small: [{ chunks: [call("call_b", '{"b":2}')] }],
+    });
+    const router = routerWith(adapter, config, { hooks });
+    const events = await collect(
+      router.route({ virtualModel: "titan-t1-ultra", request: ask, effort: "balanced" }),
+    );
+    const calls = events.flatMap((e) =>
+      e.type === "chunk" && e.chunk.type === "tool_call" ? [e.chunk] : [],
+    );
+    expect(calls.map((c) => [c.index, c.id, c.argumentsDelta])).toEqual([
+      [0, "call_a", '{"a":1}'],
+      [1, "call_b", '{"b":2}'],
+    ]);
+  });
 });
 
 describe("review fixes", () => {

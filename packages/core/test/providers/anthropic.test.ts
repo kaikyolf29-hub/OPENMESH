@@ -67,6 +67,25 @@ describe("Anthropic request conversion", () => {
     });
     expect(body.thinking).toEqual({ type: "enabled", budget_tokens: 3999 });
   });
+
+  it("leaves budget thinking off when the output limit cannot hold the minimum budget", () => {
+    for (const maxTokens of [512, 1024]) {
+      const body = toAnthropicRequest({
+        model: "claude-3-7-sonnet-20250219",
+        messages: [],
+        reasoning: true,
+        maxTokens,
+      });
+      expect(body.thinking).toBeUndefined();
+    }
+    const body = toAnthropicRequest({
+      model: "claude-3-7-sonnet-20250219",
+      messages: [],
+      reasoning: true,
+      maxTokens: 1025,
+    });
+    expect(body.thinking).toEqual({ type: "enabled", budget_tokens: 1024 });
+  });
 });
 
 describe("Anthropic adapter streaming (official SDK with injected fetch)", () => {

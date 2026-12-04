@@ -167,6 +167,9 @@ export function toAnthropicMessages(
   return system.length > 0 ? { system, messages: out } : { messages: out };
 }
 
+/** Smallest manual thinking budget Anthropic accepts. */
+const MIN_THINKING_BUDGET = 1024;
+
 /** Builds the full streaming request body for `messages.create`. */
 export function toAnthropicRequest(
   req: NormalizedChatRequest,
@@ -205,9 +208,13 @@ export function toAnthropicRequest(
   }
   // temperature/top_p are not sent: current models reject them and the SDK no longer types them.
   if (req.reasoning === true) {
-    body.thinking = modern
-      ? { type: "adaptive", display: "summarized" }
-      : { type: "enabled", budget_tokens: Math.max(1024, Math.min(8000, maxTokens - 1)) };
+    if (modern) body.thinking = { type: "adaptive", display: "summarized" };
+    // Manual thinking needs budget_tokens >= 1024 and strictly below max_tokens; a shorter output
+    // limit cannot hold it, so thinking stays off instead of sending a request Anthropic rejects.
+    // https://platform.claude.com/docs/en/build-with-claude/extended-thinking#budget-rules-and-tuning
+    else if (maxTokens > MIN_THINKING_BUDGET) {
+      body.thinking = { type: "enabled", budget_tokens: Math.min(8000, maxTokens - 1) };
+    }
   }
   if (req.responseFormat?.type === "json_schema") {
     body.output_config = {
