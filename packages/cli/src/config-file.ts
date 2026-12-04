@@ -145,6 +145,9 @@ export async function setConfigValue(directory: string, key: string, value: unkn
     throw new CliError("cli.error.configInvalid");
   }
   const segments = updateValue(data, key, value);
+  // The new value can name a legacy id too (an alias target or a whole profiles map): store the current id.
+  data = migrateLegacyConfig(data);
+  const written = segments.reduce<unknown>((node, segment) => getChild(node, String(segment)), data);
   const checked = configSchema.safeParse(data);
   if (!checked.success) {
     const issues = checked.error.issues.map((issue) => issue.path.join(".")).filter(Boolean);
@@ -154,7 +157,7 @@ export async function setConfigValue(directory: string, key: string, value: unkn
   // YAML's document API keeps neighboring comments. JSON keeps the original values and shape.
   if (yaml) {
     migrateYamlDocument(yaml);
-    yaml.setIn(segments, value);
+    yaml.setIn(segments, written);
   }
   const content = yaml ? String(yaml) : `${JSON.stringify(data, null, 2)}\n`;
   const temp = `${path}.${randomUUID()}.tmp`;

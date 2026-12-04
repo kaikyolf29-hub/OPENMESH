@@ -97,6 +97,15 @@ describe("OpenMesh CLI", () => {
     expect(await cli(["config", "set", quoted, "max"])).toMatchObject({ status: 0 });
     expect(await cli(["config", "get", "profiles.mesh-go.defaultEffort"])).toMatchObject({ out: '"max"\n' });
     expect(await readFile(source, "utf8")).not.toContain("modal-m1.0-pro");
+    expect(
+      await cli(["config", "set", 'server.modelAliases["claude-*"]', "titan-t1-ultra:deep"]),
+    ).toMatchObject({
+      status: 0,
+    });
+    expect(await readFile(source, "utf8")).not.toContain("titan-t1-ultra");
+    expect(await cli(["config", "get", 'server.modelAliases["claude-*"]'])).toMatchObject({
+      out: '"mesh-pro:deep"\n',
+    });
   });
 
   it("reads and writes profile IDs and quoted keys that contain a dot", async () => {
@@ -113,6 +122,8 @@ describe("OpenMesh CLI", () => {
       status: 0,
       out: '"mesh-go"\n',
     });
+    expect(await cli(["config", "set", alias, "modal-m1.0-pro"])).toMatchObject({ status: 0 });
+    expect(await cli(["config", "get", alias])).toMatchObject({ out: '"mesh-go"\n' });
     expect(await cli(["config", "set", 'server["__proto__"].host', "bad"])).toMatchObject({ status: 1 });
   });
 
