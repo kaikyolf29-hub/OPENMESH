@@ -1,4 +1,4 @@
-import type { BudgetRule, RequestRecord, RouterEvent } from "@openmesh/core";
+import type { AttemptContext, BudgetRule, RequestRecord, RouterEvent } from "@openmesh/core";
 import { sqliteSchema } from "@openmesh/db";
 import { describe, expect, it } from "vitest";
 import {
@@ -267,6 +267,25 @@ describe("cost accounting (review fixes)", () => {
     await pro.budget.sweep();
     const [state] = await pro.inspector.budgets();
     expect(state).toMatchObject({ spentMicros: 37_000, reservedMicros: 0 });
+    pro.close();
+  });
+
+  it("a rule replaced under a new id still sees requests in flight", async () => {
+    const { pro } = await activePro(config, adapters());
+    await pro.inspector.setBudgets([rule({ id: "old", limitMicros: 10_000 })]);
+    const attempt = (requestId: string): AttemptContext => ({
+      requestId,
+      virtualModel: "mesh-pro",
+      effort: "balanced",
+      intent: "chat",
+      candidate: { credentialId: "paid", provider: "openai", model: "gpt-6.2-sol", tier: "paid" },
+      request: { model: "gpt-6.2-sol", ...structuredClone(ask) },
+      attempt: 1,
+    });
+    // Reserves about 7,032 micros, then the cap is replaced while that request is still running.
+    expect(await pro.budget.preflight(attempt("first"))).toBe("proceed");
+    await pro.inspector.setBudgets([rule({ id: "new", limitMicros: 10_000 })]);
+    expect(await pro.budget.preflight(attempt("second"))).toMatchObject({ block: {} });
     pro.close();
   });
 });

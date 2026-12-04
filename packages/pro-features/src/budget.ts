@@ -108,6 +108,14 @@ export interface BudgetEngineOptions {
   now?: () => number;
 }
 
+interface InFlight {
+  micros: number;
+  /** A rule reserved it at preflight; only then does an unmetered attempt keep it as its cost. */
+  reserved: boolean;
+  provider: string;
+  virtualModel: string;
+}
+
 /**
  * The spending cap (F2-04, docs/SPEC.md section 7). Before each paid attempt it estimates the
  * worst-case cost, checks every rule that applies against settled spend plus open reservations,
@@ -118,8 +126,8 @@ export interface BudgetEngineOptions {
 export class BudgetEngine {
   private rules: BudgetRule[] = [];
   private readonly lock = new Mutex();
-  /** Estimate reserved for each paid attempt of a request in flight, by attempt number. */
-  private readonly estimates = new Map<string, Map<number, number>>();
+  /** Worst-case cost of each paid attempt of a request in flight, by attempt number. */
+  private readonly estimates = new Map<string, Map<number, InFlight>>();
   private readonly now: () => number;
 
   constructor(private readonly options: BudgetEngineOptions) {
@@ -175,8 +183,37 @@ export class BudgetEngine {
           .values(rules.map((r) => ({ ...r, scopeRef: r.scopeRef ?? null })));
       }
       this.rules = rules;
+      await this.reserveInFlight();
     });
     return this.states();
+  }
+
+  /**
+   * After the rules change, re-reserves what requests in flight may still cost under each rule
+   * that applies to them, so a rule replaced under a new id still sees their spending.
+   */
+  private async reserveInFlight(): Promise<void> {
+    const { db } = this.options;
+    const now = this.now();
+    for (const [requestId, attempts] of this.estimates) {
+      await db
+        .delete(budgetReservations)
+        .where(and(eq(budgetReservations.requestId, requestId), eq(budgetReservations.status, "open")));
+      for (const rule of this.rules) {
+        let micros = 0;
+        for (const a of attempts.values())
+          if (this.applies(rule, a.provider, a.virtualModel)) micros += a.micros;
+        if (micros > 0)
+          await db.insert(budgetReservations).values({
+            id: randomUUID(),
+            budgetId: rule.id,
+            requestId,
+            reservedMicros: micros,
+            status: "open",
+            createdAt: now,
+          });
+      }
+    }
   }
 
   async states(): Promise<BudgetState[]> {
@@ -288,12 +325,28 @@ export class BudgetEngine {
     const { candidate } = ctx;
     return this.lock.run(async () => {
       const rules = this.rules.filter((r) => this.applies(r, candidate.provider, ctx.virtualModel));
-      if (rules.length === 0) return "proceed";
       const now = this.now();
-      const rate = this.rate();
       const { prices } = this.options;
       const price = prices.tokenPrice(candidate.provider, candidate.model, now);
       const inputCost = Math.ceil((estimateInputTokens(request) * price.inputMicros) / 1_000_000);
+      const maxOutput = request.maxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
+      // Kept even without a rule, so a rule added while this request runs still sees it.
+      const track = (micros: number, reserved: boolean) => {
+        const byAttempt = this.estimates.get(ctx.requestId) ?? new Map<number, InFlight>();
+        const prev = byAttempt.get(ctx.attempt)?.micros ?? 0;
+        byAttempt.set(ctx.attempt, {
+          micros: prev + micros,
+          reserved,
+          provider: candidate.provider,
+          virtualModel: ctx.virtualModel,
+        });
+        this.estimates.set(ctx.requestId, byAttempt);
+      };
+      if (rules.length === 0) {
+        track(inputCost + Math.ceil((maxOutput * price.outputMicros) / 1_000_000), false);
+        return "proceed";
+      }
+      const rate = this.rate();
       // Room left under the tightest rule, in USD micros.
       let room = Number.POSITIVE_INFINITY;
       let tightest: BudgetRule | undefined;
@@ -311,7 +364,6 @@ export class BudgetEngine {
           tightest = rule;
         }
       }
-      const maxOutput = request.maxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
       const affordable =
         room - inputCost < 0
           ? 0
@@ -324,9 +376,7 @@ export class BudgetEngine {
       // router sends this same request object to the provider.
       request.maxTokens = Math.min(maxOutput, affordable);
       const estimate = inputCost + Math.ceil((request.maxTokens * price.outputMicros) / 1_000_000);
-      const byAttempt = this.estimates.get(ctx.requestId) ?? new Map<number, number>();
-      byAttempt.set(ctx.attempt, (byAttempt.get(ctx.attempt) ?? 0) + estimate);
-      this.estimates.set(ctx.requestId, byAttempt);
+      track(estimate, true);
       for (const rule of rules) {
         const [existing] = await this.options.db
           .select()
@@ -390,7 +440,10 @@ export class BudgetEngine {
       const { db } = this.options;
       const byAttempt = this.estimates.get(requestId);
       this.estimates.delete(requestId);
-      await settleHistory((attempt) => byAttempt?.get(attempt) ?? 0);
+      await settleHistory((attempt) => {
+        const a = byAttempt?.get(attempt);
+        return a?.reserved ? a.micros : 0;
+      });
       await db
         .update(budgetReservations)
         .set({ status: "settled" })
