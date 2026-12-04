@@ -48,6 +48,9 @@ model that answered. `om logs` shows up to 30 recent server log lines in the wor
 `om config --lang pt` changes the language. `om config set server.port 11500` saves a new port,
 and `om config get server.port` prints it. `om --about` describes the CLI.
 
+Set routing options with keys such as `profiles.modal-m1.0-pro.defaultEffort`. Quote arbitrary
+keys that contain dots using brackets, for example `'server.modelAliases["claude-custom.1"]'`.
+
 ### Providers
 
 - **Groq, NVIDIA NIM, and Google AI Studio** have OpenAI-compatible presets. The sample

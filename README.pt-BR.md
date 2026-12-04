@@ -40,6 +40,9 @@ print(response.choices[0].message.content)
 - `om config set server.port 11500` grava a porta. `om config get server.port` exibe o valor.
 - `om --about` mostra informações sobre a CLI.
 
+Para perfis, use chaves como `profiles.modal-m1.0-pro.defaultEffort`. Para chaves avulsas que
+contêm ponto, use colchetes com aspas, como em `'server.modelAliases["claude-custom.1"]'`.
+
 ### Provedores
 
 - **Groq, NVIDIA NIM e Google AI Studio** têm presets. A configuração de exemplo sugere modelos.

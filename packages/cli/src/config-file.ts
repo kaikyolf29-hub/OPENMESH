@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CONFIG_FILE_NAMES, configSchema } from "@openmesh/core";
+import { CONFIG_FILE_NAMES, configSchema, VIRTUAL_MODEL_IDS } from "@openmesh/core";
 import { parseDocument } from "yaml";
 import { CliError, hasErrorCode } from "./errors.js";
 
@@ -10,10 +10,29 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 function parsePath(key: string): string[] {
-  const parts = key.split(".");
-  if (parts.some((segment) => !/^[\w$-]+$/.test(segment) || reserved.has(segment))) {
-    throw new CliError("cli.error.invalidKey", { key });
+  const invalid = () => new CliError("cli.error.invalidKey", { key });
+  // Accept the official virtual ID as written in addition to a quoted bracket key.
+  const profile = VIRTUAL_MODEL_IDS.find(
+    (id) => key === `profiles.${id}` || key.startsWith(`profiles.${id}.`),
+  );
+  const path = profile
+    ? `profiles[${JSON.stringify(profile)}]${key.slice("profiles.".length + profile.length)}`
+    : key;
+  const parts: string[] = [];
+  let offset = 0;
+  for (const token of path.matchAll(/(?:^|\.)([\w$-]+)|\[("(?:[^"\\]|\\.)*")\]/g)) {
+    if (token.index !== offset) throw invalid();
+    let part: string;
+    try {
+      part = token[1] ?? JSON.parse(token[2] ?? '""');
+    } catch {
+      throw invalid();
+    }
+    if (!part || reserved.has(part)) throw invalid();
+    parts.push(part);
+    offset += token[0].length;
   }
+  if (parts.length === 0 || offset !== path.length) throw invalid();
   return parts;
 }
 

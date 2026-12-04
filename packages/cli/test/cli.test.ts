@@ -77,6 +77,23 @@ describe("OpenMesh CLI", () => {
     expect(await cli(["config", "get", "server.port"])).toMatchObject({ status: 0, out: "11488\n" });
   });
 
+  it("reads and writes profile IDs and quoted keys that contain a dot", async () => {
+    expect(await cli(["config", "set", "profiles.modal-m1.0-pro.defaultEffort", "deep"])).toMatchObject({
+      status: 0,
+    });
+    expect(await cli(["config", "get", 'profiles["modal-m1.0-pro"].defaultEffort'])).toMatchObject({
+      status: 0,
+      out: '"deep"\n',
+    });
+    const alias = 'server.modelAliases["claude-custom.1"]';
+    expect(await cli(["config", "set", alias, "modal-m1.0-pro"])).toMatchObject({ status: 0 });
+    expect(await cli(["config", "get", alias])).toMatchObject({
+      status: 0,
+      out: '"modal-m1.0-pro"\n',
+    });
+    expect(await cli(["config", "set", 'server["__proto__"].host', "bad"])).toMatchObject({ status: 1 });
+  });
+
   it("routes Modal to a custom provider, shows the real model and keeps the API key out of logs", async () => {
     const upstream = createServer((request, response) => {
       expect(request.url).toBe("/v1/chat/completions");
