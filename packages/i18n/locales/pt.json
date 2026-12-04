@@ -86,7 +86,15 @@
     "pt": "Português (Brasil)"
   },
   "pro": {
+    "budget": {
+      "blocked": "Limite de gastos atingido. Pedido bloqueado por segurança."
+    },
     "error": {
+      "activationLimit": "Esta licença já está ativa no número máximo de aparelhos.",
+      "invalidBudget": "Regra de gastos inválida em {path}.",
+      "licenseInvalid": "Esta chave de licença não é válida.",
+      "licenseRevoked": "Esta licença foi revogada.",
+      "licenseUnreachable": "Não foi possível falar com o servidor de licenças. Confira sua conexão e tente de novo.",
       "required": "Ative uma licença do OpenMesh Pro para usar este recurso.",
       "unavailable": "Este recurso precisa do OpenMesh Pro, que este servidor não inclui."
     }

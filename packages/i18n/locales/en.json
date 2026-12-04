@@ -86,7 +86,15 @@
     "pt": "Português (Brasil)"
   },
   "pro": {
+    "budget": {
+      "blocked": "Budget limit reached. Request blocked for safety."
+    },
     "error": {
+      "activationLimit": "This license is already active on the maximum number of devices.",
+      "invalidBudget": "Invalid spending rule at {path}.",
+      "licenseInvalid": "This license key is not valid.",
+      "licenseRevoked": "This license was revoked.",
+      "licenseUnreachable": "Could not reach the license server. Check your connection and try again.",
       "required": "Activate an OpenMesh Pro license to use this feature.",
       "unavailable": "This feature needs OpenMesh Pro, which this server does not include."
     }

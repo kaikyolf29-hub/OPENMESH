@@ -1,0 +1,417 @@
+import { randomUUID } from "node:crypto";
+import {
+  type AttemptContext,
+  type BeforeAttemptDecision,
+  type BudgetRule,
+  type BudgetState,
+  type ContentPart,
+  type InspectorEvent,
+  type NormalizedChatRequest,
+  VIRTUAL_MODEL_IDS,
+} from "@openmesh/core";
+import { type SqliteDb, sqliteSchema } from "@openmesh/db";
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
+import { ProError } from "./errors.js";
+import type { FxCache } from "./fx.js";
+import type { PriceBook } from "./pricing.js";
+
+const { budgets, budgetReservations, budgetEvents, requests, requestAttempts } = sqliteSchema;
+
+/** Output tokens assumed (and enforced) when a capped request sets no `max_tokens`. */
+export const DEFAULT_MAX_OUTPUT_TOKENS = 16_384;
+/** Below this many affordable output tokens a request is refused instead of shortened. */
+export const MIN_USEFUL_OUTPUT_TOKENS = 256;
+/**
+ * BRL per USD used when no rate was ever fetched. Deliberately high, so a BRL limit converts to
+ * fewer dollars and the cap errs on the safe side.
+ */
+export const FALLBACK_USD_TO_BRL = 10;
+
+const ruleSchema = z
+  .object({
+    id: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/),
+    scope: z.enum(["global", "provider", "virtual_model", "request"]),
+    scopeRef: z.string().min(1).max(100).optional(),
+    period: z.enum(["day", "month", "request"]),
+    limitMicros: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    currency: z.enum(["USD", "BRL"]),
+    action: z.enum(["hard_stop", "downgrade"]),
+    alertThresholds: z.array(z.number().int().min(1).max(100)).max(10).default([50, 80, 100]),
+    enabled: z.boolean().default(true),
+  })
+  .superRefine((rule, ctx) => {
+    const needsRef = rule.scope === "provider" || rule.scope === "virtual_model";
+    if (needsRef !== (rule.scopeRef !== undefined))
+      ctx.addIssue({ code: "custom", path: ["scopeRef"], message: "" });
+    if (
+      rule.scope === "virtual_model" &&
+      !(VIRTUAL_MODEL_IDS as readonly string[]).includes(rule.scopeRef ?? "")
+    )
+      ctx.addIssue({ code: "custom", path: ["scopeRef"], message: "" });
+    if ((rule.scope === "request") !== (rule.period === "request"))
+      ctx.addIssue({ code: "custom", path: ["period"], message: "" });
+  });
+
+const rulesSchema = z.array(ruleSchema).max(100);
+
+/** Rough token count of a request: ~4 characters per token, files by their size. */
+export function estimateInputTokens(request: NormalizedChatRequest): number {
+  let chars = 0;
+  const part = (p: ContentPart): number => {
+    if (p.type === "text") return p.text.length;
+    if (p.type === "document" || p.type === "audio") return Math.ceil((p.data.length * 3) / 4);
+    return 4 * 1600; // an image: about 1,600 tokens at high detail
+  };
+  for (const m of request.messages) {
+    if (typeof m.content === "string") chars += m.content.length;
+    else if (m.content) for (const p of m.content) chars += part(p);
+    for (const call of m.toolCalls ?? []) chars += call.name.length + call.arguments.length;
+    chars += m.reasoning?.length ?? 0;
+  }
+  if (request.tools) chars += JSON.stringify(request.tools).length;
+  return Math.ceil(chars / 4) + 16 * request.messages.length;
+}
+
+/** Start of the current day or month on this machine's clock. */
+export function periodStart(period: BudgetRule["period"], now: number): number | undefined {
+  if (period === "request") return undefined;
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  if (period === "month") d.setDate(1);
+  return d.getTime();
+}
+
+/** Serializes the check-then-reserve sequence, so concurrent requests never overshoot a cap. */
+class Mutex {
+  private tail: Promise<unknown> = Promise.resolve();
+  run<T>(fn: () => Promise<T>): Promise<T> {
+    const result = this.tail.then(fn, fn);
+    this.tail = result.catch(() => undefined);
+    return result;
+  }
+}
+
+export interface BudgetEngineOptions {
+  db: SqliteDb;
+  prices: PriceBook;
+  fx: FxCache;
+  publish: (event: InspectorEvent) => void;
+  now?: () => number;
+}
+
+/**
+ * The spending cap (F2-04, docs/SPEC.md section 7). Before each paid attempt it estimates the
+ * worst-case cost, checks every rule that applies against settled spend plus open reservations,
+ * and either reserves the estimate, blocks, or sends the request to Mesh Go. After the request it
+ * releases the reservations (the real cost is in the history by then) and raises alerts once per
+ * threshold and period.
+ */
+export class BudgetEngine {
+  private rules: BudgetRule[] = [];
+  private readonly lock = new Mutex();
+  private readonly now: () => number;
+
+  constructor(private readonly options: BudgetEngineOptions) {
+    this.now = options.now ?? Date.now;
+  }
+
+  async load(): Promise<void> {
+    const rows = await this.options.db.select().from(budgets);
+    this.rules = rows.map((r) => {
+      const rule: BudgetRule = {
+        id: r.id,
+        scope: r.scope as BudgetRule["scope"],
+        period: r.period as BudgetRule["period"],
+        limitMicros: r.limitMicros,
+        currency: r.currency as BudgetRule["currency"],
+        action: r.action as BudgetRule["action"],
+        alertThresholds: r.alertThresholds,
+        enabled: r.enabled,
+      };
+      if (r.scopeRef !== null) rule.scopeRef = r.scopeRef;
+      return rule;
+    });
+  }
+
+  /** Validates and replaces every rule. Throws a 400 ProError and changes nothing when invalid. */
+  async replace(input: unknown[]): Promise<BudgetState[]> {
+    const parsed = rulesSchema.safeParse(input);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      throw new ProError(400, "invalid_budget", "pro.error.invalidBudget", {
+        path: issue?.path.join(".") ?? "data",
+      });
+    }
+    const ids = new Set<string>();
+    for (const [i, rule] of parsed.data.entries()) {
+      if (ids.has(rule.id))
+        throw new ProError(400, "invalid_budget", "pro.error.invalidBudget", { path: `${i}.id` });
+      ids.add(rule.id);
+    }
+    const rules = parsed.data.map(({ scopeRef, ...r }) => {
+      const rule: BudgetRule = {
+        ...r,
+        alertThresholds: [...new Set(r.alertThresholds)].sort((a, b) => a - b),
+      };
+      if (scopeRef !== undefined) rule.scopeRef = scopeRef;
+      return rule;
+    });
+    await this.lock.run(async () => {
+      await this.options.db.delete(budgets);
+      if (rules.length) {
+        await this.options.db
+          .insert(budgets)
+          .values(rules.map((r) => ({ ...r, scopeRef: r.scopeRef ?? null })));
+      }
+      this.rules = rules;
+    });
+    return this.states();
+  }
+
+  async states(): Promise<BudgetState[]> {
+    const now = this.now();
+    const rate = this.rate();
+    const out: BudgetState[] = [];
+    for (const rule of this.rules) {
+      const start = periodStart(rule.period, now);
+      const state: BudgetState = {
+        ...rule,
+        spentMicros: start === undefined ? 0 : this.toRuleCurrency(rule, await this.spent(rule, start), rate),
+        reservedMicros: this.toRuleCurrency(rule, await this.reserved(rule.id), rate),
+        alerted: start === undefined ? [] : await this.alerted(rule.id, start),
+      };
+      if (start !== undefined) state.periodStart = start;
+      out.push(state);
+    }
+    return out;
+  }
+
+  /** Never waits on the network: a missing or stale rate is refreshed in the background. */
+  private rate(): number {
+    void this.options.fx.usdToBrl();
+    return this.options.fx.cached()?.usdToBrl ?? FALLBACK_USD_TO_BRL;
+  }
+
+  private limitUsd(rule: BudgetRule, rate: number): number {
+    return rule.currency === "USD" ? rule.limitMicros : Math.floor(rule.limitMicros / rate);
+  }
+
+  private toRuleCurrency(rule: BudgetRule, usdMicros: number, rate: number): number {
+    return rule.currency === "USD" ? usdMicros : Math.ceil(usdMicros * rate);
+  }
+
+  private applies(rule: BudgetRule, provider: string, virtualModel: string): boolean {
+    if (!rule.enabled) return false;
+    if (rule.scope === "provider") return rule.scopeRef === provider;
+    if (rule.scope === "virtual_model") return rule.scopeRef === virtualModel;
+    return true;
+  }
+
+  /** Settled spend of a rule's scope since `since`, in USD micros. */
+  private async spent(rule: BudgetRule, since: number): Promise<number> {
+    const { db } = this.options;
+    if (rule.scope === "provider") {
+      // Attempts count where they ran, including failed ones the provider still billed.
+      const [row] = await db
+        .select({ total: sql<number>`coalesce(sum(${requestAttempts.costMicros}), 0)`.mapWith(Number) })
+        .from(requestAttempts)
+        .innerJoin(requests, eq(requests.id, requestAttempts.requestId))
+        .where(and(gte(requests.createdAt, since), eq(requestAttempts.provider, rule.scopeRef ?? "")));
+      return row?.total ?? 0;
+    }
+    const where = [gte(requests.createdAt, since)];
+    if (rule.scope === "virtual_model") where.push(eq(requests.virtualModelId, rule.scopeRef ?? ""));
+    const [row] = await db
+      .select({ total: sql<number>`coalesce(sum(${requests.costMicros}), 0)`.mapWith(Number) })
+      .from(requests)
+      .where(and(...where));
+    return row?.total ?? 0;
+  }
+
+  /** Open reservations of a budget: every request's, or only `onlyRequest`'s. */
+  private async reserved(budgetId: string, onlyRequest?: string): Promise<number> {
+    const rows = await this.options.db
+      .select({ requestId: budgetReservations.requestId, amount: budgetReservations.reservedMicros })
+      .from(budgetReservations)
+      .where(and(eq(budgetReservations.budgetId, budgetId), eq(budgetReservations.status, "open")));
+    return rows.reduce((sum, r) => (onlyRequest && r.requestId !== onlyRequest ? sum : sum + r.amount), 0);
+  }
+
+  private async alerted(budgetId: string, start: number): Promise<number[]> {
+    const rows = await this.options.db
+      .select({ threshold: budgetEvents.threshold })
+      .from(budgetEvents)
+      .where(
+        and(
+          eq(budgetEvents.budgetId, budgetId),
+          eq(budgetEvents.kind, "alert"),
+          eq(budgetEvents.periodStart, start),
+        ),
+      );
+    return rows.flatMap((r) => (r.threshold === null ? [] : [r.threshold])).sort((a, b) => a - b);
+  }
+
+  /** `beforeAttempt` hook. Free and local candidates cost nothing and always proceed. */
+  preflight(ctx: AttemptContext): Promise<BeforeAttemptDecision> {
+    if (ctx.candidate.tier !== "paid" || !("messages" in ctx.request)) return Promise.resolve("proceed");
+    const request = ctx.request;
+    const { candidate } = ctx;
+    return this.lock.run(async () => {
+      const rules = this.rules.filter((r) => this.applies(r, candidate.provider, ctx.virtualModel));
+      if (rules.length === 0) return "proceed";
+      const now = this.now();
+      const rate = this.rate();
+      const { prices } = this.options;
+      const price = prices.tokenPrice(candidate.provider, candidate.model, now);
+      const inputCost = Math.ceil((estimateInputTokens(request) * price.inputMicros) / 1_000_000);
+      // Room left under the tightest rule, in USD micros.
+      let room = Number.POSITIVE_INFINITY;
+      let tightest: BudgetRule | undefined;
+      for (const rule of rules) {
+        const start = periodStart(rule.period, now);
+        // Day and month rules count every open request (this one's earlier attempts included);
+        // a per-request rule counts only this request's own attempts.
+        const used =
+          start === undefined
+            ? await this.reserved(rule.id, ctx.requestId)
+            : (await this.spent(rule, start)) + (await this.reserved(rule.id));
+        const left = this.limitUsd(rule, rate) - used;
+        if (left < room) {
+          room = left;
+          tightest = rule;
+        }
+      }
+      const maxOutput = request.maxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
+      const affordable =
+        room - inputCost < 0
+          ? 0
+          : price.outputMicros > 0
+            ? Math.floor(((room - inputCost) * 1_000_000) / price.outputMicros)
+            : maxOutput;
+      if (tightest && affordable < Math.min(maxOutput, MIN_USEFUL_OUTPUT_TOKENS))
+        return this.refuse(tightest, ctx, now);
+      // The answer is capped at what the budget can still pay for, which makes the cap hard: the
+      // router sends this same request object to the provider.
+      request.maxTokens = Math.min(maxOutput, affordable);
+      const estimate = inputCost + Math.ceil((request.maxTokens * price.outputMicros) / 1_000_000);
+      for (const rule of rules) {
+        const [existing] = await this.options.db
+          .select()
+          .from(budgetReservations)
+          .where(
+            and(
+              eq(budgetReservations.budgetId, rule.id),
+              eq(budgetReservations.requestId, ctx.requestId),
+              eq(budgetReservations.status, "open"),
+            ),
+          );
+        if (existing) {
+          await this.options.db
+            .update(budgetReservations)
+            .set({ reservedMicros: existing.reservedMicros + estimate })
+            .where(eq(budgetReservations.id, existing.id));
+        } else {
+          await this.options.db.insert(budgetReservations).values({
+            id: randomUUID(),
+            budgetId: rule.id,
+            requestId: ctx.requestId,
+            reservedMicros: estimate,
+            status: "open",
+            createdAt: now,
+          });
+        }
+      }
+      return "proceed";
+    });
+  }
+
+  private async refuse(rule: BudgetRule, ctx: AttemptContext, now: number): Promise<BeforeAttemptDecision> {
+    const downgrade = rule.action === "downgrade" && ctx.virtualModel !== "mesh-go";
+    const action = downgrade ? "downgraded" : "blocked";
+    await this.options.db.insert(budgetEvents).values({
+      id: randomUUID(),
+      budgetId: rule.id,
+      requestId: ctx.requestId,
+      kind: action,
+      createdAt: now,
+    });
+    this.options.publish({
+      type: "budget.action",
+      at: now,
+      budgetId: rule.id,
+      requestId: ctx.requestId,
+      action,
+    });
+    return downgrade ? { downgradeTo: "mesh-go" } : { block: { reasonKey: "pro.budget.blocked" } };
+  }
+
+  /**
+   * Called by `afterRequest` once the request's real cost is in the history: closes its
+   * reservations and raises the alerts that the new spend crossed.
+   */
+  settle(requestId: string, settleHistory: () => Promise<void>): Promise<void> {
+    return this.lock.run(async () => {
+      await settleHistory();
+      const { db } = this.options;
+      await db
+        .update(budgetReservations)
+        .set({ status: "settled" })
+        .where(and(eq(budgetReservations.requestId, requestId), eq(budgetReservations.status, "open")));
+      const ruleIds = this.rules.filter((r) => r.enabled && r.period !== "request").map((r) => r.id);
+      if (ruleIds.length === 0) return;
+      const now = this.now();
+      const rate = this.rate();
+      for (const rule of this.rules.filter((r) => ruleIds.includes(r.id))) {
+        const start = periodStart(rule.period, now) as number;
+        const spent = await this.spent(rule, start);
+        const limit = this.limitUsd(rule, rate);
+        const done = new Set(await this.alerted(rule.id, start));
+        for (const threshold of rule.alertThresholds) {
+          if (done.has(threshold) || spent * 100 < limit * threshold) continue;
+          await db.insert(budgetEvents).values({
+            id: randomUUID(),
+            budgetId: rule.id,
+            requestId,
+            kind: "alert",
+            threshold,
+            periodStart: start,
+            createdAt: now,
+          });
+          this.options.publish({
+            type: "budget.alert",
+            at: now,
+            budgetId: rule.id,
+            threshold,
+            spentMicros: this.toRuleCurrency(rule, spent, rate),
+            limitMicros: rule.limitMicros,
+            currency: rule.currency,
+          });
+        }
+      }
+    });
+  }
+
+  /** Drops reservations left open by a crash (older than a day). */
+  async sweep(): Promise<void> {
+    const stale = await this.options.db
+      .select({ id: budgetReservations.id })
+      .from(budgetReservations)
+      .where(
+        and(
+          eq(budgetReservations.status, "open"),
+          sql`${budgetReservations.createdAt} < ${this.now() - 86_400_000}`,
+        ),
+      );
+    if (stale.length === 0) return;
+    await this.options.db
+      .update(budgetReservations)
+      .set({ status: "released" })
+      .where(
+        inArray(
+          budgetReservations.id,
+          stale.map((s) => s.id),
+        ),
+      );
+  }
+}
