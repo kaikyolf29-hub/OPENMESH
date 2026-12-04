@@ -8,10 +8,7 @@ export type SqliteDb = SqliteRemoteDatabase<typeof schema>;
 
 export interface OpenSqlite {
   db: SqliteDb;
-  /**
-   * The underlying synchronous connection. Code that must check and write without another
-   * request slipping in between (the spending cap) runs its statements here in one go.
-   */
+  /** The underlying synchronous connection (maintenance, backups, tests). */
   raw: DatabaseSync;
   close(): void;
 }
