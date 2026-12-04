@@ -9,7 +9,8 @@
       "dependsOn": ["^build"]
     },
     "test": {
-      "dependsOn": ["^build"]
+      "dependsOn": ["^build"],
+      "passThroughEnv": ["OPENMESH_TEST_PG_URL"]
     }
   },
   "cacheDir": ".turbo"

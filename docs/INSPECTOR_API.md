@@ -192,6 +192,11 @@ dias e meses; Brasília = `-180`; padrão 0).
 }
 ```
 
+Com `groupBy=provider`, tokens e custo contam por tentativa: um pedido que trocou de provedor no meio
+aparece em cada provedor que usou, com o que cada um cobrou (como na Trava por provedor). O grupo
+`none` junta os pedidos que não chegaram a nenhum provedor (bloqueados). `totals` sempre conta cada
+pedido uma vez.
+
 `savedMicros` é o valor economizado: quanto os mesmos tokens custariam no modelo pago de referência,
 contado só nas respostas da linha grátis e local. `fx` some quando nenhuma cotação pôde ser lida.
 

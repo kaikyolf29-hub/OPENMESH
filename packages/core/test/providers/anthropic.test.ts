@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { NormalizedChatRequest } from "../../src/contracts/index.js";
 import {
   anthropicEffort,
   createAnthropicAdapter,
@@ -257,20 +258,22 @@ describe("Anthropic adapter streaming (official SDK with injected fetch)", () =>
     });
 
     // Next turn: the client (OpenAI format) does not send thinking back; the adapter re-inserts it.
-    const next = toAnthropicRequest(
-      {
-        model: "claude-opus-5-5",
-        messages: [
-          { role: "user", content: "Weather in Recife?" },
-          {
-            role: "assistant",
-            content: "Checking the weather.",
-            toolCalls: [{ id: "toolu_01", name: "get_weather", arguments: '{"city":"Recife"}' }],
-          },
-          { role: "tool", toolCallId: "toolu_01", content: "31C" },
-        ],
-      },
-      cache as never,
+    const turn: NormalizedChatRequest = {
+      model: "claude-opus-5-5",
+      messages: [
+        { role: "user", content: "Weather in Recife?" },
+        {
+          role: "assistant",
+          content: "Checking the weather.",
+          toolCalls: [{ id: "toolu_01", name: "get_weather", arguments: '{"city":"Recife"}' }],
+        },
+        { role: "tool", toolCallId: "toolu_01", content: "31C" },
+      ],
+    };
+    const next = toAnthropicRequest(turn, cache as never);
+    // The spending cap sees those restored bytes before the call.
+    expect(adapter.restoredInputBytes?.(turn)).toBe(
+      "Need the weather tool.".length + "sig-thinking-1".length,
     );
     expect(next.messages[1]?.content).toEqual([
       { type: "thinking", thinking: "Need the weather tool.", signature: "sig-thinking-1" },

@@ -203,8 +203,9 @@ export interface UsageSummary {
   groupBy: UsageGroupBy;
   totals: UsageTotals;
   /**
-   * One entry per group, sorted by key. Keys: `YYYY-MM-DD` (day), `YYYY-MM` (month), the final
-   * provider id (provider, `none` when nothing answered) or the virtual model id.
+   * One entry per group, sorted by key. Keys: `YYYY-MM-DD` (day), `YYYY-MM` (month), the provider
+   * id or the virtual model id. By provider, tokens and cost are counted per attempt, so a request
+   * that failed over counts under each provider it used; `none` holds requests that reached none.
    */
   groups: (UsageTotals & { key: string })[];
   /** Exchange rate for showing BRL, when one could be read. */

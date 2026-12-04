@@ -85,6 +85,20 @@
     "en": "English",
     "pt": "Português (Brasil)"
   },
+  "pro": {
+    "budget": {
+      "blocked": "Budget limit reached. Request blocked for safety."
+    },
+    "error": {
+      "activationLimit": "This license is already active on the maximum number of devices.",
+      "invalidBudget": "Invalid spending rule at {path}.",
+      "licenseInvalid": "This license key is not valid.",
+      "licenseRevoked": "This license was revoked.",
+      "licenseUnreachable": "Could not reach the license server. Check your connection and try again.",
+      "required": "Activate an OpenMesh Pro license to use this feature.",
+      "unavailable": "This feature needs OpenMesh Pro, which this server does not include."
+    }
+  },
   "server": {
     "error": {
       "allFailed": "No provider could answer for {model} right now. Try again in a moment.",
@@ -93,6 +107,7 @@
       "internal": "Internal error in the OpenMesh server.",
       "invalidBody": "Invalid request body: the field \"{path}\" is missing or has the wrong type or value.",
       "invalidJson": "The request body is not valid JSON.",
+      "invalidQuery": "Invalid query parameter \"{param}\".",
       "missingApiKey": "The server API key is not set: define the environment variable {env}.",
       "modelNotChat": "{model} generates media and does not answer chat completions. Use the media jobs API.",
       "modelNotFound": "The model \"{model}\" does not exist. Use one of: {models}.",

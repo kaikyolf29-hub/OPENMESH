@@ -12,7 +12,8 @@
     "sidecars": "node scripts/build-sidecars.mjs",
     "tauri": "tauri",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "e2e": "playwright test --trace off"
   },
   "dependencies": {
     "@openmesh/i18n": "workspace:*",
@@ -23,6 +24,7 @@
   },
   "devDependencies": {
     "@openmesh/core": "workspace:*",
+    "@playwright/test": "1.63.0",
     "@tauri-apps/cli": "^2.13.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

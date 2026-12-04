@@ -3,11 +3,28 @@ import { serve } from "@hono/node-server";
 import { setLocale, t } from "@openmesh/i18n";
 import type { Hono } from "hono";
 import { ConfigError, loadConfig, type OpenMeshConfig, toCredential } from "../config/index.js";
-import type { Credential, ProviderAdapter, RouterHooks } from "../contracts/index.js";
+import type {
+  Credential,
+  InspectorEvent,
+  ProInspector,
+  ProviderAdapter,
+  RouterHooks,
+} from "../contracts/index.js";
 import { createLogger, type Logger, registerSecret } from "../logging/index.js";
 import { type AdapterFactoryOptions, createAdapters } from "../providers/registry.js";
 import { Router, type RouterOptions } from "../router/index.js";
 import { createApp } from "./app.js";
+import { InspectorHub } from "./inspector.js";
+
+/**
+ * What the Pro package plugs into the server: router hooks, the Inspector calls, and a callback
+ * that receives the router and the event publisher once they exist.
+ */
+export interface ProPlugin {
+  hooks: RouterHooks;
+  inspector: ProInspector;
+  attach?(ctx: { router: Router; config: OpenMeshConfig; publish: (event: InspectorEvent) => void }): void;
+}
 
 export interface StartServerOptions {
   /** Ready config. When absent, `loadConfig({ path: configPath, cwd })` runs. */
@@ -24,6 +41,8 @@ export interface StartServerOptions {
   /** Passed to the built-in adapter factories. */
   adapterOptions?: Omit<AdapterFactoryOptions, "onResponse">;
   hooks?: RouterHooks;
+  /** Pro features. Its hooks replace `hooks`. */
+  pro?: ProPlugin;
   logger?: Logger;
   version?: string;
   router?: Partial<Omit<RouterOptions, "config" | "adapters" | "credentials" | "hooks" | "logger">>;
@@ -36,6 +55,8 @@ export interface RunningServer {
   port: number;
   app: Hono;
   router: Router;
+  /** Live Inspector events (what `/openmesh/events` streams). */
+  hub: InspectorHub;
   close(): Promise<void>;
 }
 
@@ -83,17 +104,26 @@ export async function startServer(options: StartServerOptions = {}): Promise<Run
   });
   for (const adapter of options.adapters ?? []) adapters.set(adapter.id, adapter);
 
+  const hub = new InspectorHub();
+  const hooks = options.pro?.hooks ?? options.hooks;
   router = new Router({
     ...options.router,
     config,
     adapters,
     credentials,
     logger,
-    ...(options.hooks ? { hooks: options.hooks } : {}),
+    onEvent: (event) => {
+      hub.publish(event);
+      options.router?.onEvent?.(event);
+    },
+    ...(hooks ? { hooks } : {}),
   });
+  options.pro?.attach?.({ router, config, publish: (event) => hub.publish(event) });
   const app = createApp({
     router,
     logger,
+    hub,
+    ...(options.pro ? { pro: options.pro.inspector } : {}),
     ...(apiKey ? { apiKey } : {}),
     ...(options.version ? { version: options.version } : {}),
   });
@@ -115,6 +145,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Run
     port: address.port,
     app,
     router,
+    hub,
     close: () =>
       new Promise<void>((resolve, reject) => {
         if ("closeAllConnections" in server && typeof server.closeAllConnections === "function") {
