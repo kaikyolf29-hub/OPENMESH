@@ -130,7 +130,8 @@ export async function createPro(options: ProOptions): Promise<Pro> {
     onStreamFailure: (ctx) => (active() && config ? failover.plan(ctx) : Promise.resolve(undefined)),
     async afterRequest(record) {
       failover.forget(record.requestId);
-      if (!active()) return;
+      // A request admitted while Pro was on is settled even if the license turned off meanwhile.
+      if (!active() && !budget.tracks(record.requestId)) return;
       const costs = requestCosts(record, config, prices, reference);
       await budget.settle(record.requestId, async (reservedFor) => {
         // A paid attempt without usage (stream cut, provider omitted it) may still be billed: it

@@ -1,5 +1,6 @@
 import type { AttemptContext, BudgetRule, RequestRecord, RouterEvent } from "@openmesh/core";
 import { sqliteSchema } from "@openmesh/db";
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_REFERENCE_MODEL,
@@ -8,7 +9,7 @@ import {
   PriceBook,
   requestCosts,
 } from "../src/index.js";
-import { activePro, collect, makeConfig, mockAdapter, textChunks } from "./helpers.js";
+import { activePro, collect, makeConfig, mockAdapter, textChunks, tokenFor } from "./helpers.js";
 
 const config = makeConfig({
   credentials: [
@@ -338,5 +339,57 @@ describe("cost accounting (review fixes)", () => {
       charged = reservedFor(1);
     });
     expect(charged).toBe(Math.ceil((1016 * 2_000_000) / 1_000_000) + 5000);
+  });
+
+  it("settles a request admitted before the license turned off", async () => {
+    let revoked = false;
+    const { pro } = await activePro(config, adapters(), {
+      now: () => Date.UTC(2026, 11, 10),
+      fetcher: async () =>
+        revoked
+          ? Response.json({ code: "license_revoked" }, { status: 409 })
+          : Response.json({ token: tokenFor() }),
+    });
+    await pro.inspector.setBudgets([rule({})]);
+    const ctx: AttemptContext = {
+      requestId: "admitted",
+      virtualModel: "mesh-pro",
+      effort: "balanced",
+      intent: "chat",
+      candidate: { credentialId: "paid", provider: "openai", model: "gpt-6.2-sol", tier: "paid" },
+      request: { model: "gpt-6.2-sol", ...structuredClone(ask) },
+      attempt: 1,
+    };
+    expect(await pro.hooks.beforeAttempt?.(ctx)).toBe("proceed");
+    revoked = true;
+    expect((await pro.license.refresh(true)).state).toBe("revoked");
+    await pro.hooks.afterRequest?.({
+      requestId: "admitted",
+      createdAt: Date.UTC(2026, 11, 10),
+      client: "api",
+      virtualModel: "mesh-pro",
+      effort: "balanced",
+      intent: "chat",
+      status: "ok",
+      attempts: [
+        {
+          seq: 1,
+          provider: "openai",
+          model: "gpt-6.2-sol",
+          outcome: "ok",
+          latencyMs: 1,
+          usage: { inputTokens: 1000, outputTokens: 500 },
+        },
+      ],
+      latencyMs: 1,
+    });
+    const open = await pro.database.db
+      .select()
+      .from(sqliteSchema.budgetReservations)
+      .where(eq(sqliteSchema.budgetReservations.status, "open"));
+    expect(open).toEqual([]);
+    const [row] = await pro.database.db.select().from(sqliteSchema.requests);
+    expect(row?.costMicros).toBe(7000);
+    pro.close();
   });
 });

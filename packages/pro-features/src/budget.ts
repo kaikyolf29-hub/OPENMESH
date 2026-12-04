@@ -263,6 +263,11 @@ export class BudgetEngine {
     return writes;
   }
 
+  /** Whether a paid attempt of this request passed preflight and is not settled yet. */
+  tracks(requestId: string): boolean {
+    return this.estimates.has(requestId);
+  }
+
   async states(): Promise<BudgetState[]> {
     const now = this.now();
     const rate = this.rate();
