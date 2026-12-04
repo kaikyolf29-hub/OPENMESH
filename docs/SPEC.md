@@ -238,18 +238,30 @@ Um disjuntor financeiro que intercepta **toda** requisição paga antes do envio
 
 ## 9. API pública
 
-Compatível com a especificação da OpenAI, para plugar em qualquer cliente sem adaptação.
+Fala os dois formatos padrão do mercado, para plugar em qualquer cliente sem adaptação: o da
+OpenAI (`/v1/chat/completions`) e o da Anthropic (`/v1/messages`, o que o SDK da Anthropic e o
+Claude Code usam). A mesma chave serve nos dois, enviada como `Authorization: Bearer <chave>` ou
+`x-api-key: <chave>`. Vale para o `om serve` local e para a chave `om-...` da nuvem.
 
 | Rota | Descrição |
 |---|---|
-| `GET /v1/models` | Lista os Modelos Virtuais habilitados. Cada item traz `openmesh.line` e `openmesh.efforts`. Opcionalmente (flag de config) lista também variantes com sufixo (`titan-t1-ultra:max`) para clientes que só permitem escolher o modelo |
-| `POST /v1/chat/completions` | Chat, com streaming SSE. Respostas sempre com `model` = ID virtual |
+| `GET /v1/models` | Lista os Modelos Virtuais habilitados, com os campos dos dois formatos (`object`/`owned_by` e `type`/`display_name`). Cada item traz `openmesh.line` e `openmesh.efforts`. Opcionalmente (flag de config) lista também variantes com sufixo (`titan-t1-ultra:max`) para clientes que só permitem escolher o modelo |
+| `POST /v1/chat/completions` | Chat no formato OpenAI, com streaming SSE. Respostas sempre com `model` = ID virtual |
+| `POST /v1/messages` | Chat no formato Anthropic, com streaming SSE (`message_start`, `content_block_*`, `message_delta`, `message_stop` e `ping`), tool use, imagens e `thinking`. `output_config.effort` (low/medium/high/max) e `thinking: disabled` viram nível de esforço |
+| `POST /v1/messages/count_tokens` | Estimativa de tokens de entrada (formato Anthropic) |
 | `POST /v1/media/jobs` | (Extensão OpenMesh) Cria job multimídia na Studio V1 Max |
 | `GET /v1/media/jobs/{id}` | Status e resultado do job |
 | `GET /openmesh/status` | Saúde, cotas e circuitos por provedor (Inspetor) |
 | `GET /openmesh/usage` | Histórico e custos (Pro) |
 
-Erros seguem o formato de erro da OpenAI, com mensagens vindas do i18n.
+Erros seguem o formato de cada API (OpenAI ou Anthropic), com mensagens vindas do i18n. Quando a
+conversa não cabe no contexto dos modelos por trás, a resposta avisa o cliente para compactar
+(`context_length_exceeded` na OpenAI; `capability_rejected: prompt_too_long` na Anthropic).
+
+**Nomes de modelo de outros clientes.** O campo `model` aceita os IDs virtuais e também nomes
+mapeados em `server.modelAliases` (padrão: `claude-*haiku*` → Modal M1.0 Pro, `claude-*` → Titan
+T1 Ultra), para o Claude Code funcionar mesmo com os nomes que ele usa por padrão. A resposta
+sempre traz o ID virtual.
 
 ## 10. Plataformas
 

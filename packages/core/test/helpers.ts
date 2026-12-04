@@ -8,10 +8,13 @@ import type {
 } from "../src/contracts/index.js";
 import { classifyCommonError, ProviderHttpError } from "../src/providers/shared/http.js";
 
-/** One scripted call: an HTTP failure before streaming, a list of chunks, or chunks then a failure. */
+/**
+ * One scripted call: an HTTP failure before streaming, a list of chunks, chunks then a failure,
+ * or chunks then silence until the request is aborted (`hangAfter`).
+ */
 export type Step =
   | { fail: number; headers?: Record<string, string>; body?: string; delayMs?: number }
-  | { chunks: NormalizedChunk[]; failAfter?: number; delayMs?: number }
+  | { chunks: NormalizedChunk[]; failAfter?: number; hangAfter?: number; delayMs?: number }
   | { hang: true };
 
 export interface MockAdapter extends ProviderAdapter {
@@ -46,6 +49,11 @@ export function mockAdapter(
       return Object.keys(scripts).map((m) => ({ id: m, provider: id }));
     },
     async *chat(req: NormalizedChatRequest, cred: Credential, signal: AbortSignal) {
+      const untilAborted = () =>
+        new Promise<never>((_, reject) => {
+          if (signal.aborted) reject(signal.reason);
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
       calls.push({ model: req.model, credential: cred.id, request: req });
       const steps = scripts[req.model] ?? [{ fail: 404 }];
       const i = cursor.get(req.model) ?? 0;
@@ -56,15 +64,14 @@ export function mockAdapter(
         throw new ProviderHttpError(step.fail, step.body ?? "", new Headers(step.headers ?? {}));
       }
       if ("hang" in step) {
-        await new Promise((_, reject) =>
-          signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
-        );
+        await untilAborted();
         return;
       }
       for (const [n, chunk] of step.chunks.entries()) {
         if (step.failAfter !== undefined && n === step.failAfter) {
           throw new ProviderHttpError(502, "connection dropped");
         }
+        if (step.hangAfter !== undefined && n === step.hangAfter) await untilAborted();
         if (step.delayMs) await new Promise((r) => setTimeout(r, step.delayMs));
         if (signal.aborted) throw signal.reason;
         yield chunk;

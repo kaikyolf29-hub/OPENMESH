@@ -17,6 +17,9 @@ interface ou config, e sinalize no PR.
 | D3 | Contrato do Ignis: API local compatível com OpenAI em `127.0.0.1:11470` + rotas `/motor/*` (saúde em `/motor/versao`, métricas em `/motor/estado`), API versão 1. Resumo em SPEC.md 6.1 | Repositório do Ignis (`CONTRATO_VALKODE.md`) |
 | D13 | O Ignis roda **por dentro do OpenMesh Desktop, invisível** (`ignis-cli servir` embutido como sidecar); a pessoa não instala o Ignis separado. Mudanças necessárias no Ignis são pedidas por prompt ao chat do Ignis | Kaiky |
 | D14 | Voz local: avisar a licença não comercial do OmniVoice e oferecer opções de uso comercial, com interruptor "só uso comercial" | Kaiky |
+| D15 | A API do OpenMesh (local e chave `om-...` da nuvem) fala os dois formatos padrão: OpenAI (`/v1/chat/completions`) e Anthropic (`/v1/messages`), com a chave em `Authorization: Bearer` ou `x-api-key`, para plugar em qualquer cliente, inclusive o Claude Code | Kaiky |
+| D16 | Nomes `claude-*` são mapeados para modelos virtuais por `server.modelAliases` (padrão: Haiku → Modal M1.0 Pro, o resto → Titan T1 Ultra); a resposta sempre mostra o nome virtual | Este plano (F1-13) |
+| D17 | Levantamento de provedores aplicado sem esperar decisão: presets pagos na Titan, presets grátis extras na Modal, política de dados por provedor com o interruptor "só provedores que não treinam com meus dados", e Bedrock/Vertex/Azure na Etapa 3. Tudo dentro das 3 etapas | Kaiky |
 
 ## Pendentes
 

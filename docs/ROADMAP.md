@@ -76,6 +76,10 @@ Comece por aqui: o primeiro PR (fundação: F0-01 a F0-05) destrava o Codex e de
   - _Pronto quando:_ Teste prova que nenhuma chave aparece em log, nem em erro de provedor repassado.
 - [ ] **E2E do Core** `F1-11`. Teste ponta a ponta: SDK OpenAI → `om serve` → provedores mock com 429/503/stream → fallback → resposta com ID virtual.
   - _Pronto quando:_ Roda no CI em menos de 2 minutos.
+- [ ] **Contrato: esforço e `strict` no pedido normalizado** (PR pequeno com label `contract-change`). Adicionar `effort` ao `NormalizedChatRequest` para cada adaptador mapear ao controle nativo (OpenAI `reasoning_effort` só em modelos de raciocínio, Anthropic thinking/effort, Gemini thinking level), e `strict` em `ToolDefinition` e no formato `json_schema` (com `name`). Veio da revisão do PR #64.
+  - _Pronto quando:_ Os adaptadores OpenAI, Anthropic e Gemini mapeiam o esforço e o `strict` para o controle nativo, com testes; merge só com o OK do Kaiky.
+- [ ] **API compatível com a Anthropic** `F1-13`. Além do formato OpenAI, o `om serve` responde no formato da Anthropic: `POST /v1/messages` com e sem stream SSE (`message_start`, `content_block_*`, `message_delta`, `message_stop`), tool use, imagens, `system`, `thinking` mapeado para o esforço, `POST /v1/messages/count_tokens` (estimativa) e erros no formato da Anthropic com mensagens do i18n. Aceita a chave em `x-api-key` ou `Authorization: Bearer` e repassa ou ignora `anthropic-version`/`anthropic-beta` conforme o protocolo de gateway do Claude Code (https://code.claude.com/docs/en/llm-gateway-protocol, conferir na hora). Mesmos nomes virtuais; nomes `claude-*` podem ser mapeados para um modelo virtual pela config.
+  - _Pronto quando:_ SDK oficial da Anthropic conversa com o servidor (com e sem stream, tool use, erros) e o Claude Code funciona apontando `ANTHROPIC_BASE_URL` para o `om serve`.
 
 
 ### Codex: Provedores grátis, Ignis, CLI e publicação ([#57](https://github.com/kaikyolf29-hub/OPENMESH/issues/57))
@@ -109,6 +113,10 @@ Banco, histórico, custos, Trava de Gastos, Stateful Failover, licença e API do
   - _Pronto quando:_ Requisição com 1 fallback gera 1 linha em requests e 2 em request_attempts.
 - [ ] **Tabela de preços, custo, economia e câmbio** `F2-03`. Seed de preços por modelo e por unidade de mídia com `source_url` e `effective_from` (confirmar preços atuais nas páginas oficiais). Calculadora de custo real e de valor economizado (vs. modelo pago de referência configurável). Câmbio USD/BRL com cache.
   - _Pronto quando:_ Testes de cálculo com casos de tokens, segundos de vídeo e ativo 3D.
+- [ ] **Presets pagos da Titan T1 Ultra**. DeepSeek, xAI (Grok), Qwen (Alibaba Cloud, endpoint internacional), Moonshot (Kimi), Z.ai (GLM), Mistral, OpenRouter, Together AI, Fireworks e DeepInfra como presets OpenAI-compatíveis (`createOpenAIWireAdapter`), com URL, modelos padrão, leitura de cota e preço por modelo na tabela do F2-03 (fonte oficial e data em cada linha). Levantamento: https://claude.ai/artifact/FdkSH8MmVr82JvS1ZYKGPb
+  - _Pronto quando:_ Cada preset tem teste com fixture e linha de preço com fonte e data.
+- [ ] **Política de dados dos provedores**. Metadados por preset (treina com os dados: sim/não/depende do modelo; uso em produção permitido ou só protótipo; URL dos termos) e filtro `privacy.noTraining` no roteador que tira do plano os candidatos que treinam com os dados. Exposto na API do Inspetor para o catálogo mostrar o aviso e o interruptor.
+  - _Pronto quando:_ Com `privacy.noTraining` ligado, nenhum candidato que treina com os dados entra no plano (teste).
 - [ ] **Trava de Gastos (Hard Spending Cap)** `F2-04`. Hook `beforeAttempt`: estimativa pre-flight, reservas para concorrência, limites global/provedor/linha/requisição em dia/mês, ação hard stop ou downgrade para Modal M1.0 Pro, eventos de alerta 50/80/100% expostos para UI e CLI.
   - _Pronto quando:_ 10 requisições concorrentes nunca ultrapassam o teto; downgrade responde pelo Modal M1.0 Pro; alertas disparam uma vez por limiar e período.
 - [ ] **Stateful Failover** `F2-05`. Hook `onStreamFailure`: checkpoint do estado normalizado + saída parcial já entregue + tool state; retomada no próximo provedor (inclusive entre OpenAI/Anthropic/Gemini) continuando o mesmo stream SSE do cliente.
@@ -125,14 +133,18 @@ Banco, histórico, custos, Trava de Gastos, Stateful Failover, licença e API do
 
 UI compartilhada e app Tauri. Depende das mudanças no Ignis (F4-08, feitas pelo chat do Ignis com o prompt em docs/ignis/PROMPT_IGNIS_EMBUTIDO.md).
 
+- [ ] **Mais presets grátis da Modal M1.0 Pro**. OpenRouter (modelos `:free`), Cerebras, Mistral (plano Experiment), Cloudflare Workers AI, SambaNova e Z.ai (GLM Flash, concorrência 1), no mesmo formato dos presets do #57, com URL, modelos padrão, leitura de cota e política de dados (campos do pacote #58) conferidos na documentação oficial, fonte no código. Se Cerebras ou SambaNova não tiverem mais cota grátis permanente, ficam de fora e isso vai no PR. Levantamento: https://claude.ai/artifact/FdkSH8MmVr82JvS1ZYKGPb
+  - _Pronto quando:_ Cada preset testado com chave real (ambiente descrito no PR, sem a chave) e cota lida dos headers.
 - [ ] **Design system e base da UI bilíngue** `F3-01`. `packages/ui`: tokens, tema claro/escuro, componentes base, layout do dashboard, i18next ligado aos locales com seletor EN/PT que troca sem recarregar estado.
   - _Pronto quando:_ Storybook (ou página de exemplos) com componentes nos dois idiomas e temas.
 - [ ] **Visão geral, status ao vivo e Modo Transparente** `F3-02`. Tela inicial: modelo virtual + esforço ativos, status dos provedores, alternância entre Modo Unificado e Modo Transparente (provedor/modelo real ao vivo, cotas).
   - _Pronto quando:_ Alternar o modo mostra/esconde o modelo real em tempo real com dados do Inspetor.
 - [ ] **Provedores, chaves e perfis de roteamento** `F3-03`. CRUD de credenciais (sem nunca exibir a chave depois de salva), editor de perfis: ordem de prioridade, especialidade por intenção/esforço, modo direto.
   - _Pronto quando:_ Fluxo completo com API mock; nenhuma chave aparece no DOM após salvar.
-- [ ] **Telas de catálogo aberto**. Adicionar provedor colando link + chave (incluindo Higgsfield, Meshy, Runway na Studio), escolher modelos por linha, baixar modelos locais pelo Ignis (catálogo, busca e link do Hugging Face, Ollama/LM Studio) com a licença de cada um e o filtro 'só uso comercial' (SPEC.md 3.1).
+- [ ] **Telas de catálogo aberto**. Adicionar provedor colando link + chave (incluindo Higgsfield, Meshy, Runway na Studio), escolher modelos por linha, baixar modelos locais pelo Ignis (catálogo, busca e link do Hugging Face, Ollama/LM Studio) com a licença de cada um e o filtro 'só uso comercial' (SPEC.md 3.1). Cada provedor mostra a política de dados (treina ou não, só protótipo) com o interruptor 'só provedores que não treinam com meus dados', no mesmo estilo do aviso de licença da voz.
   - _Pronto quando:_ Fluxo completo de adicionar provedor e baixar modelo local pelo Ignis embutido, nos dois idiomas.
+- [ ] **Tela Conectar**. Gerar, mostrar uma vez e revogar a chave local do servidor; mostrar a URL base e exemplos prontos para copiar nos dois formatos: SDK da OpenAI, SDK da Anthropic, Claude Code (`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL`), Cursor, Continue e curl, usando os nomes virtuais.
+  - _Pronto quando:_ Os exemplos copiados funcionam como estão contra o `om serve`: SDK da OpenAI, SDK da Anthropic e Claude Code.
 - [ ] **Histórico e custos** `F3-04`. Tabela de execuções com filtros e detalhe de tentativas; gráficos de gasto vs. economia por dia/mês/provedor em USD/BRL.
   - _Pronto quando:_ Dados de exemplo renderizam em EN e PT com formatação de moeda e data por locale.
 - [ ] **Tela da Trava de Gastos** `F3-05`. Configuração de limites, ação ao atingir o teto e visualização de alertas e consumo atual.
@@ -168,8 +180,10 @@ Servidor da nuvem, cofre, gateway, licenças, sync, API de jobs com a camada de 
   - _Pronto quando:_ Cadastro, login e logout com testes de integração.
 - [ ] **Cofre de chaves AES-256-GCM** `F5-02`. Criptografia em repouso com chave mestra fora do banco, nonce por registro, descriptografia só em memória. CRUD de credenciais.
   - _Pronto quando:_ Dump do banco não contém nenhuma chave legível; testes de rotação da chave mestra.
-- [ ] **Chave unificada `om-...` e gateway na nuvem** `F5-03`. Emissão/revogação de chaves `om-...` (só hash no banco), gateway `/v1/*` usando o Core com credenciais do cofre, rate limit justo por usuário.
+- [ ] **Chave unificada `om-...` e gateway na nuvem** `F5-03`. Emissão/revogação de chaves `om-...` (só hash no banco), gateway `/v1/*` usando o Core com credenciais do cofre, rate limit justo por usuário. O gateway fala os dois formatos do Core: OpenAI (`/v1/chat/completions`) e Anthropic (`/v1/messages`), com a chave em `Authorization: Bearer` ou `x-api-key`, para plugar em qualquer cliente, inclusive o Claude Code.
   - _Pronto quando:_ Cliente externo usa `om-...` contra a nuvem; chave revogada recebe 401.
+- [ ] **Adaptadores de nuvens corporativas**. AWS Bedrock (assinatura SigV4), Google Vertex AI (conta de serviço) e Azure AI Foundry (deployments) na Titan T1 Ultra, com preços na tabela do F2-03. Conferir as APIs atuais na documentação oficial.
+  - _Pronto quando:_ Fixtures de request/response por nuvem; assinatura SigV4 testada com os vetores de exemplo da AWS.
 - [ ] **Checkout e emissão de licenças** `F5-04`. Integração com o provedor de pagamento (DECISIONS D4) via webhook: compra gera licença; bundle do App Principal gera licença bônus.
   - _Pronto quando:_ Webhook de teste gera licença válida e e-mail/registro correspondente.
 - [ ] **Sync Desktop ↔ Web (opt-in)** `F5-05`. Sincronizar perfis de roteamento e travas entre Desktop e Web; segredos nunca sincronizados sem consentimento explícito.
@@ -188,7 +202,7 @@ Servidor da nuvem, cofre, gateway, licenças, sync, API de jobs com a camada de 
 
 Landing e dashboard Web, adaptadores 3D/vídeo (Meshy, Tripo, Higgsfield, Runway, Kling...), UI de jobs, voz local pelo Ignis, deploy e releases.
 
-- [ ] **apps/web: landing EN/PT + dashboard** `F5-06`. Landing page bilíngue com tabela comparativa Core vs Pro e preços; dashboard usando `packages/ui`.
+- [ ] **apps/web: landing EN/PT + dashboard** `F5-06`. Landing page bilíngue com tabela comparativa Core vs Pro e preços; dashboard usando `packages/ui`. Inclui a página de chaves `om-...` com os mesmos exemplos da tela Conectar do Desktop (OpenAI, Anthropic, Claude Code).
   - _Pronto quando:_ Lighthouse acessibilidade e performance >= 90; troca EN/PT sem recarregar.
 - [ ] **Adaptadores 3D (Meshy, Tripo, depois Rodin e Luma)** `F6-02`. MediaProviderAdapter para geração 3D (GLB/texturas). Confirmar APIs e preços atuais na documentação oficial.
   - _Pronto quando:_ Geração real de um GLB por provedor documentada no PR.
