@@ -177,10 +177,17 @@ fn tray_menu(app: &AppHandle, locale: Locale) -> tauri::Result<Menu<tauri::Wry>>
 }
 
 fn main() {
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .setup(|app| {
+    let context = tauri::generate_context!();
+    let configured = context.config().plugins.0.contains_key("updater");
+    let builder =
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)));
+    let builder = if configured {
+        builder.plugin(tauri_plugin_updater::Builder::new().build())
+    } else {
+        builder
+    };
+    let app = builder
+        .setup(move |app| {
             let data = app.path().app_local_data_dir()?;
             #[cfg(debug_assertions)]
             let data = std::env::var_os("OPENMESH_TEST_DATA_DIR")
@@ -195,7 +202,6 @@ fn main() {
             let desktop = Desktop::new(data, core, ignis).map_err(std::io::Error::other)?;
             let menu = tray_menu(app.handle(), desktop.settings.locale)?;
             app.manage(Mutex::new(desktop));
-            let configured = app.config().plugins.0.contains_key("updater");
             app.manage(Updates {
                 configured,
                 available: Mutex::new(None),
@@ -281,7 +287,7 @@ fn main() {
             updates::check_update,
             updates::install_update
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("initialize OpenMesh Desktop");
     app.run(|app, event| {
         if let RunEvent::Exit = event

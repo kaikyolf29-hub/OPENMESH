@@ -43,3 +43,30 @@ jobs:
       - run: cargo fmt --check --manifest-path apps/desktop/src-tauri/Cargo.toml
       - run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
       - run: pnpm --filter @openmesh/desktop tauri build --debug --no-bundle
+      - name: Launch the unsigned Windows app and check its Core
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+          $listener.Start()
+          $port = $listener.LocalEndpoint.Port
+          $listener.Stop()
+          $env:OPENMESH_TEST_DATA_DIR = Join-Path $env:RUNNER_TEMP 'openmesh-desktop-smoke'
+          New-Item -ItemType Directory -Force -Path $env:OPENMESH_TEST_DATA_DIR | Out-Null
+          @{ port = $port } | ConvertTo-Json | Set-Content (Join-Path $env:OPENMESH_TEST_DATA_DIR 'settings.json')
+          $app = Start-Process apps/desktop/src-tauri/target/debug/openmesh-desktop.exe -WindowStyle Hidden -PassThru
+          try {
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 35; $attempt++) {
+              if ($app.HasExited) { throw "OpenMesh exited with code $($app.ExitCode) before opening" }
+              try {
+                $response = Invoke-WebRequest -Uri "http://127.0.0.1:$port/v1/models" -TimeoutSec 2 -SkipHttpErrorCheck
+                if ($response.StatusCode -eq 401) { $ready = $true; break }
+              } catch { Start-Sleep -Milliseconds 500 }
+            }
+            if (!$ready) { throw 'OpenMesh did not start its authenticated local Core' }
+            if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000)) { throw 'OpenMesh did not close its window and services' }
+            if ($app.ExitCode -ne 0) { throw "OpenMesh shutdown failed with code $($app.ExitCode)" }
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id -Force }
+          }
