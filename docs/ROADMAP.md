@@ -57,7 +57,7 @@ Comece por aqui: o primeiro PR (fundação: F0-01 a F0-05) destrava o Codex e de
 - [ ] **Pacote i18n + regra contra texto fixo** `F0-03`. `packages/i18n/locales/en.json` e `pt.json` com namespaces por pacote. Função `t()` tipada a partir do en.json. Teste de paridade de chaves EN/PT. Regra de lint que acusa string literal visível ao usuário fora dos locales (UI e mensagens de CLI/erro). Inclui nomes e descrições dos 4 níveis de esforço.
   - _Pronto quando:_ Chave faltando em pt.json quebra o teste; string fixa em componente/CLI quebra o lint; `t('effort.deep.label')` retorna Deep/Profundo.
 - [ ] **Contratos do Core + registro de modelos virtuais** `F0-04`. Implementar `packages/core/src/contracts` conforme ARCHITECTURE.md seção 4: VirtualModelId, Line, Effort, Intent, ProviderAdapter, MediaProviderAdapter, Normalized*, FailureKind, QuotaSnapshot, RouterHooks (no-op padrão). Registro dos 3 modelos virtuais com IDs e nomes exatos.
-  - _Pronto quando:_ Tipos exportados e documentados; teste garante IDs `mesh-go`, `mesh-pro`, `mesh-s1` e esforços `instant/balanced/deep/max`.
+  - _Pronto quando:_ Tipos exportados e documentados; teste garante IDs `mesh-go`, `mesh-pro`, `kanata-3.1` e esforços `instant/balanced/deep/max`.
 - [ ] **Schema de configuração e loader** `F0-05`. Schema Zod para `openmesh.config.json|yaml` (provedores, credenciais via env, perfis de roteamento, esforço padrão, idioma, flag de variantes com sufixo). Loader que mescla arquivo + `.env` + variáveis de ambiente. Gerar `openmesh.config.example.json`.
   - _Pronto quando:_ Config inválida gera erro legível (via i18n) com o caminho do campo; exemplo carrega sem erro.
 - [ ] **Servidor Hono compatível com OpenAI** `F1-01`. `GET /v1/models` (com `openmesh.line` e `openmesh.efforts`, variantes com sufixo opcionais), `POST /v1/chat/completions` com e sem stream SSE, formato de erro OpenAI com mensagens do i18n. `model` da resposta sempre é o ID virtual.
@@ -141,7 +141,7 @@ UI compartilhada e app Tauri. Depende das mudanças no Ignis (F4-08, feitas pelo
   - _Pronto quando:_ Alternar o modo mostra/esconde o modelo real em tempo real com dados do Inspetor.
 - [ ] **Provedores, chaves e perfis de roteamento** `F3-03`. CRUD de credenciais (sem nunca exibir a chave depois de salva), editor de perfis: ordem de prioridade, especialidade por intenção/esforço, modo direto.
   - _Pronto quando:_ Fluxo completo com API mock; nenhuma chave aparece no DOM após salvar.
-- [ ] **Telas de catálogo aberto**. Adicionar provedor colando link + chave (incluindo Higgsfield, Meshy, Runway no Mesh S1), escolher modelos por linha, baixar modelos locais pelo Ignis (catálogo, busca e link do Hugging Face, Ollama/LM Studio) com a licença de cada um e o filtro 'só uso comercial' (SPEC.md 3.1). Cada provedor mostra a política de dados (treina ou não, só protótipo) com o interruptor 'só provedores que não treinam com meus dados', no mesmo estilo do aviso de licença da voz.
+- [ ] **Telas de catálogo aberto**. Adicionar provedor colando link + chave (incluindo Higgsfield, Meshy, Runway no Kanata 3.1), escolher modelos por linha, baixar modelos locais pelo Ignis (catálogo, busca e link do Hugging Face, Ollama/LM Studio) com a licença de cada um e o filtro 'só uso comercial' (SPEC.md 3.1). Cada provedor mostra a política de dados (treina ou não, só protótipo) com o interruptor 'só provedores que não treinam com meus dados', no mesmo estilo do aviso de licença da voz.
   - _Pronto quando:_ Fluxo completo de adicionar provedor e baixar modelo local pelo Ignis embutido, nos dois idiomas.
 - [ ] **Tela Conectar**. Gerar, mostrar uma vez e revogar a chave local do servidor; mostrar a URL base e exemplos prontos para copiar nos dois formatos: SDK da OpenAI, SDK da Anthropic, Claude Code (`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL`), Cursor, Continue e curl, usando os nomes virtuais.
   - _Pronto quando:_ Os exemplos copiados funcionam como estão contra o `om serve`: SDK da OpenAI, SDK da Anthropic e Claude Code.
@@ -167,9 +167,9 @@ UI compartilhada e app Tauri. Depende das mudanças no Ignis (F4-08, feitas pelo
   - _Pronto quando:_ Instalar versão N e atualizar para N+1 automaticamente nas três plataformas.
 
 
-## Etapa 3 — Web, Mesh S1 e lançamento
+## Etapa 3 — Web, Kanata 3.1 e lançamento
 
-No fim: versão Web com conta, cofre e chave `om-...`, checkout de licenças, linha Mesh S1 (3D, vídeo, voz) e releases v1.0 do Core e do Pro.
+No fim: versão Web com conta, cofre e chave `om-...`, checkout de licenças, linha Kanata 3.1 (3D, vídeo, voz) e releases v1.0 do Core e do Pro.
 
 
 ### Claude: Nuvem, jobs multimídia e segurança ([#60](https://github.com/kaikyolf29-hub/OPENMESH/issues/60))
@@ -188,9 +188,9 @@ Servidor da nuvem, cofre, gateway, licenças, sync, API de jobs com a camada de 
   - _Pronto quando:_ Webhook de teste gera licença válida e e-mail/registro correspondente.
 - [ ] **Sync Desktop ↔ Web (opt-in)** `F5-05`. Sincronizar perfis de roteamento e travas entre Desktop e Web; segredos nunca sincronizados sem consentimento explícito.
   - _Pronto quando:_ Editar perfil no Desktop reflete na Web e vice-versa; modo offline desliga o sync.
-- [ ] **API de jobs multimídia** `F6-01`. `POST /v1/media/jobs` e `GET /v1/media/jobs/{id}`, tabela `media_jobs`, poller e recepção de webhooks, entrega de arquivo/URL com nome virtual Mesh S1.
+- [ ] **API de jobs multimídia** `F6-01`. `POST /v1/media/jobs` e `GET /v1/media/jobs/{id}`, tabela `media_jobs`, poller e recepção de webhooks, entrega de arquivo/URL com nome virtual Kanata 3.1.
   - _Pronto quando:_ Job mock percorre queued → running → succeeded com resultado acessível.
-- [ ] **Camada de texto do Mesh S1 e regra de encadeamento**. Modelo de texto que interpreta o pedido, escolhe o tipo de mídia, escreve o prompt no formato de cada provedor e preenche parâmetros, só quando o provedor não entende bem o pedido como veio (flag por provedor/modelo). Mesma regra no roteador para auxiliares (transcrição, descrição de imagem): só encadeia quando o modelo final precisa (SPEC.md 3 e 5). Texto vem da linha grátis por padrão, ou do Mesh Pro, sob a Trava de Gastos.
+- [ ] **Camada de texto do Kanata 3.1 e regra de encadeamento**. Modelo de texto que interpreta o pedido, escolhe o tipo de mídia, escreve o prompt no formato de cada provedor e preenche parâmetros, só quando o provedor não entende bem o pedido como veio (flag por provedor/modelo). Mesma regra no roteador para auxiliares (transcrição, descrição de imagem): só encadeia quando o modelo final precisa (SPEC.md 3 e 5). Texto vem da linha grátis por padrão, ou do Mesh Pro, sob a Trava de Gastos.
   - _Pronto quando:_ Pedido em linguagem natural vira um job de vídeo/3D com prompt e parâmetros certos; provedor marcado como 'entende texto' recebe o pedido direto, sem chamada extra.
 - [ ] **Custo por ativo, Trava de Gastos e fallback entre equivalentes** `F6-04`. Estimativa de custo por job integrada ao pre-flight; fallback para provedor equivalente só com permissão do usuário.
   - _Pronto quando:_ Job acima do limite por requisição é bloqueado antes de chamar o provedor.
@@ -210,7 +210,7 @@ Landing e dashboard Web, adaptadores 3D/vídeo (Meshy, Tripo, Higgsfield, Runway
   - _Pronto quando:_ Geração real de um vídeo curto por provedor documentada no PR.
 - [ ] **UI de jobs multimídia** `F6-05`. Fila de jobs, progresso, preview de GLB e vídeo, custo por ativo.
   - _Pronto quando:_ Preview funciona para GLB e MP4 nos dois idiomas.
-- [ ] **Voz e transcrição locais pelo Ignis** `F6-06`. Usar o Ignis como provedor de áudio gratuito do Mesh S1: `/v1/audio/speech`, `/v1/audio/transcriptions` e `/v1/audio/translations`. Tratar 503 `audio_nao_preparado`. Mostrar a licença de cada voz (OmniVoice é CC BY-NC 4.0, não comercial; Kokoro e outras de uso comercial quando o Ignis tiver) e oferecer o interruptor 'só licenças de uso comercial', que filtra e bloqueia as não comerciais (repassando `somente_uso_comercial` ao Ignis quando existir).
+- [ ] **Voz e transcrição locais pelo Ignis** `F6-06`. Usar o Ignis como provedor de áudio gratuito do Kanata 3.1: `/v1/audio/speech`, `/v1/audio/transcriptions` e `/v1/audio/translations`. Tratar 503 `audio_nao_preparado`. Mostrar a licença de cada voz (OmniVoice é CC BY-NC 4.0, não comercial; Kokoro e outras de uso comercial quando o Ignis tiver) e oferecer o interruptor 'só licenças de uso comercial', que filtra e bloqueia as não comerciais (repassando `somente_uso_comercial` ao Ignis quando existir).
   - _Pronto quando:_ Fala e transcrição atendidas pelo Ignis local; com o interruptor ligado, nenhuma voz não comercial é oferecida nem usada; aviso de licença na UI e na CLI.
 - [ ] **Deploy da nuvem** `F5-07`. Infra (DECISIONS D5), banco gerenciado, segredos, domínio, observabilidade básica.
   - _Pronto quando:_ Ambiente de staging acessível com deploy automático da main.

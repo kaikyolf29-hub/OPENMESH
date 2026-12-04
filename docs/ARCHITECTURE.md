@@ -57,7 +57,7 @@ openmesh/
 │   │   └── src/
 │   │       ├── contracts/     # Tipos/interfaces compartilhados (fronteira entre tarefas)
 │   │       ├── config/        # Schema Zod + loader (json/yaml/.env)
-│   │       ├── virtual-models/# Registro: mesh-go, mesh-pro, mesh-s1
+│   │       ├── virtual-models/# Registro: mesh-go, mesh-pro, kanata-3.1
 │   │       ├── effort/        # Resolução do esforço (header/body/sufixo/perfil)
 │   │       ├── intent/        # Classificador de intenção
 │   │       ├── router/        # Montagem de candidatos + execução
@@ -93,7 +93,7 @@ a estrutura acima funciona para os dois casos.
 Esboço. A fundação da Etapa 1 (issue #56) transforma isto em código.
 
 ```ts
-type VirtualModelId = 'mesh-go' | 'mesh-pro' | 'mesh-s1';
+type VirtualModelId = 'mesh-go' | 'mesh-pro' | 'kanata-3.1';
 type Line = 'free' | 'frontier' | 'studio';
 type Effort = 'instant' | 'balanced' | 'deep' | 'max';
 type Intent = 'chat' | 'code' | 'reasoning' | 'long_context' | 'vision'
@@ -198,7 +198,7 @@ Os Modelos Virtuais e o catálogo de provedores ficam **no código**, não no ba
 | `budgets` | id, user_id, scope (`global`/`provider`/`virtual_model`/`request`), scope_ref, period (`day`/`month`/`request`), limit_micros, currency, action (`hard_stop`/`downgrade`), alert_thresholds (json, padrão [50,80,100]), enabled | |
 | `budget_reservations` | id, budget_id, request_id, reserved_micros, status (`open`/`settled`/`released`), created_at | Evita estouro por concorrência |
 | `budget_events` | id, budget_id, request_id, kind (`alert_50`/`alert_80`/`alert_100`/`blocked`/`downgraded`), created_at | |
-| `media_jobs` | id, request_id, provider, external_id, kind (`3d`/`video`/`image`/`audio`), status, params (json), result_url, cost_micros, created_at, updated_at | Mesh S1 |
+| `media_jobs` | id, request_id, provider, external_id, kind (`3d`/`video`/`image`/`audio`), status, params (json), result_url, cost_micros, created_at, updated_at | Kanata 3.1 |
 | `settings` | user_id, key, value | locale, modo de visualização etc. |
 
 Índices mínimos: `requests(user_id, created_at)`, `request_attempts(request_id)`,

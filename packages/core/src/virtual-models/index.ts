@@ -37,23 +37,25 @@ export const VIRTUAL_MODELS: readonly VirtualModel[] = Object.freeze([
     defaultEffort: "balanced",
   },
   {
-    id: "mesh-s1",
+    id: "kanata-3.1",
     line: "studio",
-    nameKey: "virtualModel.s1.name",
-    descriptionKey: "virtualModel.s1.description",
+    nameKey: "virtualModel.kanata.name",
+    descriptionKey: "virtualModel.kanata.description",
     kind: "media",
     defaultEffort: "balanced",
   },
 ]);
 
 /**
- * Ids the virtual models had before they were renamed (docs/DECISIONS.md D19). They keep working
+ * Ids the virtual models had before they were renamed (docs/DECISIONS.md D19 and D23). They keep working
  * as aliases, in requests and in config files, so existing clients and configs do not break.
+ * When a config holds a profile under two old ids of the same model, the one listed first wins.
  */
 export const LEGACY_VIRTUAL_MODEL_IDS: Readonly<Record<string, VirtualModelId>> = Object.freeze({
   "modal-m1.0-pro": "mesh-go",
   "titan-t1-ultra": "mesh-pro",
-  "studio-v1-max": "mesh-s1",
+  "mesh-s1": "kanata-3.1",
+  "studio-v1-max": "kanata-3.1",
 });
 
 /** The current id for a virtual model id or one of its legacy ids; undefined for anything else. */

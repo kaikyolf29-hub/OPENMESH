@@ -17,7 +17,7 @@ opcionais.
 - Produto **OpenMesh**; CLI `openmesh` e `om`.
 - Motor local **Ignis**. Nunca escreva "Iglis" (era um erro nos documentos antigos).
 - Modelos virtuais: `mesh-go` (Mesh Go), `mesh-pro` (Mesh Pro),
-  `mesh-s1` (Mesh S1).
+  `kanata-3.1` (Kanata 3.1).
 - Esforços: `instant`, `balanced`, `deep`, `max`.
 
 ## 3. Fonte da verdade do trabalho: issues do GitHub

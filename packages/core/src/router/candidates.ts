@@ -87,7 +87,7 @@ function offlineFallback(
   list: PlannedCandidate[],
 ): PlannedCandidate[] {
   const free = config.profiles[FREE_LINE_MODEL];
-  if (!free || ctx.virtualModel === "mesh-s1") return list;
+  if (!free || ctx.virtualModel === "kanata-3.1") return list;
   const seen = new Set(list.map((c) => `${c.credentialId}\u0000${c.model}`));
   const local = free.candidates.filter((c) => c.enabled && tierOf(config, c.credential) === "local");
   // Prefer local models that fit the effort, then the rest.

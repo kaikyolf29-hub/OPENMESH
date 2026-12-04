@@ -5,6 +5,7 @@ import {
   type BudgetRule,
   type BudgetState,
   type ContentPart,
+  canonicalVirtualModelId,
   type InspectorEvent,
   type NormalizedChatRequest,
   VIRTUAL_MODEL_IDS,
@@ -159,7 +160,10 @@ export class BudgetEngine {
         alertThresholds: r.alertThresholds,
         enabled: r.enabled,
       };
-      if (r.scopeRef !== null) rule.scopeRef = r.scopeRef;
+      // Rules saved before a virtual model was renamed (D23) keep pointing at the same line.
+      if (r.scopeRef !== null)
+        rule.scopeRef =
+          r.scope === "virtual_model" ? (canonicalVirtualModelId(r.scopeRef) ?? r.scopeRef) : r.scopeRef;
       return rule;
     });
   }

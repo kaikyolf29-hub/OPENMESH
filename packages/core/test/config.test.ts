@@ -86,6 +86,27 @@ describe("loadConfig", () => {
     expect(config.server.modelAliases).toEqual({ "claude-*": "mesh-pro:deep", "gpt-*": "mesh-go" });
   });
 
+  it("moves both old media ids to Kanata 3.1, keeping the newer one and then the current one", () => {
+    const load = (profiles: Record<string, unknown>) =>
+      loadConfig({
+        cwd: dir({ "openmesh.config.json": JSON.stringify({ credentials: minimal.credentials, profiles }) }),
+        env: {},
+      }).config.profiles["kanata-3.1"]?.defaultEffort;
+    expect(load({ "studio-v1-max": { defaultEffort: "deep" }, "mesh-s1": { defaultEffort: "max" } })).toBe(
+      "max",
+    );
+    expect(load({ "mesh-s1": { defaultEffort: "max" }, "studio-v1-max": { defaultEffort: "deep" } })).toBe(
+      "max",
+    );
+    expect(
+      load({
+        "mesh-s1": { defaultEffort: "max" },
+        "kanata-3.1": { defaultEffort: "instant" },
+        "studio-v1-max": { defaultEffort: "deep" },
+      }),
+    ).toBe("instant");
+  });
+
   it("loads YAML", () => {
     const yaml = "locale: pt\ncredentials:\n  - id: ignis\n    provider: ignis\n    tier: local\n";
     const { config } = loadConfig({ cwd: dir({ "openmesh.config.yaml": yaml }), env: {} });

@@ -358,13 +358,13 @@
       "description": "Grátis e local: APIs gratuitas da nuvem mais o motor local Ignis.",
       "name": "Mesh Go"
     },
+    "kanata": {
+      "description": "Geração de mídia, vídeo e 3D.",
+      "name": "Kanata 3.1"
+    },
     "pro": {
       "description": "Modelos de ponta com as suas chaves pagas, protegidos pela Trava de Gastos.",
       "name": "Mesh Pro"
-    },
-    "s1": {
-      "description": "Geração de mídia, vídeo e 3D.",
-      "name": "Mesh S1"
     }
   }
 }

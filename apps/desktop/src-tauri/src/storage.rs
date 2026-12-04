@@ -73,11 +73,12 @@ impl Default for Settings {
     }
 }
 
-/// Ids the virtual models had before they were renamed (docs/DECISIONS.md D19).
-const LEGACY_MODEL_IDS: [(&str, &str); 3] = [
+/// Ids the virtual models had before they were renamed (docs/DECISIONS.md D19 and D23).
+const LEGACY_MODEL_IDS: [(&str, &str); 4] = [
     ("modal-m1.0-pro", "mesh-go"),
     ("titan-t1-ultra", "mesh-pro"),
-    ("studio-v1-max", "mesh-s1"),
+    ("mesh-s1", "kanata-3.1"),
+    ("studio-v1-max", "kanata-3.1"),
 ];
 
 /// Moves profiles saved under a legacy id to the current id. The current id wins when both exist.
@@ -173,5 +174,20 @@ mod tests {
         assert_eq!(settings.profiles["mesh-pro"]["mode"], "priority");
         assert!(!settings.profiles.contains_key("modal-m1.0-pro"));
         assert!(!settings.profiles.contains_key("titan-t1-ultra"));
+    }
+
+    #[test]
+    fn moves_both_old_media_ids_to_kanata_and_prefers_the_newer_one() {
+        let mut settings: Settings = serde_json::from_value(json!({
+            "profiles": {
+                "studio-v1-max": {"mode": "direct"},
+                "mesh-s1": {"mode": "auto"}
+            }
+        }))
+        .unwrap();
+        migrate_legacy_ids(&mut settings);
+        assert_eq!(settings.profiles["kanata-3.1"]["mode"], "auto");
+        assert!(!settings.profiles.contains_key("mesh-s1"));
+        assert!(!settings.profiles.contains_key("studio-v1-max"));
     }
 }

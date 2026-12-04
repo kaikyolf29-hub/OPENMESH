@@ -358,13 +358,13 @@
       "description": "Free and local: free cloud APIs plus the local Ignis engine.",
       "name": "Mesh Go"
     },
+    "kanata": {
+      "description": "Media, video and 3D generation.",
+      "name": "Kanata 3.1"
+    },
     "pro": {
       "description": "Frontier models from your own paid keys, protected by the spending cap.",
       "name": "Mesh Pro"
-    },
-    "s1": {
-      "description": "Media, video and 3D generation.",
-      "name": "Mesh S1"
     }
   }
 }
