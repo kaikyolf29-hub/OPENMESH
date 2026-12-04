@@ -1,0 +1,19 @@
+{
+  "name": "@openmesh/db",
+  "version": "0.0.0",
+  "private": true,
+  "description": "OpenMesh Pro database schema (Drizzle: SQLite + Postgres)",
+  "license": "UNLICENSED",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests"
+  }
+}

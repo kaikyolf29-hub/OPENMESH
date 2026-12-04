@@ -66,7 +66,10 @@ longa, em ordem, e não é picado em issues menores (isso gasta limite à toa). 
   desvio do plano.
 - **Escopo:** um PR = um bloco coerente do seu pacote. Achou algo fora do pacote? Comente na
   issue do pacote em vez de abrir issues pequenas.
-- **Merge:** só o Kaiky faz merge. Squash merge. CI verde é obrigatório.
+- **Merge:** cada agente faz o merge (squash) **do próprio PR** quando: o CI está verde, a
+  revisão automática do outro agente terminou sem apontamentos abertos e não há conflito com a
+  `main`. Nunca faça merge do PR do outro agente. PR com label `needs-decision` ou
+  `contract-change` espera o OK do Kaiky. O Kaiky pode fazer merge de qualquer PR a qualquer hora.
 - **Revisão cruzada:** quando possível, o Claude revisa PRs do Codex e o Codex revisa PRs do
   Claude. Comentário de revisão é sugestão; quem decide é o Kaiky.
 
@@ -78,7 +81,8 @@ longa, em ordem, e não é picado em issues menores (isso gasta limite à toa). 
 - **Fique na sua pasta.** Cada tarefa toca o pacote/pasta dela. Se precisar mexer no pacote de
   outra tarefa em andamento, comente na issue dela antes.
 - **Locales** (`packages/i18n/locales/*.json`): adicione chaves apenas no namespace da sua
-  feature (`router.*`, `cli.*`, `budget.*`...), mantenha a ordem alfabética das chaves e
+  feature (`router.*`, `cli.*`, `budget.*`...), sem ponto dentro de uma chave (o ponto separa
+  níveis: use `virtualModel.modal`, não `virtualModel.modal-m1.0-pro`), mantenha a ordem alfabética das chaves e
   adicione sempre em `en.json` **e** `pt.json` no mesmo commit. Em conflito de merge, mantenha
   as duas versões.
 - **`pnpm-lock.yaml`**: em conflito, não edite à mão; faça merge da `main` e rode `pnpm install`.
@@ -116,6 +120,14 @@ pnpm --filter @openmesh/core test   # um pacote só
 ```
 
 Rode `lint`, `typecheck` e `test` do pacote afetado antes de marcar o PR como pronto.
+
+- Pacotes internos exportam `dist/` (rode `pnpm build` antes do `typecheck`/`test` de um pacote
+  que depende de outro; o Turborepo já faz isso nos comandos da raiz).
+- `pnpm lint` roda o Biome e `tooling/check-i18n.mjs` (texto fixo em JSX, `console.*` e
+  `process.stdout/stderr.write`). Exceção deliberada: comentário `i18n-ignore` na linha ou na
+  linha de cima.
+- Config de exemplo: `openmesh.config.example.json` + `.env.example` na raiz. Porta padrão do
+  servidor local: **11471** (o Ignis usa 11470).
 
 ## 8. Quando parar e perguntar
 

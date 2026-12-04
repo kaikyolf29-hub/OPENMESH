@@ -1,0 +1,50 @@
+{
+  "config": {
+    "duplicateCredential": "duplicate credential id \"{id}\"",
+    "fileNotFound": "Config file not found: {path}",
+    "invalid": "Invalid configuration:",
+    "invalidField": "{path}: {message}",
+    "lockedModelRequired": "required when mode is \"direct\"",
+    "missingSecret": "Credential \"{id}\" needs the environment variable {env}, which is not set.",
+    "parseFailed": "Could not read config file {path}: {message}",
+    "unknownCredential": "unknown credential \"{id}\"",
+    "unsupportedFormat": "Unsupported config file format: {path}. Use .json, .yaml or .yml."
+  },
+  "effort": {
+    "balanced": {
+      "description": "Daily use, balancing speed, cost and quality.",
+      "label": "Balanced"
+    },
+    "deep": {
+      "description": "Heavy reasoning, architecture and reviews, with sub-agents.",
+      "label": "Deep"
+    },
+    "instant": {
+      "description": "Fast answers with lightweight models.",
+      "label": "Instant",
+      "tooltip": "Instant"
+    },
+    "max": {
+      "description": "Maximum power, chaining the strongest models available.",
+      "label": "Max"
+    }
+  },
+  "language": {
+    "en": "English",
+    "pt": "Português (Brasil)"
+  },
+  "virtualModel": {
+    "modal": {
+      "description": "Free and local: free cloud APIs plus the local Ignis engine.",
+      "name": "Modal M1.0 Pro"
+    },
+    "studio": {
+      "description": "Media, video and 3D generation.",
+      "name": "Studio V1 Max"
+    },
+    "titan": {
+      "description": "Frontier models from your own paid keys, protected by the spending cap.",
+      "name": "Titan T1 Ultra"
+    }
+  }
+}

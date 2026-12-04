@@ -1,0 +1,50 @@
+{
+  "config": {
+    "duplicateCredential": "id de credencial repetido \"{id}\"",
+    "fileNotFound": "Arquivo de configuração não encontrado: {path}",
+    "invalid": "Configuração inválida:",
+    "invalidField": "{path}: {message}",
+    "lockedModelRequired": "obrigatório quando o modo é \"direct\"",
+    "missingSecret": "A credencial \"{id}\" precisa da variável de ambiente {env}, que não está definida.",
+    "parseFailed": "Não foi possível ler o arquivo de configuração {path}: {message}",
+    "unknownCredential": "credencial desconhecida \"{id}\"",
+    "unsupportedFormat": "Formato de arquivo de configuração não suportado: {path}. Use .json, .yaml ou .yml."
+  },
+  "effort": {
+    "balanced": {
+      "description": "Uso diário, equilibrando velocidade, custo e qualidade.",
+      "label": "Equilibrado"
+    },
+    "deep": {
+      "description": "Raciocínio pesado, arquitetura e revisões, com subagentes.",
+      "label": "Profundo"
+    },
+    "instant": {
+      "description": "Respostas rápidas com modelos leves.",
+      "label": "Instant",
+      "tooltip": "Instantâneo"
+    },
+    "max": {
+      "description": "Potência máxima, encadeando os modelos mais fortes disponíveis.",
+      "label": "Max"
+    }
+  },
+  "language": {
+    "en": "English",
+    "pt": "Português (Brasil)"
+  },
+  "virtualModel": {
+    "modal": {
+      "description": "Grátis e local: APIs gratuitas da nuvem mais o motor local Ignis.",
+      "name": "Modal M1.0 Pro"
+    },
+    "studio": {
+      "description": "Geração de mídia, vídeo e 3D.",
+      "name": "Studio V1 Max"
+    },
+    "titan": {
+      "description": "Modelos de ponta com as suas chaves pagas, protegidos pela Trava de Gastos.",
+      "name": "Titan T1 Ultra"
+    }
+  }
+}

@@ -1,0 +1,126 @@
+import { LOCALES, t } from "@openmesh/i18n";
+import { z } from "zod";
+import { EFFORTS, INTENTS, VIRTUAL_MODEL_IDS } from "../contracts/index.js";
+
+/** Default local port. Next to Ignis (11470) on purpose, so both are easy to remember. */
+export const DEFAULT_PORT = 11471;
+
+const idPattern = /^[a-z0-9][a-z0-9._-]*$/;
+
+export const credentialSchema = z.object({
+  /** Stable id used by routing candidates, e.g. `groq-main`. */
+  id: z.string().regex(idPattern),
+  /** Adapter id: `openai-compatible`, `groq`, `anthropic`, `ignis`... */
+  provider: z.string().min(1),
+  tier: z.enum(["free", "paid", "local"]),
+  /** Custom endpoint (any OpenAI-compatible API, Ignis on another port...). */
+  baseUrl: z.url().optional(),
+  /** Name of the environment variable holding the API key. The key itself never goes in this file. */
+  apiKeyEnv: z
+    .string()
+    .regex(/^[A-Z_][A-Z0-9_]*$/)
+    .optional(),
+  label: z.string().optional(),
+});
+
+export const candidateSchema = z.object({
+  /** Credential id from `credentials`. */
+  credential: z.string(),
+  /** Real model id at that provider. */
+  model: z.string().min(1),
+  /** Restrict this candidate to some intents. Empty/absent = any intent. */
+  intents: z.array(z.enum(INTENTS)).optional(),
+  /** Restrict this candidate to some effort levels. Empty/absent = any effort. */
+  efforts: z.array(z.enum(EFFORTS)).optional(),
+  enabled: z.boolean().default(true),
+});
+
+export const profileSchema = z.object({
+  defaultEffort: z.enum(EFFORTS).default("balanced"),
+  /**
+   * auto: router picks by intent/effort/health. priority: strict list order.
+   * direct: always `lockedModel` (no automatic routing).
+   */
+  mode: z.enum(["auto", "priority", "direct"]).default("auto"),
+  lockedModel: z.object({ credential: z.string(), model: z.string().min(1) }).optional(),
+  /** Ordered list: earlier = preferred. */
+  candidates: z.array(candidateSchema).default([]),
+});
+
+const profilesShape = Object.fromEntries(
+  VIRTUAL_MODEL_IDS.map((id) => [id, profileSchema.optional()]),
+) as Record<(typeof VIRTUAL_MODEL_IDS)[number], z.ZodOptional<typeof profileSchema>>;
+
+export const configSchema = z
+  .object({
+    $schema: z.string().optional(),
+    locale: z.enum(LOCALES).default("en"),
+    server: z
+      .object({
+        host: z.string().default("127.0.0.1"),
+        port: z.number().int().min(0).max(65535).default(DEFAULT_PORT),
+        /** Env var with the key clients must send. Absent = no auth (local only). */
+        apiKeyEnv: z
+          .string()
+          .regex(/^[A-Z_][A-Z0-9_]*$/)
+          .optional(),
+        /** Also list `modal-m1.0-pro:deep`-style ids in /v1/models for clients that only pick a model. */
+        exposeEffortVariants: z.boolean().default(false),
+        /** Send X-OpenMesh-Provider / X-OpenMesh-Model headers with the real model used. */
+        exposeRealModelHeaders: z.boolean().default(true),
+      })
+      .prefault({}),
+    credentials: z.array(credentialSchema).default([]),
+    profiles: z.object(profilesShape).prefault({}),
+    logging: z
+      .object({
+        level: z.enum(["debug", "info", "warn", "error"]).default("info"),
+        format: z.enum(["pretty", "json"]).default("pretty"),
+      })
+      .prefault({}),
+  })
+  .superRefine((cfg, ctx) => {
+    const ids = new Set<string>();
+    cfg.credentials.forEach((c, i) => {
+      if (ids.has(c.id)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["credentials", i, "id"],
+          message: t("config.duplicateCredential", { id: c.id }),
+        });
+      }
+      ids.add(c.id);
+    });
+    for (const vm of VIRTUAL_MODEL_IDS) {
+      const profile = cfg.profiles[vm];
+      if (!profile) continue;
+      profile.candidates.forEach((cand, i) => {
+        if (!ids.has(cand.credential)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["profiles", vm, "candidates", i, "credential"],
+            message: t("config.unknownCredential", { id: cand.credential }),
+          });
+        }
+      });
+      if (profile.mode === "direct" && !profile.lockedModel) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["profiles", vm, "lockedModel"],
+          message: t("config.lockedModelRequired"),
+        });
+      }
+      if (profile.lockedModel && !ids.has(profile.lockedModel.credential)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["profiles", vm, "lockedModel", "credential"],
+          message: t("config.unknownCredential", { id: profile.lockedModel.credential }),
+        });
+      }
+    }
+  });
+
+export type OpenMeshConfig = z.output<typeof configSchema>;
+export type OpenMeshConfigInput = z.input<typeof configSchema>;
+export type CredentialConfig = z.output<typeof credentialSchema>;
+export type ProfileConfig = z.output<typeof profileSchema>;
