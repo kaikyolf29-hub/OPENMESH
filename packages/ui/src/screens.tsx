@@ -202,6 +202,20 @@ function ProfileEditor({ data, client, act }: PageProps) {
   const { t } = useTranslation();
   const [id, setId] = useState<ModelId>(modelIds[0]);
   const [profile, setProfile] = useState(() => editableProfile(data.profiles[id] ?? emptyProfile));
+  useEffect(() => {
+    const knownCredentials = new Set(data.providers.map((provider) => provider.id));
+    setProfile((draft) => {
+      const candidates = draft.candidates.filter(
+        (candidate) => !candidate.credential || knownCredentials.has(candidate.credential),
+      );
+      const lockedCredential = draft.lockedModel?.credential;
+      if (lockedCredential && !knownCredentials.has(lockedCredential)) {
+        const { lockedModel: _, ...remaining } = draft;
+        return { ...remaining, candidates, mode: draft.mode === "direct" ? "auto" : draft.mode };
+      }
+      return candidates.length === draft.candidates.length ? draft : { ...draft, candidates };
+    });
+  }, [data.providers]);
   const change = (index: number, patch: Partial<RouteCandidate>) =>
     setProfile({
       ...profile,
