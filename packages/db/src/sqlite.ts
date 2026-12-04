@@ -43,21 +43,35 @@ export function openSqlite(path: string): OpenSqlite {
   raw.exec("PRAGMA journal_mode = WAL");
   raw.exec("PRAGMA busy_timeout = 5000");
   migrateSqlite(raw);
-  // https://orm.drizzle.team/docs/connect-drizzle-proxy
+  type Method = "run" | "all" | "values" | "get";
+  const exec = (sql: string, params: unknown[], method: Method): { rows: unknown[] } => {
+    const statement = raw.prepare(sql);
+    const args = params as SQLInputValue[];
+    if (method === "run") {
+      statement.run(...args);
+      return { rows: [] };
+    }
+    statement.setReturnArrays(true);
+    if (method === "get") {
+      const row = statement.get(...args) as unknown[] | undefined;
+      return { rows: row ?? [] };
+    }
+    return { rows: statement.all(...args) as unknown as unknown[][] };
+  };
+  // https://orm.drizzle.team/docs/connect-drizzle-proxy (and its batch API): `db.batch()` runs
+  // in one transaction, all or nothing.
   const db = drizzle(
-    async (sql, params, method) => {
-      const statement = raw.prepare(sql);
-      const args = params as SQLInputValue[];
-      if (method === "run") {
-        statement.run(...args);
-        return { rows: [] };
+    async (sql, params, method) => exec(sql, params, method),
+    async (batch) => {
+      raw.exec("BEGIN IMMEDIATE");
+      try {
+        const out = batch.map((q) => exec(q.sql, q.params, q.method));
+        raw.exec("COMMIT");
+        return out;
+      } catch (err) {
+        raw.exec("ROLLBACK");
+        throw err;
       }
-      statement.setReturnArrays(true);
-      if (method === "get") {
-        const row = statement.get(...args) as unknown[] | undefined;
-        return { rows: row ?? [] };
-      }
-      return { rows: statement.all(...args) as unknown as unknown[][] };
     },
     { schema },
   );

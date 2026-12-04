@@ -517,8 +517,9 @@ export class BudgetEngine {
   }
 
   /**
-   * Closes reservations left open by a crash (older than a day). One whose request reached history
-   * is settled; any other becomes `orphaned` and keeps counting as spend in its period.
+   * Called once at startup, before any request: every open reservation then belongs to a process
+   * that stopped mid-request. One whose request reached history is settled; any other becomes
+   * `orphaned` and keeps counting as spend in the period it was made.
    */
   async sweep(): Promise<void> {
     const { db } = this.options;
@@ -527,10 +528,8 @@ export class BudgetEngine {
       .from(budgetReservations)
       .leftJoin(requests, eq(requests.id, budgetReservations.requestId))
       .where(
-        and(
-          eq(budgetReservations.status, "open"),
-          sql`${budgetReservations.createdAt} < ${this.now() - 86_400_000}`,
-        ),
+        // shortcut: assumes one process per database (the Desktop sidecar); a shared database needs an owner column.
+        eq(budgetReservations.status, "open"),
       );
     for (const status of ["settled", "orphaned"] as const) {
       const ids = stale.filter((s) => (s.recorded !== null) === (status === "settled")).map((s) => s.id);

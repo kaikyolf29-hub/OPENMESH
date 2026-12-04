@@ -115,6 +115,21 @@ async function checkPg(db: Parameters<typeof migratePg>[0], columnsOf: (table: s
 
 const columnsSql = "SELECT column_name FROM information_schema.columns WHERE table_name = $1";
 
+describe("SQLite batch", () => {
+  it("writes all or nothing", async () => {
+    const { db, close } = openSqlite(":memory:");
+    const row = { key: "locale", value: "pt" };
+    // The second insert breaks the primary key, so the first must not stay.
+    await expect(
+      db.batch([db.insert(sqliteSchema.settings).values(row), db.insert(sqliteSchema.settings).values(row)]),
+    ).rejects.toThrow();
+    expect(await db.select().from(sqliteSchema.settings)).toEqual([]);
+    await db.batch([db.insert(sqliteSchema.settings).values(row)]);
+    expect(await db.select().from(sqliteSchema.settings)).toHaveLength(1);
+    close();
+  });
+});
+
 describe("Postgres migrations", () => {
   it("run on PGlite (Postgres in WASM)", async () => {
     const client = new PGlite();

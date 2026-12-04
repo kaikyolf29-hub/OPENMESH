@@ -232,7 +232,8 @@ describe("cost accounting (review fixes)", () => {
     const { pro } = await activePro(config, adapters(), { now: () => now });
     await pro.inspector.setBudgets([rule({ period: "month" })]);
     const { db } = pro.database;
-    const old = now - 3 * 86_400_000;
+    // Any open reservation at startup was left by a process that stopped, however recent.
+    const old = now - 60_000;
     await db.insert(sqliteSchema.requests).values({
       id: "recorded",
       createdAt: old,

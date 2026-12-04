@@ -36,10 +36,10 @@ function decodeCursor(cursor: string): { createdAt: number; id: string } | undef
 export class HistoryStore {
   constructor(private readonly db: SqliteDb) {}
 
-  /** Writes one request and its attempts (fallbacks included). */
+  /** Writes one request and its attempts (fallbacks included) in one transaction. */
   async record(record: RequestRecord, costs: RequestCosts): Promise<void> {
     const usage = record.usage ?? { inputTokens: 0, outputTokens: 0 };
-    await this.db.insert(requests).values({
+    const request = this.db.insert(requests).values({
       id: record.requestId,
       createdAt: record.createdAt,
       client: record.client,
@@ -57,8 +57,11 @@ export class HistoryStore {
       savedMicros: costs.savedMicros,
       budgetAction: record.budgetAction ?? null,
     });
-    if (record.attempts.length === 0) return;
-    await this.db.insert(requestAttempts).values(
+    if (record.attempts.length === 0) {
+      await request;
+      return;
+    }
+    const attempts = this.db.insert(requestAttempts).values(
       record.attempts.map((a, i) => ({
         id: randomUUID(),
         requestId: record.requestId,
@@ -74,6 +77,7 @@ export class HistoryStore {
         costMicros: costs.attempts[i] ?? 0,
       })),
     );
+    await this.db.batch([request, attempts]);
   }
 
   async usage(query: UsageQuery): Promise<UsagePage> {
