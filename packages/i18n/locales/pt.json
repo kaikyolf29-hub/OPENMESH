@@ -108,6 +108,10 @@
       "invalidBody": "Corpo do pedido inválido: o campo \"{path}\" está faltando ou tem tipo ou valor errado.",
       "invalidJson": "O corpo do pedido não é um JSON válido.",
       "invalidQuery": "Parâmetro de consulta inválido: \"{param}\".",
+      "mediaFailed": "O provedor de vídeo ou 3D não conseguiu terminar este pedido. Tente de novo ou mude o prompt.",
+      "mediaModel": "{model} não gera mídia. Use kanata-3.1 para vídeo e 3D.",
+      "mediaNotFound": "Pedido de mídia não encontrado. Os pedidos ficam guardados até o servidor reiniciar.",
+      "mediaUnavailable": "Nenhum provedor de vídeo ou 3D configurado. Adicione uma chave da fal.ai para usar o Kanata 3.1.",
       "missingApiKey": "A chave de API do servidor não está definida: defina a variável de ambiente {env}.",
       "modelNotChat": "O {model} gera mídia e não responde chat completions. Use a API de jobs de mídia.",
       "modelNotFound": "O modelo \"{model}\" não existe. Use um destes: {models}.",
@@ -256,12 +260,15 @@
       "accountUnavailable": "A conta OpenMesh não está disponível nesta versão.",
       "accountUnreachable": "Não foi possível falar com a conta OpenMesh. Verifique a conexão e tente de novo.",
       "activationLimit": "Esta licença não tem mais ativações livres.",
+      "budgetBlocked": "A Trava de Gastos bloqueou este pedido. Aumente o limite ou espere o próximo período.",
       "credentialEndpoint": "Informe uma nova chave ao trocar o provedor ou o endereço.",
       "engine": "Inicie o motor local e tente novamente.",
       "invalid": "Confira os campos e escolha uma opção de roteamento válida.",
       "licenseInvalid": "O código de licença não foi aceito.",
       "licenseRevoked": "Esta licença foi revogada.",
       "licenseUnreachable": "Não foi possível falar com o servidor de licenças. Confira a conexão e tente de novo.",
+      "mediaFailed": "O provedor de vídeo ou 3D não aceitou este pedido. Confira a chave da fal.ai e tente de novo.",
+      "mediaUnavailable": "Nenhum provedor de vídeo ou 3D configurado. Adicione uma chave da fal.ai em Provedores.",
       "proRequired": "Ative uma licença Pro para usar isto.",
       "proUnavailable": "Os recursos Pro não estão disponíveis nesta versão.",
       "settings": "Não foi possível salvar as configurações locais.",
@@ -298,7 +305,8 @@
       "history": "Histórico",
       "overview": "Visão geral",
       "providers": "Provedores",
-      "settings": "Configurações"
+      "settings": "Configurações",
+      "studio": "Estúdio"
     },
     "overview": {
       "activeRoute": "Última requisição",
@@ -344,6 +352,24 @@
       "trainingNo": "Não treina com seus prompts",
       "trainingYes": "Pode treinar com seus prompts",
       "workersFree": "Use uma conta no plano Cloudflare Workers Free e a URL do Workers AI da sua conta."
+    },
+    "studio": {
+      "copyLink": "Copiar link",
+      "description": "Descreva um vídeo ou um modelo 3D. O Kanata 3.1 faz pela sua chave da fal.ai, dentro da sua Trava de Gastos.",
+      "empty": "Seus vídeos e modelos 3D aparecem aqui.",
+      "generate": "Gerar",
+      "kind": "Tipo",
+      "model3d": "Modelo 3D",
+      "needsKey": "Adicione uma chave da fal.ai em Provedores (nível Pago) para fazer vídeos e modelos 3D.",
+      "prompt": "Prompt",
+      "status": {
+        "cancelled": "Cancelado",
+        "failed": "O provedor não conseguiu fazer isso. Tente outro prompt.",
+        "queued": "Na fila…",
+        "running": "Gerando…",
+        "succeeded": "Pronto"
+      },
+      "video": "Vídeo"
     },
     "update": {
       "available": "A versão {version} está disponível.",

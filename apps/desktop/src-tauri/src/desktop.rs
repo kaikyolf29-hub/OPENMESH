@@ -743,6 +743,45 @@ impl Inspector {
     }
 }
 
+impl Inspector {
+    /// Kanata 3.1 media jobs on the running Core: create one (`job`) or read one (`id`).
+    pub fn media(&self, id: Option<&str>, job: Option<&Value>) -> AppResult<Value> {
+        let request = match (id, job) {
+            (None, Some(job)) => self
+                .http
+                .post(format!("{}/v1/media/jobs", self.origin))
+                .json(job),
+            (Some(id), None) if valid_job_id(id) => {
+                self.http.get(format!("{}/v1/media/jobs/{id}", self.origin))
+            }
+            _ => return Err("invalid"),
+        };
+        // Submitting waits on the media provider's queue.
+        let response = request
+            .bearer_auth(&self.auth)
+            .timeout(Duration::from_secs(60))
+            .send()
+            .map_err(|_| "service")?;
+        let ok = response.status().is_success();
+        let data: Value = response.json().map_err(|_| "service")?;
+        if ok {
+            return Ok(data);
+        }
+        Err(match data["error"]["code"].as_str().unwrap_or("") {
+            "budget_blocked" => "budgetBlocked",
+            "no_media_provider" => "mediaUnavailable",
+            "invalid_body" => "invalid",
+            _ => "mediaFailed",
+        })
+    }
+}
+
+fn valid_job_id(id: &str) -> bool {
+    id.strip_prefix("mediajob_").is_some_and(|rest| {
+        rest.len() == 36 && rest.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+    })
+}
+
 /// Inspector error codes (docs/INSPECTOR_API.md) as keys under `ui.error`.
 fn inspector_error(code: &str) -> &'static str {
     match code {
@@ -849,6 +888,34 @@ mod tests {
             http: engine::client().unwrap(),
             license: Arc::new(Mutex::new("inactive".into())),
         }
+    }
+
+    #[test]
+    fn media_jobs_go_to_the_core_with_its_key_and_check_the_job_id() {
+        let target = inspector("http://127.0.0.1:9".into());
+        assert_eq!(target.media(Some("../v1/chat"), None), Err("invalid"));
+        assert_eq!(target.media(None, None), Err("invalid"));
+        let (origin, server) = one_shot("202 Accepted", r#"{"id":"mediajob_1","status":"queued"}"#);
+        let job = json!({ "kind": "video", "prompt": "a fox" });
+        assert_eq!(
+            inspector(origin).media(None, Some(&job)).unwrap()["status"],
+            "queued"
+        );
+        let request = server.join().unwrap();
+        assert!(request.starts_with("POST /v1/media/jobs "));
+        assert!(
+            request
+                .to_ascii_lowercase()
+                .contains("authorization: bearer om-test")
+        );
+        let (origin, _server) = one_shot(
+            "402 Payment Required",
+            r#"{"error":{"message":"x","type":"x","code":"budget_blocked","param":null}}"#,
+        );
+        assert_eq!(
+            inspector(origin).media(None, Some(&job)),
+            Err("budgetBlocked")
+        );
     }
 
     #[test]

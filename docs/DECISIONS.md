@@ -26,13 +26,14 @@ interface ou config, e sinalize no PR.
 | D21 | Licença Pro (#58): o servidor da nuvem emite a chave `OM-...` (só o hash fica no banco) e, a cada ativação, um token JWS EdDSA (Ed25519) preso ao aparelho, nas rotas `POST /v1/licenses/activate` e `/v1/licenses/refresh`. O app guarda o token cifrado com AES-256-GCM (chave derivada do aparelho) e valida offline; checa online a cada 24 h só para pegar revogação. A chave privada fica só no ambiente do servidor; a pública vai no app. A Trava de Gastos serializa checagem e reserva num mutex do processo e limita o `max_tokens` ao que o orçamento ainda paga, então o teto é rígido | Este plano (#58) |
 | D22 | Sem certificado pago de assinatura: o Desktop sai sem Authenticode no Windows e com assinatura ad hoc no macOS, e a pessoa passa pelo aviso do sistema na primeira instalação. O auto-update continua assinado pela chave gratuita do atualizador do Tauri. Os certificados do Windows e da Apple ficam opcionais no workflow, para usar se um dia valer a pena | Kaiky |
 | D23 | A linha de mídia (imagem, vídeo, 3D e voz) passa a se chamar **Kanata 3.1** (`kanata-3.1`). Kanata (彼方) é "o além, o horizonte" em japonês: a linha que vai além do texto. Sem sufixo, para não confundir com o Mesh Pro. `mesh-s1` e `studio-v1-max` continuam como apelidos; travas de gastos salvas com o id antigo seguem valendo. Mesh Go e Mesh Pro não mudam | Kaiky |
+| D4 | Pagamento pela **Stripe**: Stripe Checkout (pagamento único) e webhook assinado que emite a licença Pro na conta da pessoa. Sem Lemon Squeezy | Kaiky |
+| D5 | Nuvem na **Cloudflare**: um Worker (Hono) serve o site e a API, com banco D1 e login por Better Auth (e-mail e senha). Domínio da Hostinger apontado para o Worker. Web e Desktop usam a mesma conta e sincronizam só perfis de roteamento, travas de gastos e o interruptor de privacidade. Fora da Etapa 3: cofre de chaves na nuvem, gateway `om-` na nuvem, Bedrock/Vertex/Azure e sync completo | Kaiky |
+| D24 | Kanata 3.1 faz vídeo e 3D por um agregador só, o **fal.ai** (fila em `queue.fal.run`), com a chave da pessoa em Provedores. Padrões: Kling 2.6 Pro para vídeo e Tripo 3D h3.1 para 3D; qualquer modelo do fal pode ser pedido pelo id | Kaiky |
 
 ## Pendentes
 
 | # | Pergunta | Recomendação | Bloqueia |
 |---|---|---|---|
-| D4 | Provedor de pagamento e licenças | Lemon Squeezy (merchant of record, cuida de impostos globais e BRL) | Etapa 3 |
-| D5 | Infra da nuvem (servidor + Postgres) | Decidir na F5; qualquer host Node com Postgres gerenciado serve | Etapa 3 |
 | D9 | Onde mora o código Pro (`packages/pro-features`, `packages/ui`, `apps/*`): neste repo público com licença comercial, ou num repo privado separado | Este repo, com licença comercial nas pastas Pro (modelo usado por vários projetos open core); mais simples para os dois agentes | Nada até a Etapa 2 |
 | D10 | Licença do Core: MIT ou Apache-2.0 | Apache-2.0 (inclui concessão de patentes) | Fim da Etapa 1 |
 | D11 | Nome do "App Principal" para o selo de cross-promotion e o bônus de licença | — | Etapa 3 (usar placeholder até lá) |

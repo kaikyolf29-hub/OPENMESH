@@ -37,9 +37,7 @@ const providerNames = [
   "openai",
   "anthropic",
   "gemini",
-  "meshy",
-  "higgsfield",
-  "runway",
+  "fal",
 ];
 const modelNames: Record<ModelId, string> = {
   "mesh-go": "virtualModel.go.name",
@@ -150,9 +148,7 @@ export function ProvidersPage({ data, client, act }: PageProps) {
                 const tier = event.currentTarget.form?.elements.namedItem("tier");
                 if (
                   tier instanceof HTMLSelectElement &&
-                  ["openai", "anthropic", "gemini", "meshy", "higgsfield", "runway"].includes(
-                    event.target.value,
-                  )
+                  ["openai", "anthropic", "gemini", "fal"].includes(event.target.value)
                 )
                   tier.value = "paid";
               }}

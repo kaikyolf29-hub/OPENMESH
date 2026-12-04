@@ -173,6 +173,20 @@ async fn revoke_local_key(app: AppHandle) -> AppResult<()> {
 }
 
 #[derive(Deserialize)]
+struct MediaInput {
+    id: Option<String>,
+    job: Option<Value>,
+}
+
+#[tauri::command]
+async fn media_job(app: AppHandle, input: MediaInput) -> AppResult<Value> {
+    let target = with_desktop(app, Desktop::inspector_target).await?;
+    async_runtime::spawn_blocking(move || target.media(input.id.as_deref(), input.job.as_ref()))
+        .await
+        .map_err(|_| "service")?
+}
+
+#[derive(Deserialize)]
 struct SignInInput {
     email: String,
     password: String,
@@ -392,6 +406,7 @@ fn main() {
             account_sign_out,
             account,
             account_sync,
+            media_job,
             updates::check_update,
             updates::install_update
         ])

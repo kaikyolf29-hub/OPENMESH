@@ -334,6 +334,29 @@ describe("cost accounting (review fixes)", () => {
     pro.close();
   });
 
+  it("prices Kanata 3.1 media jobs from the price book and keeps them under the cap", async () => {
+    const { pro } = await activePro(config, adapters());
+    // $1 a day: a 3D model ($0.55 at most) fits once, a 10 s video ($1.40) never does.
+    await pro.inspector.setBudgets([rule({ limitMicros: 1_000_000 })]);
+    const job = (requestId: string, kind: "video" | "3d", model: string): AttemptContext => ({
+      requestId,
+      virtualModel: "kanata-3.1",
+      effort: "balanced",
+      intent: kind,
+      candidate: { credentialId: "fal", provider: "fal", model, tier: "paid" },
+      request: { kind, prompt: "a chair", model },
+      attempt: 1,
+    });
+    const mesh = "tripo3d/h3.1/text-to-3d";
+    const video = "fal-ai/kling-video/v2.6/pro/text-to-video";
+    expect(await pro.budget.preflight(job("video", "video", video))).toMatchObject({ block: {} });
+    expect(await pro.budget.preflight(job("chair-1", "3d", mesh))).toBe("proceed");
+    expect(await pro.budget.preflight(job("chair-2", "3d", mesh))).toMatchObject({ block: {} });
+    // An unpriced model cannot be checked, so the cap refuses it.
+    expect(await pro.budget.preflight(job("other", "3d", "someone/else"))).toMatchObject({ block: {} });
+    pro.close();
+  });
+
   it("a rule replaced under a new id still sees requests in flight", async () => {
     const { pro } = await activePro(config, adapters());
     await pro.inspector.setBudgets([rule({ id: "old", limitMicros: 10_000 })]);

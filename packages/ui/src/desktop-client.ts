@@ -128,6 +128,21 @@ export interface SyncData {
   noTraining?: boolean;
 }
 
+/** A Kanata 3.1 video or 3D job (`/v1/media/jobs` on the local Core). */
+export interface MediaJobInput {
+  kind: "video" | "3d";
+  prompt: string;
+  params?: Record<string, unknown>;
+}
+
+export interface MediaJob {
+  id: string;
+  kind: MediaJobInput["kind"];
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  created_at: number;
+  result_urls?: string[];
+}
+
 export interface SyncState {
   /** Absent in the answer to a write. */
   data?: SyncData | null;
@@ -173,6 +188,8 @@ export interface DesktopCommands {
   save_budgets: Command<BudgetRule[], BudgetState[]>;
   activate_license: Command<{ license: string }, LicenseStatus>;
   set_privacy: Command<{ noTraining: boolean }, void>;
+  /** Creates a media job (`job`) or reads one (`id`). */
+  media_job: Command<{ id: string } | { job: MediaJobInput }, MediaJob>;
   account_sign_in: Command<{ email: string; password: string }, void>;
   account_sign_out: Command<undefined, void>;
   account: Command<undefined, AccountInfo>;

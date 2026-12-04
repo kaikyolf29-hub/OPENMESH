@@ -5,6 +5,7 @@ import type {
   CatalogModel,
   DesktopClient,
   DesktopCommands,
+  MediaJob,
   RouteRecord,
   Snapshot,
   SyncState,
@@ -201,6 +202,7 @@ export function previewClient(): DesktopClient {
     });
     return structuredClone(budgets);
   };
+  const mediaJobs = new Map<string, MediaJob>();
   let remote: SyncState = { data: null, updatedAt: null };
   const rows = () => usage.map(toRow);
   type PreviewHandlers = {
@@ -284,6 +286,30 @@ export function previewClient(): DesktopClient {
     },
     set_privacy({ noTraining }) {
       state.noTraining = noTraining;
+    },
+    media_job(input) {
+      if ("job" in input) {
+        const job: MediaJob = {
+          id: `mediajob_${crypto.randomUUID()}`,
+          kind: input.job.kind,
+          status: "queued",
+          created_at: Math.floor(Date.now() / 1000),
+        };
+        mediaJobs.set(job.id, job);
+        return structuredClone(job);
+      }
+      const job = mediaJobs.get(input.id);
+      if (!job) throw "mediaFailed";
+      if (job.status === "queued") job.status = "running";
+      else if (job.status === "running") {
+        job.status = "succeeded";
+        job.result_urls = [
+          job.kind === "video"
+            ? "https://v3.fal.media/files/preview.mp4"
+            : "https://v3.fal.media/files/preview.glb",
+        ];
+      }
+      return structuredClone(job);
     },
     account_sign_in({ email, password }) {
       if (!email.includes("@") || password.length < 8) throw "accountCredentials";

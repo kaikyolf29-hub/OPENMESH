@@ -108,6 +108,10 @@
       "invalidBody": "Invalid request body: the field \"{path}\" is missing or has the wrong type or value.",
       "invalidJson": "The request body is not valid JSON.",
       "invalidQuery": "Invalid query parameter \"{param}\".",
+      "mediaFailed": "The video or 3D provider could not finish this job. Try again or change the prompt.",
+      "mediaModel": "{model} does not make media. Use kanata-3.1 for video and 3D.",
+      "mediaNotFound": "Media job not found. Jobs are kept until the server restarts.",
+      "mediaUnavailable": "No video or 3D provider is set up. Add a fal.ai key to use Kanata 3.1.",
       "missingApiKey": "The server API key is not set: define the environment variable {env}.",
       "modelNotChat": "{model} generates media and does not answer chat completions. Use the media jobs API.",
       "modelNotFound": "The model \"{model}\" does not exist. Use one of: {models}.",
@@ -256,12 +260,15 @@
       "accountUnavailable": "The OpenMesh account is not available in this build.",
       "accountUnreachable": "The OpenMesh account could not be reached. Check your connection and try again.",
       "activationLimit": "This license has no free activations left.",
+      "budgetBlocked": "The spending cap blocked this job. Raise the limit or wait for the next period.",
       "credentialEndpoint": "Enter a new key when changing the provider or endpoint.",
       "engine": "Start the local engine and try again.",
       "invalid": "Check the fields and choose a valid routing option.",
       "licenseInvalid": "The license code was not accepted.",
       "licenseRevoked": "This license was revoked.",
       "licenseUnreachable": "The license server could not be reached. Check your connection and try again.",
+      "mediaFailed": "The video or 3D provider could not take this job. Check the fal.ai key and try again.",
+      "mediaUnavailable": "No video or 3D provider is set up. Add a fal.ai key in Providers.",
       "proRequired": "Activate a Pro license to use this.",
       "proUnavailable": "Pro features are not available in this build.",
       "settings": "The local settings could not be saved.",
@@ -298,7 +305,8 @@
       "history": "History",
       "overview": "Overview",
       "providers": "Providers",
-      "settings": "Settings"
+      "settings": "Settings",
+      "studio": "Studio"
     },
     "overview": {
       "activeRoute": "Last request",
@@ -344,6 +352,24 @@
       "trainingNo": "Does not train on prompts",
       "trainingYes": "May train on prompts",
       "workersFree": "Use an account on Cloudflare Workers Free and the account-specific Workers AI URL."
+    },
+    "studio": {
+      "copyLink": "Copy link",
+      "description": "Describe a video or a 3D model. Kanata 3.1 makes it through your fal.ai key, under your spending cap.",
+      "empty": "Your videos and 3D models appear here.",
+      "generate": "Generate",
+      "kind": "Type",
+      "model3d": "3D model",
+      "needsKey": "Add a fal.ai key in Providers (tier Paid) to make videos and 3D models.",
+      "prompt": "Prompt",
+      "status": {
+        "cancelled": "Cancelled",
+        "failed": "The provider could not make this. Try another prompt.",
+        "queued": "Waiting in the queue…",
+        "running": "Generating…",
+        "succeeded": "Done"
+      },
+      "video": "Video"
     },
     "update": {
       "available": "Version {version} is available.",
