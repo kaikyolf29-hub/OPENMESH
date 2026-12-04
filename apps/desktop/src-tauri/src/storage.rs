@@ -59,7 +59,7 @@ impl Default for Settings {
             locale: Locale::En,
             providers: Vec::new(),
             profiles: Map::from_iter([(
-                String::from("modal-m1.0-pro"),
+                String::from("mesh-go"),
                 json!({
                     "defaultEffort": "balanced", "mode": "auto",
                     "candidates": [{"credential": LOCAL_ID, "model": model, "enabled": true}]
@@ -70,9 +70,30 @@ impl Default for Settings {
     }
 }
 
+/// Ids the virtual models had before they were renamed (docs/DECISIONS.md D19).
+const LEGACY_MODEL_IDS: [(&str, &str); 3] = [
+    ("modal-m1.0-pro", "mesh-go"),
+    ("titan-t1-ultra", "mesh-pro"),
+    ("studio-v1-max", "mesh-s1"),
+];
+
+/// Moves profiles saved under a legacy id to the current id. The current id wins when both exist.
+pub fn migrate_legacy_ids(settings: &mut Settings) {
+    for (legacy, id) in LEGACY_MODEL_IDS {
+        if let Some(profile) = settings.profiles.remove(legacy) {
+            settings.profiles.entry(id).or_insert(profile);
+        }
+    }
+}
+
 pub fn load(path: &Path) -> AppResult<Settings> {
     match fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "settings"),
+        Ok(bytes) => serde_json::from_slice::<Settings>(&bytes)
+            .map(|mut settings| {
+                migrate_legacy_ids(&mut settings);
+                settings
+            })
+            .map_err(|_| "settings"),
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(Settings::default()),
         Err(_) => Err("settings"),
     }
@@ -128,4 +149,26 @@ pub fn delete_secret(reference: Option<&str>) -> AppResult<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moves_legacy_profile_ids_to_the_current_ids() {
+        let mut settings: Settings = serde_json::from_value(json!({
+            "profiles": {
+                "modal-m1.0-pro": {"mode": "direct"},
+                "titan-t1-ultra": {"mode": "auto"},
+                "mesh-pro": {"mode": "priority"}
+            }
+        }))
+        .unwrap();
+        migrate_legacy_ids(&mut settings);
+        assert_eq!(settings.profiles["mesh-go"]["mode"], "direct");
+        assert_eq!(settings.profiles["mesh-pro"]["mode"], "priority");
+        assert!(!settings.profiles.contains_key("modal-m1.0-pro"));
+        assert!(!settings.profiles.contains_key("titan-t1-ultra"));
+    }
 }

@@ -1,6 +1,7 @@
 import { LOCALES, t } from "@openmesh/i18n";
 import { z } from "zod";
 import { EFFORTS, INTENTS, VIRTUAL_MODEL_IDS } from "../contracts/index.js";
+import { canonicalVirtualModelId } from "../virtual-models/index.js";
 
 /** Default local port. Next to Ignis (11470) on purpose, so both are easy to remember. */
 export const DEFAULT_PORT = 11471;
@@ -64,7 +65,7 @@ export const configSchema = z
           .string()
           .regex(/^[A-Z_][A-Z0-9_]*$/)
           .optional(),
-        /** Also list `modal-m1.0-pro:deep`-style ids in /v1/models for clients that only pick a model. */
+        /** Also list `mesh-go:deep`-style ids in /v1/models for clients that only pick a model. */
         exposeEffortVariants: z.boolean().default(false),
         /** Send X-OpenMesh-Provider / X-OpenMesh-Model headers with the real model used. */
         exposeRealModelHeaders: z.boolean().default(true),
@@ -76,7 +77,7 @@ export const configSchema = z
          */
         modelAliases: z
           .record(z.string().min(1), z.string())
-          .default({ "claude-*haiku*": "modal-m1.0-pro", "claude-*": "titan-t1-ultra" }),
+          .default({ "claude-*haiku*": "mesh-go", "claude-*": "mesh-pro" }),
       })
       .prefault({}),
     credentials: z.array(credentialSchema).default([]),
@@ -147,3 +148,37 @@ export type OpenMeshConfig = z.output<typeof configSchema>;
 export type OpenMeshConfigInput = z.input<typeof configSchema>;
 export type CredentialConfig = z.output<typeof credentialSchema>;
 export type ProfileConfig = z.output<typeof profileSchema>;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Renames legacy virtual model ids in a raw config (profile keys and alias targets), so configs
+ * written before the rename keep working (docs/DECISIONS.md D19). When a profile exists under
+ * both ids, the current id wins. Anything that is not a legacy id is left as it is.
+ */
+export function migrateLegacyConfig(raw: unknown): unknown {
+  if (!isRecord(raw)) return raw;
+  const out: Record<string, unknown> = { ...raw };
+  const profiles = raw.profiles;
+  if (isRecord(profiles)) {
+    const renamed: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(profiles)) {
+      const id = canonicalVirtualModelId(key) ?? key;
+      if (id !== key && Object.hasOwn(profiles, id)) continue;
+      renamed[id] = value;
+    }
+    out.profiles = renamed;
+  }
+  const server = raw.server;
+  if (isRecord(server) && isRecord(server.modelAliases)) {
+    const aliases: Record<string, unknown> = {};
+    for (const [pattern, target] of Object.entries(server.modelAliases)) {
+      const [base = "", ...rest] = typeof target === "string" ? target.split(":") : [];
+      const id = canonicalVirtualModelId(base);
+      aliases[pattern] = id ? [id, ...rest].join(":") : target;
+    }
+    out.server = { ...server, modelAliases: aliases };
+  }
+  return out;
+}

@@ -19,7 +19,7 @@ const config = makeConfig({
     { id: "claude", provider: "mock", tier: "paid" },
   ],
   profiles: {
-    "modal-m1.0-pro": {
+    "mesh-go": {
       mode: "priority",
       candidates: [
         { credential: "groq", model: "free-a" },
@@ -27,7 +27,7 @@ const config = makeConfig({
         { credential: "ignis", model: "local-c" },
       ],
     },
-    "titan-t1-ultra": {
+    "mesh-pro": {
       mode: "priority",
       candidates: [{ credential: "claude", model: "frontier-x" }],
     },
@@ -75,18 +75,18 @@ describe("OpenAI SDK against om serve", () => {
   it("lists the three virtual models with line and efforts, plus effort variants", async () => {
     const page = await client.models.list();
     const ids = page.data.map((m) => m.id);
-    expect(ids.slice(0, 1)).toEqual(["modal-m1.0-pro"]);
-    expect(ids).toContain("titan-t1-ultra");
-    expect(ids).toContain("studio-v1-max");
-    expect(ids).toContain("modal-m1.0-pro:deep");
-    expect(ids).not.toContain("studio-v1-max:deep");
-    const modal = page.data.find((m) => m.id === "modal-m1.0-pro") as unknown as {
+    expect(ids.slice(0, 1)).toEqual(["mesh-go"]);
+    expect(ids).toContain("mesh-pro");
+    expect(ids).toContain("mesh-s1");
+    expect(ids).toContain("mesh-go:deep");
+    expect(ids).not.toContain("mesh-s1:deep");
+    const modal = page.data.find((m) => m.id === "mesh-go") as unknown as {
       openmesh: Record<string, unknown>;
     };
     expect(modal.openmesh).toMatchObject({
       line: "free",
       efforts: ["instant", "balanced", "deep", "max"],
-      name: "Modal M1.0 Pro",
+      name: "Mesh Go",
     });
   });
 
@@ -96,9 +96,9 @@ describe("OpenAI SDK against om serve", () => {
     server.router.breaker.recordSuccess("nim");
     server.router.quota.markExhausted("groq", 0);
     const { data, response } = await client.chat.completions
-      .create({ model: "modal-m1.0-pro", messages: [{ role: "user", content: "Say hi" }] })
+      .create({ model: "mesh-go", messages: [{ role: "user", content: "Say hi" }] })
       .withResponse();
-    expect(data.model).toBe("modal-m1.0-pro");
+    expect(data.model).toBe("mesh-go");
     expect(data.choices[0]?.message.content).toBe("Hello from the third candidate");
     expect(data.choices[0]?.finish_reason).toBe("stop");
     expect(data.usage).toMatchObject({ prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 });
@@ -109,7 +109,7 @@ describe("OpenAI SDK against om serve", () => {
 
   it("streaming: falls back before the first token and streams with the virtual id", async () => {
     const stream = await client.chat.completions.create({
-      model: "modal-m1.0-pro:instant",
+      model: "mesh-go:instant",
       messages: [{ role: "user", content: "Say hi" }],
       stream: true,
       stream_options: { include_usage: true },
@@ -125,14 +125,14 @@ describe("OpenAI SDK against om serve", () => {
       if (chunk.usage) usage = chunk.usage;
     }
     expect(text).toBe("Hello from the third candidate");
-    expect([...models]).toEqual(["modal-m1.0-pro:instant"]);
+    expect([...models]).toEqual(["mesh-go:instant"]);
     expect(finish).toBe("stop");
     expect(usage).toMatchObject({ total_tokens: 15 });
   });
 
   it("streams tool calls that the SDK can reassemble", async () => {
     const stream = client.chat.completions.stream({
-      model: "titan-t1-ultra",
+      model: "mesh-pro",
       messages: [{ role: "user", content: "Weather in Recife?" }],
       tools: [
         {
@@ -145,7 +145,7 @@ describe("OpenAI SDK against om serve", () => {
       ],
     });
     const final = await stream.finalChatCompletion();
-    expect(final.model).toBe("titan-t1-ultra");
+    expect(final.model).toBe("mesh-pro");
     expect(final.choices[0]?.finish_reason).toBe("tool_calls");
     expect(final.choices[0]?.message.tool_calls?.[0]).toMatchObject({
       id: "call_1",
@@ -158,7 +158,7 @@ describe("OpenAI SDK against om serve", () => {
     const { response } = await client.chat.completions
       .create(
         {
-          model: "titan-t1-ultra:instant",
+          model: "mesh-pro:instant",
           messages: [{ role: "user", content: "x" }],
           reasoning_effort: "low",
         },
@@ -174,15 +174,15 @@ describe("OpenAI SDK against om serve", () => {
       .catch((e: unknown) => e);
     expect(unknown).toBeInstanceOf(OpenAI.NotFoundError);
     expect((unknown as InstanceType<typeof OpenAI.NotFoundError>).code).toBe("model_not_found");
-    expect((unknown as Error).message).toContain("modal-m1.0-pro");
+    expect((unknown as Error).message).toContain("mesh-go");
 
     const media = await client.chat.completions
-      .create({ model: "studio-v1-max", messages: [{ role: "user", content: "x" }] })
+      .create({ model: "mesh-s1", messages: [{ role: "user", content: "x" }] })
       .catch((e: unknown) => e);
     expect(media).toBeInstanceOf(OpenAI.BadRequestError);
 
     const empty = await client.chat.completions
-      .create({ model: "modal-m1.0-pro", messages: [] })
+      .create({ model: "mesh-go", messages: [] })
       .catch((e: unknown) => e);
     expect(empty).toBeInstanceOf(OpenAI.BadRequestError);
     expect((empty as Error).message).toContain('"messages"');
@@ -190,7 +190,7 @@ describe("OpenAI SDK against om serve", () => {
     setLocale("pt");
     try {
       const pt = await client.chat.completions
-        .create({ model: "modal-m1.0-pro", messages: [] })
+        .create({ model: "mesh-go", messages: [] })
         .catch((e: unknown) => e);
       expect((pt as Error).message).toContain('Corpo do pedido inválido: o campo "messages"');
     } finally {
@@ -222,7 +222,7 @@ describe("server auth and failures", () => {
   it("answers 503 with Retry-After when every provider is paused, and reports status", async () => {
     const lonely = makeConfig({
       credentials: [{ id: "only", provider: "mock", tier: "free" }],
-      profiles: { "modal-m1.0-pro": { candidates: [{ credential: "only", model: "free-b" }] } },
+      profiles: { "mesh-go": { candidates: [{ credential: "only", model: "free-b" }] } },
     });
     const s = await startServer({
       config: lonely,
@@ -238,13 +238,13 @@ describe("server auth and failures", () => {
       // Three 503s open the circuit (failure threshold 3).
       for (let i = 0; i < 3; i++) {
         await c.chat.completions
-          .create({ model: "modal-m1.0-pro", messages: [{ role: "user", content: "x" }] })
+          .create({ model: "mesh-go", messages: [{ role: "user", content: "x" }] })
           .catch(() => undefined);
       }
       const res = await fetch(`${s.url}/v1/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ model: "modal-m1.0-pro", messages: [{ role: "user", content: "x" }] }),
+        body: JSON.stringify({ model: "mesh-go", messages: [{ role: "user", content: "x" }] }),
       });
       expect(res.status).toBe(503);
       expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
@@ -270,7 +270,7 @@ describe("server auth and failures", () => {
         { id: "paid", provider: "mock", tier: "paid" },
         { id: "free", provider: "mock", tier: "free" },
       ],
-      profiles: { "titan-t1-ultra": { candidates: [{ credential: "paid", model: "big" }] } },
+      profiles: { "mesh-pro": { candidates: [{ credential: "paid", model: "big" }] } },
     });
     const s = await startServer({
       config: cfg,
@@ -289,14 +289,14 @@ describe("server auth and failures", () => {
     try {
       const c = new OpenAI({ baseURL: `${s.url}/v1`, apiKey: "x", maxRetries: 0 });
       const done = await c.chat.completions.create({
-        model: "titan-t1-ultra",
+        model: "mesh-pro",
         messages: [{ role: "user", content: "x" }],
       });
       expect(done.choices[0]?.message.content).toBe("one two");
       expect(done.usage).toMatchObject({ prompt_tokens: 20, completion_tokens: 10 });
 
       const stream = await c.chat.completions.create({
-        model: "titan-t1-ultra",
+        model: "mesh-pro",
         messages: [{ role: "user", content: "x" }],
         stream: true,
         stream_options: { include_usage: true },
@@ -322,7 +322,7 @@ describe("server auth and failures", () => {
       const res = await fetch(`${s.url}/v1/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ model: "modal-m1.0-pro", messages: [] }),
+        body: JSON.stringify({ model: "mesh-go", messages: [] }),
       });
       expect(res.status).toBe(400);
       expect(((await res.json()) as { error: { message: string } }).error.message).toContain(
@@ -338,7 +338,7 @@ describe("server auth and failures", () => {
     const broken = mockAdapter("mock", { m: [{ chunks: textChunks("one two three"), failAfter: 1 }] });
     const cfg = makeConfig({
       credentials: [{ id: "k", provider: "mock", tier: "free" }],
-      profiles: { "modal-m1.0-pro": { candidates: [{ credential: "k", model: "m" }] } },
+      profiles: { "mesh-go": { candidates: [{ credential: "k", model: "m" }] } },
     });
     const s = await startServer({
       config: cfg,
@@ -353,7 +353,7 @@ describe("server auth and failures", () => {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          model: "modal-m1.0-pro",
+          model: "mesh-go",
           stream: true,
           messages: [{ role: "user", content: "x" }],
         }),

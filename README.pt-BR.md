@@ -3,8 +3,8 @@
 [Read in English](README.md)
 
 O OpenMesh oferece uma API compatível com a OpenAI que reúne provedores de nuvem e motores
-locais. A CLI aceita `openmesh` e `om`. O Modal M1.0 Pro reúne APIs gratuitas e motores locais.
-O Titan T1 Ultra usa chaves próprias de provedores pagos. O Studio V1 Max aparece no catálogo
+locais. A CLI aceita `openmesh` e `om`. O Mesh Go reúne APIs gratuitas e motores locais.
+O Mesh Pro usa chaves próprias de provedores pagos. O Mesh S1 aparece no catálogo
 de modelos virtuais, com jobs de mídia previstos para uma etapa posterior.
 
 ## Rodar localmente
@@ -27,7 +27,7 @@ from openai import OpenAI
 
 client = OpenAI(base_url="http://127.0.0.1:11471/v1", api_key="local")
 response = client.chat.completions.create(
-    model="modal-m1.0-pro",
+    model="mesh-go",
     messages=[{"role": "user", "content": "Responda com um oi."}],
 )
 print(response.choices[0].message.content)
@@ -40,8 +40,38 @@ print(response.choices[0].message.content)
 - `om config set server.port 11500` grava a porta. `om config get server.port` exibe o valor.
 - `om --about` mostra informações sobre a CLI.
 
-Para perfis, use chaves como `profiles.modal-m1.0-pro.defaultEffort`. Para chaves avulsas que
+Para perfis, use chaves como `profiles.mesh-go.defaultEffort`. Para chaves avulsas que
 contêm ponto, use colchetes com aspas, como em `'server.modelAliases["claude-custom.1"]'`.
+
+### Claude Code e SDK da Anthropic
+
+O mesmo servidor também fala a API Messages da Anthropic (`POST /v1/messages`), então o Claude
+Code e os SDKs da Anthropic funcionam com ele. Use a URL do servidor sem `/v1`:
+
+```bash
+export ANTHROPIC_BASE_URL=http://127.0.0.1:11471
+export ANTHROPIC_AUTH_TOKEN=local   # a chave de server.apiKeyEnv, ou qualquer texto sem chave
+export ANTHROPIC_MODEL=mesh-pro
+export ANTHROPIC_DEFAULT_HAIKU_MODEL=mesh-go
+claude
+```
+
+```python
+from anthropic import Anthropic
+
+client = Anthropic(base_url="http://127.0.0.1:11471", api_key="local")
+message = client.messages.create(
+    model="mesh-pro",
+    max_tokens=1024,
+    messages=[{"role": "user", "content": "Responda com um oi."}],
+)
+print(message.content[0].text)
+```
+
+Nomes de modelos do Claude (`claude-*`) também funcionam: `server.modelAliases` manda os nomes
+Haiku para o Mesh Go e os outros para o Mesh Pro. A chave pode ir em `x-api-key` ou em
+`Authorization: Bearer`. Os IDs de antes da troca de nome (`modal-m1.0-pro`, `titan-t1-ultra`,
+`studio-v1-max`) continuam funcionando.
 
 ### Provedores
 

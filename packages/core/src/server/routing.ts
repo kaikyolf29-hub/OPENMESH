@@ -65,7 +65,8 @@ export function resolveRequestedModel(
   aliases: Readonly<Record<string, string>>,
 ): RequestedModel | undefined {
   const direct = parseModelId(raw);
-  if (direct) return { ...direct, responseName: raw.trim() };
+  // A legacy id answers with the current name, like an alias does.
+  if (direct) return { ...direct, responseName: direct.effort ? `${direct.id}:${direct.effort}` : direct.id };
   const name = raw.trim();
   for (const [pattern, target] of Object.entries(aliases)) {
     if (!aliasMatches(pattern, name)) continue;

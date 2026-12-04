@@ -1,4 +1,4 @@
-export const modelIds = ["modal-m1.0-pro", "titan-t1-ultra", "studio-v1-max"] as const;
+export const modelIds = ["mesh-go", "mesh-pro", "mesh-s1"] as const;
 export type ModelId = (typeof modelIds)[number];
 export const efforts = ["instant", "balanced", "deep", "max"] as const;
 export type Effort = (typeof efforts)[number];

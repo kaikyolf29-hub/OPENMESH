@@ -28,6 +28,6 @@ describe("desktop browser preview", () => {
     const client = previewClient();
     await client.run("remove_provider", { id: "ignis" });
     const { profiles } = await client.run("snapshot", undefined);
-    expect(profiles["modal-m1.0-pro"]?.candidates.map(({ credential }) => credential)).toEqual(["groq"]);
+    expect(profiles["mesh-go"]?.candidates.map(({ credential }) => credential)).toEqual(["groq"]);
   });
 });

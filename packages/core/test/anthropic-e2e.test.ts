@@ -20,8 +20,8 @@ const config = makeConfig({
     { id: "paid", provider: "mock", tier: "paid" },
   ],
   profiles: {
-    "modal-m1.0-pro": { candidates: [{ credential: "free", model: "free-a" }] },
-    "titan-t1-ultra": { candidates: [{ credential: "paid", model: "frontier-x" }] },
+    "mesh-go": { candidates: [{ credential: "free", model: "free-a" }] },
+    "mesh-pro": { candidates: [{ credential: "paid", model: "frontier-x" }] },
   },
 });
 
@@ -36,7 +36,7 @@ const toolTurn = [
 
 const adapter = mockAdapter("mock", {
   "free-a": [{ chunks: textChunks("Hi from the free line") }],
-  "frontier-x": [{ chunks: textChunks("Hello from Titan", { inputTokens: 12, outputTokens: 4 }) }],
+  "frontier-x": [{ chunks: textChunks("Hello from Mesh Pro", { inputTokens: 12, outputTokens: 4 }) }],
   tools: [{ chunks: toolTurn }],
 });
 
@@ -63,14 +63,14 @@ afterAll(async () => {
 describe("Anthropic SDK against om serve", () => {
   it("answers a non-streaming message with the virtual id and Anthropic usage", async () => {
     const { data, response } = await client.messages
-      .create({ model: "titan-t1-ultra", max_tokens: 256, messages: [{ role: "user", content: "Hi" }] })
+      .create({ model: "mesh-pro", max_tokens: 256, messages: [{ role: "user", content: "Hi" }] })
       .withResponse();
     expect(data).toMatchObject({
       type: "message",
       role: "assistant",
-      model: "titan-t1-ultra",
+      model: "mesh-pro",
       stop_reason: "end_turn",
-      content: [{ type: "text", text: "Hello from Titan" }],
+      content: [{ type: "text", text: "Hello from Mesh Pro" }],
       usage: { input_tokens: 12, output_tokens: 4 },
     });
     expect(data.id).toMatch(/^msg_[0-9a-f]{32}$/);
@@ -81,27 +81,27 @@ describe("Anthropic SDK against om serve", () => {
     const haiku = await client.messages
       .create({ model: "claude-haiku-4-5", max_tokens: 64, messages: [{ role: "user", content: "x" }] })
       .withResponse();
-    expect(haiku.data.model).toBe("modal-m1.0-pro");
+    expect(haiku.data.model).toBe("mesh-go");
     expect(haiku.response.headers.get("x-openmesh-model")).toBe("free-a");
 
     const opus = await client.messages
       .create({ model: "claude-opus-4-8", max_tokens: 64, messages: [{ role: "user", content: "x" }] })
       .withResponse();
-    expect(opus.data.model).toBe("titan-t1-ultra");
+    expect(opus.data.model).toBe("mesh-pro");
     expect(opus.response.headers.get("x-openmesh-model")).toBe("frontier-x");
   });
 
   it("streams text with the full event sequence the SDK reassembles", async () => {
     const stream = client.messages.stream({
-      model: "titan-t1-ultra",
+      model: "mesh-pro",
       max_tokens: 256,
       messages: [{ role: "user", content: "Hi" }],
     });
     const types: string[] = [];
     stream.on("streamEvent", (ev) => types.push(ev.type));
     const final = await stream.finalMessage();
-    expect(final.content).toEqual([{ type: "text", text: "Hello from Titan" }]);
-    expect(final.model).toBe("titan-t1-ultra");
+    expect(final.content).toEqual([{ type: "text", text: "Hello from Mesh Pro" }]);
+    expect(final.model).toBe("mesh-pro");
     expect(final.stop_reason).toBe("end_turn");
     expect(final.usage).toMatchObject({ input_tokens: 12, output_tokens: 4 });
     expect(types[0]).toBe("message_start");
@@ -112,7 +112,7 @@ describe("Anthropic SDK against om serve", () => {
     const s = await startServer({
       config: makeConfig({
         ...config,
-        profiles: { "titan-t1-ultra": { candidates: [{ credential: "paid", model: "tools" }] } },
+        profiles: { "mesh-pro": { candidates: [{ credential: "paid", model: "tools" }] } },
       }),
       env: {},
       port: 0,
@@ -124,7 +124,7 @@ describe("Anthropic SDK against om serve", () => {
       const c = new Anthropic({ baseURL: s.url, apiKey: "x", maxRetries: 0 });
       const final = await c.messages
         .stream({
-          model: "titan-t1-ultra",
+          model: "mesh-pro",
           max_tokens: 1024,
           tools: [
             {
@@ -144,7 +144,7 @@ describe("Anthropic SDK against om serve", () => {
 
       // The client sends the turn back with the tool result; the provider gets normalized messages.
       await c.messages.create({
-        model: "titan-t1-ultra",
+        model: "mesh-pro",
         max_tokens: 1024,
         system: [
           { type: "text", text: "attribution block" },
@@ -176,7 +176,7 @@ describe("Anthropic SDK against om serve", () => {
   it("maps output_config.effort and disabled thinking to OpenMesh efforts", async () => {
     const low = await client.messages
       .create({
-        model: "titan-t1-ultra",
+        model: "mesh-pro",
         max_tokens: 64,
         messages: [{ role: "user", content: "x" }],
         output_config: { effort: "low" },
@@ -186,7 +186,7 @@ describe("Anthropic SDK against om serve", () => {
 
     const noThinking = await client.messages
       .create({
-        model: "titan-t1-ultra:max",
+        model: "mesh-pro:max",
         max_tokens: 64,
         messages: [{ role: "user", content: "x" }],
         thinking: { type: "disabled" },
@@ -196,7 +196,7 @@ describe("Anthropic SDK against om serve", () => {
     expect(adapter.calls.at(-1)?.request.reasoning).toBe(false);
 
     await client.messages.create({
-      model: "titan-t1-ultra",
+      model: "mesh-pro",
       max_tokens: 64,
       messages: [{ role: "user", content: "x" }],
       thinking: { type: "adaptive" },
@@ -204,22 +204,22 @@ describe("Anthropic SDK against om serve", () => {
     expect(adapter.calls.at(-1)?.request.reasoning).toBe(true);
 
     const suffix = await client.messages
-      .create({ model: "titan-t1-ultra:deep", max_tokens: 64, messages: [{ role: "user", content: "x" }] })
+      .create({ model: "mesh-pro:deep", max_tokens: 64, messages: [{ role: "user", content: "x" }] })
       .withResponse();
     expect(suffix.response.headers.get("x-openmesh-effort")).toBe("deep");
-    expect(suffix.data.model).toBe("titan-t1-ultra:deep");
+    expect(suffix.data.model).toBe("mesh-pro:deep");
   });
 
   it("counts tokens and lists models in the Anthropic format", async () => {
     const count = await client.messages.countTokens({
-      model: "titan-t1-ultra",
+      model: "mesh-pro",
       messages: [{ role: "user", content: "a".repeat(400) }],
     });
     expect(count.input_tokens).toBeGreaterThanOrEqual(100);
 
     const models = await client.models.list();
-    const titan = models.data.find((m) => m.id === "titan-t1-ultra");
-    expect(titan).toMatchObject({ type: "model", display_name: "Titan T1 Ultra" });
+    const titan = models.data.find((m) => m.id === "mesh-pro");
+    expect(titan).toMatchObject({ type: "model", display_name: "Mesh Pro" });
     expect(Number.isNaN(Date.parse(titan?.created_at ?? ""))).toBe(false);
   });
 
@@ -234,7 +234,7 @@ describe("Anthropic SDK against om serve", () => {
     });
 
     const empty = await client.messages
-      .create({ model: "titan-t1-ultra", max_tokens: 8, messages: [] })
+      .create({ model: "mesh-pro", max_tokens: 8, messages: [] })
       .catch((e: unknown) => e);
     expect(empty).toBeInstanceOf(Anthropic.BadRequestError);
     expect((empty as Error).message).toContain('"messages"');
@@ -242,7 +242,7 @@ describe("Anthropic SDK against om serve", () => {
     // A PDF reaches the adapter as a document part (each adapter sends it its own way), and a
     // document stored elsewhere (URL) becomes a note: the request goes through either way.
     await client.messages.create({
-      model: "titan-t1-ultra",
+      model: "mesh-pro",
       max_tokens: 8,
       messages: [
         {
@@ -266,7 +266,7 @@ describe("Anthropic SDK against om serve", () => {
     ]);
 
     const media = await client.messages
-      .create({ model: "studio-v1-max", max_tokens: 8, messages: [{ role: "user", content: "x" }] })
+      .create({ model: "mesh-s1", max_tokens: 8, messages: [{ role: "user", content: "x" }] })
       .catch((e: unknown) => e);
     expect(media).toBeInstanceOf(Anthropic.BadRequestError);
 
@@ -287,7 +287,7 @@ describe("Anthropic format: auth and failures", () => {
     });
     try {
       const body = {
-        model: "titan-t1-ultra",
+        model: "mesh-pro",
         max_tokens: 8,
         messages: [{ role: "user" as const, content: "x" }],
       };
@@ -345,7 +345,7 @@ describe("Anthropic format: auth and failures", () => {
     const s = await startServer({
       config: makeConfig({
         credentials: [{ id: "k", provider: "mock", tier: "free" }],
-        profiles: { "modal-m1.0-pro": { candidates: [{ credential: "k", model: "small" }] } },
+        profiles: { "mesh-go": { candidates: [{ credential: "k", model: "small" }] } },
       }),
       env: {},
       port: 0,
@@ -356,7 +356,7 @@ describe("Anthropic format: auth and failures", () => {
     try {
       const c = new Anthropic({ baseURL: s.url, apiKey: "x", maxRetries: 0 });
       const err = await c.messages
-        .create({ model: "modal-m1.0-pro", max_tokens: 8, messages: [{ role: "user", content: "x" }] })
+        .create({ model: "mesh-go", max_tokens: 8, messages: [{ role: "user", content: "x" }] })
         .catch((e: unknown) => e);
       expect(err).toBeInstanceOf(Anthropic.BadRequestError);
       const message = (err as InstanceType<typeof Anthropic.BadRequestError>).error as {
@@ -370,7 +370,7 @@ describe("Anthropic format: auth and failures", () => {
       setLocale("pt");
       try {
         const pt = await c.messages
-          .create({ model: "modal-m1.0-pro", max_tokens: 8, messages: [{ role: "user", content: "x" }] })
+          .create({ model: "mesh-go", max_tokens: 8, messages: [{ role: "user", content: "x" }] })
           .catch((e: unknown) => e);
         const ptMessage = (
           (pt as InstanceType<typeof Anthropic.BadRequestError>).error as {
@@ -385,7 +385,7 @@ describe("Anthropic format: auth and failures", () => {
 
       const o = new OpenAI({ baseURL: `${s.url}/v1`, apiKey: "x", maxRetries: 0 });
       const oerr = await o.chat.completions
-        .create({ model: "modal-m1.0-pro", messages: [{ role: "user", content: "x" }] })
+        .create({ model: "mesh-go", messages: [{ role: "user", content: "x" }] })
         .catch((e: unknown) => e);
       expect(oerr).toBeInstanceOf(OpenAI.BadRequestError);
       expect((oerr as InstanceType<typeof OpenAI.BadRequestError>).code).toBe("context_length_exceeded");
@@ -406,8 +406,8 @@ describe("Anthropic format: auth and failures", () => {
           { id: "b", provider: "mock", tier: "paid" },
         ],
         profiles: {
-          "modal-m1.0-pro": { candidates: [{ credential: "a", model: "busy" }] },
-          "titan-t1-ultra": { candidates: [{ credential: "b", model: "limited" }] },
+          "mesh-go": { candidates: [{ credential: "a", model: "busy" }] },
+          "mesh-pro": { candidates: [{ credential: "b", model: "limited" }] },
         },
       }),
       env: {},
@@ -424,11 +424,11 @@ describe("Anthropic format: auth and failures", () => {
         body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: "user", content: "x" }] }),
       });
     try {
-      const overloaded = await post("modal-m1.0-pro");
+      const overloaded = await post("mesh-go");
       expect(overloaded.status).toBe(529);
       expect(await overloaded.json()).toMatchObject({ type: "error", error: { type: "overloaded_error" } });
 
-      const limited = await post("titan-t1-ultra");
+      const limited = await post("mesh-pro");
       expect(limited.status).toBe(429);
       expect(limited.headers.get("retry-after")).toBe("7");
       expect(await limited.json()).toMatchObject({ type: "error", error: { type: "rate_limit_error" } });
@@ -446,7 +446,7 @@ describe("Anthropic format: streaming details", () => {
   ) => {
     const cfg = makeConfig({
       credentials: [{ id: "k", provider: "mock", tier: "free" }],
-      profiles: { "modal-m1.0-pro": { candidates: [{ credential: "k", model: "m" }] } },
+      profiles: { "mesh-go": { candidates: [{ credential: "k", model: "m" }] } },
     });
     const a = mockAdapter("mock", scripts);
     const router = new Router({
@@ -463,7 +463,7 @@ describe("Anthropic format: streaming details", () => {
     return createApp({ router, logger: silentLogger, pingIntervalMs });
   };
   const streamBody = JSON.stringify({
-    model: "modal-m1.0-pro",
+    model: "mesh-go",
     max_tokens: 8,
     stream: true,
     messages: [{ role: "user", content: "x" }],

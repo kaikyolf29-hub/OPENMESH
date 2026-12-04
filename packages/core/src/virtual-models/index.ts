@@ -21,30 +21,46 @@ export interface VirtualModel {
 /** The three official virtual models (docs/SPEC.md section 3). Order is the display order. */
 export const VIRTUAL_MODELS: readonly VirtualModel[] = Object.freeze([
   {
-    id: "modal-m1.0-pro",
+    id: "mesh-go",
     line: "free",
-    nameKey: "virtualModel.modal.name",
-    descriptionKey: "virtualModel.modal.description",
+    nameKey: "virtualModel.go.name",
+    descriptionKey: "virtualModel.go.description",
     kind: "chat",
     defaultEffort: "balanced",
   },
   {
-    id: "titan-t1-ultra",
+    id: "mesh-pro",
     line: "frontier",
-    nameKey: "virtualModel.titan.name",
-    descriptionKey: "virtualModel.titan.description",
+    nameKey: "virtualModel.pro.name",
+    descriptionKey: "virtualModel.pro.description",
     kind: "chat",
     defaultEffort: "balanced",
   },
   {
-    id: "studio-v1-max",
+    id: "mesh-s1",
     line: "studio",
-    nameKey: "virtualModel.studio.name",
-    descriptionKey: "virtualModel.studio.description",
+    nameKey: "virtualModel.s1.name",
+    descriptionKey: "virtualModel.s1.description",
     kind: "media",
     defaultEffort: "balanced",
   },
 ]);
+
+/**
+ * Ids the virtual models had before they were renamed (docs/DECISIONS.md D19). They keep working
+ * as aliases, in requests and in config files, so existing clients and configs do not break.
+ */
+export const LEGACY_VIRTUAL_MODEL_IDS: Readonly<Record<string, VirtualModelId>> = Object.freeze({
+  "modal-m1.0-pro": "mesh-go",
+  "titan-t1-ultra": "mesh-pro",
+  "studio-v1-max": "mesh-s1",
+});
+
+/** The current id for a virtual model id or one of its legacy ids; undefined for anything else. */
+export function canonicalVirtualModelId(value: string): VirtualModelId | undefined {
+  if (isVirtualModelId(value)) return value;
+  return Object.hasOwn(LEGACY_VIRTUAL_MODEL_IDS, value) ? LEGACY_VIRTUAL_MODEL_IDS[value] : undefined;
+}
 
 export function isVirtualModelId(value: unknown): value is VirtualModelId {
   return typeof value === "string" && (VIRTUAL_MODEL_IDS as readonly string[]).includes(value);
@@ -62,12 +78,14 @@ export function getVirtualModel(id: VirtualModelId): VirtualModel {
 
 /**
  * Splits a client-facing model id into the virtual model and an optional effort suffix:
- * `titan-t1-ultra:max` -> { id: "titan-t1-ultra", effort: "max" }.
- * Returns undefined when the id is not one of the official virtual models.
+ * `mesh-pro:max` -> { id: "mesh-pro", effort: "max" }.
+ * Legacy ids resolve to the current one. Returns undefined when the id is not one of the official
+ * virtual models.
  */
 export function parseModelId(raw: string): { id: VirtualModelId; effort?: Effort } | undefined {
   const [base, suffix, ...rest] = raw.trim().split(":");
-  if (rest.length > 0 || !isVirtualModelId(base)) return undefined;
-  if (suffix === undefined) return { id: base };
-  return isEffort(suffix) ? { id: base, effort: suffix } : undefined;
+  const id = base === undefined ? undefined : canonicalVirtualModelId(base);
+  if (rest.length > 0 || !id) return undefined;
+  if (suffix === undefined) return { id };
+  return isEffort(suffix) ? { id, effort: suffix } : undefined;
 }

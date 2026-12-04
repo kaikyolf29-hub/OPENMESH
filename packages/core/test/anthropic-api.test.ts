@@ -18,7 +18,7 @@ describe("Messages request -> normalized request", () => {
   it("keeps each system block as its own message, in order, with cache hints", () => {
     const req = toRouteRequestFromMessages(
       parse({
-        model: "titan-t1-ultra",
+        model: "mesh-pro",
         max_tokens: 100,
         system: [
           { type: "text", text: "attribution" },
@@ -38,7 +38,7 @@ describe("Messages request -> normalized request", () => {
   it("converts images, tool results (with errors), tool calls and mid-conversation system turns", () => {
     const req = toRouteRequestFromMessages(
       parse({
-        model: "titan-t1-ultra",
+        model: "mesh-pro",
         messages: [
           {
             role: "user",
@@ -101,7 +101,7 @@ describe("Messages request -> normalized request", () => {
   it("uses null content for an assistant turn that only calls tools", () => {
     const req = toRouteRequestFromMessages(
       parse({
-        model: "titan-t1-ultra",
+        model: "mesh-pro",
         messages: [
           { role: "user", content: "x" },
           { role: "assistant", content: [{ type: "tool_use", id: "t", name: "f", input: {} }] },
@@ -118,7 +118,7 @@ describe("Messages request -> normalized request", () => {
   it("turns plain-text documents into text and leaves a note for PDFs and unknown blocks", () => {
     const req = toRouteRequestFromMessages(
       parse({
-        model: "titan-t1-ultra",
+        model: "mesh-pro",
         messages: [
           {
             role: "user",
@@ -167,7 +167,7 @@ describe("Messages request -> normalized request", () => {
   it("carries strict tools and base64 documents with their title", () => {
     const req = toRouteRequestFromMessages(
       parse({
-        model: "titan-t1-ultra",
+        model: "mesh-pro",
         messages: [
           {
             role: "user",
@@ -194,7 +194,7 @@ describe("Messages request -> normalized request", () => {
 
   it("maps tools, tool_choice, sampling, thinking and structured output", () => {
     const body = parse({
-      model: "titan-t1-ultra",
+      model: "mesh-pro",
       messages: [{ role: "user", content: "x" }],
       tools: [
         { name: "get_weather", description: "Weather", input_schema: { type: "object" } },
@@ -228,7 +228,7 @@ describe("Messages request -> normalized request", () => {
   });
 
   it("turns thinking on when the client asks for it, except at instant effort", () => {
-    const base = { model: "titan-t1-ultra", messages: [{ role: "user", content: "x" }] };
+    const base = { model: "mesh-pro", messages: [{ role: "user", content: "x" }] };
     const enabled = parse({ ...base, thinking: { type: "enabled", budget_tokens: 4096 } });
     const adaptive = parse({ ...base, thinking: { type: "adaptive" } });
     expect(toRouteRequestFromMessages(enabled, "balanced").reasoning).toBe(true);
@@ -243,19 +243,19 @@ describe("Messages request -> normalized request", () => {
 
   it("rejects malformed known blocks instead of treating them as unknown", () => {
     const bad = messagesBodySchema.safeParse({
-      model: "titan-t1-ultra",
+      model: "mesh-pro",
       messages: [{ role: "user", content: [{ type: "image" }] }],
     });
     expect(bad.success).toBe(false);
     const badTool = messagesBodySchema.safeParse({
-      model: "titan-t1-ultra",
+      model: "mesh-pro",
       messages: [{ role: "user", content: [{ type: "tool_result" }] }],
     });
     expect(badTool.success).toBe(false);
     // Genuinely unknown types still pass validation (and become a note for the model).
     expect(
       messagesBodySchema.safeParse({
-        model: "titan-t1-ultra",
+        model: "mesh-pro",
         messages: [{ role: "user", content: [{ type: "search_result", source: "x" }] }],
       }).success,
     ).toBe(true);
@@ -338,12 +338,12 @@ describe("MessagesBlockBuilder", () => {
       { type: "tool_use", id: "call_2", name: "g", input: { _raw: "{oops" } },
     ]);
 
-    const res = messagesResponse("msg_1", "titan-t1-ultra", b, undefined);
+    const res = messagesResponse("msg_1", "mesh-pro", b, undefined);
     expect(res).toMatchObject({
       id: "msg_1",
       type: "message",
       role: "assistant",
-      model: "titan-t1-ultra",
+      model: "mesh-pro",
       stop_reason: "tool_use",
       stop_sequence: null,
       usage: { input_tokens: 3, output_tokens: 4 },
@@ -415,24 +415,30 @@ describe("model names and aliases", () => {
   });
 
   it("prefers virtual ids, then the first matching alias", () => {
-    expect(resolveRequestedModel("modal-m1.0-pro:deep", aliases)).toEqual({
-      id: "modal-m1.0-pro",
+    expect(resolveRequestedModel("mesh-go:deep", aliases)).toEqual({
+      id: "mesh-go",
       effort: "deep",
-      responseName: "modal-m1.0-pro:deep",
+      responseName: "mesh-go:deep",
     });
     expect(resolveRequestedModel("claude-haiku-4-5", aliases)).toEqual({
-      id: "modal-m1.0-pro",
-      responseName: "modal-m1.0-pro",
+      id: "mesh-go",
+      responseName: "mesh-go",
+    });
+    // A legacy id answers with the current name.
+    expect(resolveRequestedModel("titan-t1-ultra:max", aliases)).toEqual({
+      id: "mesh-pro",
+      effort: "max",
+      responseName: "mesh-pro:max",
     });
     expect(resolveRequestedModel("claude-opus-4-8", aliases)).toEqual({
-      id: "titan-t1-ultra",
-      responseName: "titan-t1-ultra",
+      id: "mesh-pro",
+      responseName: "mesh-pro",
     });
     expect(resolveRequestedModel("gpt-4o", aliases)).toBeUndefined();
-    expect(resolveRequestedModel("gpt-4o", { "gpt-*": "titan-t1-ultra:max" })).toEqual({
-      id: "titan-t1-ultra",
+    expect(resolveRequestedModel("gpt-4o", { "gpt-*": "mesh-pro:max" })).toEqual({
+      id: "mesh-pro",
       effort: "max",
-      responseName: "titan-t1-ultra",
+      responseName: "mesh-pro",
     });
   });
 
@@ -440,7 +446,7 @@ describe("model names and aliases", () => {
     expect(() => makeConfig({ server: { modelAliases: { "gpt-*": "gpt-4o" } } })).toThrow(
       /must be a virtual model/,
     );
-    expect(() => makeConfig({ server: { modelAliases: { "gpt-*": "titan-t1-ultra:turbo" } } })).toThrow();
+    expect(() => makeConfig({ server: { modelAliases: { "gpt-*": "mesh-pro:turbo" } } })).toThrow();
     expect(makeConfig({ server: { modelAliases: {} } }).server.modelAliases).toEqual({});
   });
 });

@@ -12,7 +12,7 @@ export function previewClient(): DesktopClient {
   const latest: RouteRecord = {
     id: "preview-1",
     at: now - 22_000,
-    model: "modal-m1.0-pro",
+    model: "mesh-go",
     effort: "balanced",
     provider: "Ignis",
     realModel: "Qwen3 4B",
@@ -37,7 +37,7 @@ export function previewClient(): DesktopClient {
       ...latest,
       id: "preview-3",
       at: now - 3 * 86_400_000,
-      model: "titan-t1-ultra" as const,
+      model: "mesh-pro" as const,
       provider: "OpenAI",
       realModel: "gpt-oss",
       costMicros: 3500,
@@ -83,7 +83,7 @@ export function previewClient(): DesktopClient {
       },
     ],
     profiles: {
-      "modal-m1.0-pro": {
+      "mesh-go": {
         mode: "auto",
         defaultEffort: "balanced",
         candidates: [

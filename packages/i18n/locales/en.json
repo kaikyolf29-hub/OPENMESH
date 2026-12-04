@@ -141,7 +141,7 @@
     "budget": {
       "action": "When the limit is reached",
       "daily": "Daily",
-      "downgrade": "Switch to Modal M1.0 Pro",
+      "downgrade": "Switch to Mesh Go",
       "limit": "Limit in USD",
       "monthly": "Monthly",
       "period": "Period",
@@ -317,17 +317,17 @@
     }
   },
   "virtualModel": {
-    "modal": {
+    "go": {
       "description": "Free and local: free cloud APIs plus the local Ignis engine.",
-      "name": "Modal M1.0 Pro"
+      "name": "Mesh Go"
     },
-    "studio": {
-      "description": "Media, video and 3D generation.",
-      "name": "Studio V1 Max"
-    },
-    "titan": {
+    "pro": {
       "description": "Frontier models from your own paid keys, protected by the spending cap.",
-      "name": "Titan T1 Ultra"
+      "name": "Mesh Pro"
+    },
+    "s1": {
+      "description": "Media, video and 3D generation.",
+      "name": "Mesh S1"
     }
   }
 }

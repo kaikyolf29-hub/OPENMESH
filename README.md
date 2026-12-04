@@ -3,12 +3,12 @@
 **Unified AI Router & Local/Cloud Orchestrator.**
 
 OpenMesh puts free cloud AI APIs, your own paid keys (OpenAI, Anthropic, Gemini) and the local
-**Ignis** engine behind a few fixed virtual models (**Modal M1.0 Pro**, **Titan T1 Ultra**,
-**Studio V1 Max**), served through an OpenAI-compatible endpoint. CLI: `openmesh` / `om`.
+**Ignis** engine behind a few fixed virtual models (**Mesh Go**, **Mesh Pro**,
+**Mesh S1**), served through an OpenAI-compatible endpoint. CLI: `openmesh` / `om`.
 
 [Leia em português](README.pt-BR.md)
 
-OpenMesh Core serves text today through Modal M1.0 Pro and Titan T1 Ultra. Studio V1 Max is
+OpenMesh Core serves text today through Mesh Go and Mesh Pro. Mesh S1 is
 listed as a virtual model, with asynchronous media jobs planned for a later stage.
 
 - Product spec: [docs/SPEC.md](docs/SPEC.md)
@@ -37,7 +37,7 @@ from openai import OpenAI
 
 client = OpenAI(base_url="http://127.0.0.1:11471/v1", api_key="local")
 response = client.chat.completions.create(
-    model="modal-m1.0-pro",
+    model="mesh-go",
     messages=[{"role": "user", "content": "Say hello."}],
 )
 print(response.choices[0].message.content)
@@ -48,8 +48,37 @@ model that answered. `om logs` shows up to 30 recent server log lines in the wor
 `om config --lang pt` changes the language. `om config set server.port 11500` saves a new port,
 and `om config get server.port` prints it. `om --about` describes the CLI.
 
-Set routing options with keys such as `profiles.modal-m1.0-pro.defaultEffort`. Quote arbitrary
+Set routing options with keys such as `profiles.mesh-go.defaultEffort`. Quote arbitrary
 keys that contain dots using brackets, for example `'server.modelAliases["claude-custom.1"]'`.
+
+### Claude Code and the Anthropic SDK
+
+The same server also speaks the Anthropic Messages API (`POST /v1/messages`), so Claude Code
+and the Anthropic SDKs can use it. Point them at the server URL without `/v1`:
+
+```bash
+export ANTHROPIC_BASE_URL=http://127.0.0.1:11471
+export ANTHROPIC_AUTH_TOKEN=local   # the key from server.apiKeyEnv, or any text without a key
+export ANTHROPIC_MODEL=mesh-pro
+export ANTHROPIC_DEFAULT_HAIKU_MODEL=mesh-go
+claude
+```
+
+```python
+from anthropic import Anthropic
+
+client = Anthropic(base_url="http://127.0.0.1:11471", api_key="local")
+message = client.messages.create(
+    model="mesh-pro",
+    max_tokens=1024,
+    messages=[{"role": "user", "content": "Say hello."}],
+)
+print(message.content[0].text)
+```
+
+Claude model names (`claude-*`) work too: `server.modelAliases` sends Haiku names to Mesh Go
+and the others to Mesh Pro. The key can go in `x-api-key` or `Authorization: Bearer`. The ids
+used before the rename (`modal-m1.0-pro`, `titan-t1-ultra`, `studio-v1-max`) still work.
 
 ### Providers
 

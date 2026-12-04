@@ -17,7 +17,7 @@ use crate::{
 };
 
 const LOCAL_KEY_ENV: &str = "OPENMESH_DESKTOP_API_KEY";
-const VIRTUAL_MODELS: [&str; 3] = ["modal-m1.0-pro", "titan-t1-ultra", "studio-v1-max"];
+const VIRTUAL_MODELS: [&str; 3] = ["mesh-go", "mesh-pro", "mesh-s1"];
 const LOCAL_OLLAMA: &str = "http://127.0.0.1:11434";
 
 #[derive(Deserialize)]
@@ -649,7 +649,7 @@ mod tests {
         let mut desktop = Desktop::new(directory.clone(), directory.join("core"), None).unwrap();
         let input = json!({ "mode": "auto", "defaultEffort": "balanced", "candidates": [], "secret": "fixture" });
         assert_eq!(
-            desktop.save_profile("modal-m1.0-pro".into(), input),
+            desktop.save_profile("mesh-go".into(), input),
             Err("invalid")
         );
         assert!(!directory.join("settings.json").exists());
@@ -666,11 +666,11 @@ mod tests {
             base_url: None,
             secret_ref: None,
         });
-        let profile = settings.profiles.get_mut("modal-m1.0-pro").unwrap();
+        let profile = settings.profiles.get_mut("mesh-go").unwrap();
         profile["lockedModel"] = json!({"credential": "paid", "model": "example"});
         profile["mode"] = json!("direct");
         assert_eq!(validate_profiles(&settings), Err("invalid"));
-        remove_candidate(settings.profiles.get_mut("modal-m1.0-pro").unwrap(), "paid");
+        remove_candidate(settings.profiles.get_mut("mesh-go").unwrap(), "paid");
         assert_eq!(validate_profiles(&settings), Ok(()));
     }
 

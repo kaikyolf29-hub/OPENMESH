@@ -229,9 +229,9 @@ describe("Providers from config", () => {
             apiKeyEnv: "MY_PROXY_KEY",
           },
         ],
-        profiles: { "modal-m1.0-pro": { candidates: [{ credential: "proxy", model: "example" }] } },
+        profiles: { "mesh-go": { candidates: [{ credential: "proxy", model: "example" }] } },
       });
-      const candidate = config.profiles["modal-m1.0-pro"]?.candidates[0];
+      const candidate = config.profiles["mesh-go"]?.candidates[0];
       const source = config.credentials.find(({ id }) => id === candidate?.credential);
       expect(source).toBeDefined();
       if (!source) throw new Error("Missing configured credential");

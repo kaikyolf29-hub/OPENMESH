@@ -229,7 +229,7 @@ describe("rate-limit headers and SSE parsing", () => {
 describe("structured output settings", () => {
   it("keeps the client's json_schema name and strict flag through the server and the wire body", () => {
     const body = chatCompletionBodySchema.parse({
-      model: "modal-m1.0-pro",
+      model: "mesh-go",
       messages: [{ role: "user", content: "hi" }],
       response_format: {
         type: "json_schema",
@@ -278,7 +278,7 @@ describe("structured output settings", () => {
   it("reads strict tools from an OpenAI-format client", () => {
     const routed = toRouteRequest(
       chatCompletionBodySchema.parse({
-        model: "modal-m1.0-pro",
+        model: "mesh-go",
         messages: [{ role: "user", content: "hi" }],
         tools: [{ type: "function", function: { name: "a", parameters: { type: "object" }, strict: true } }],
       }),
@@ -398,7 +398,7 @@ describe("documents on the OpenAI wire", () => {
   it("reads file parts from OpenAI-format clients as documents", () => {
     const routed = toRouteRequest(
       chatCompletionBodySchema.parse({
-        model: "titan-t1-ultra",
+        model: "mesh-pro",
         messages: [
           {
             role: "user",

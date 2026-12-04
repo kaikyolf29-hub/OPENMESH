@@ -57,7 +57,7 @@ Comece por aqui: o primeiro PR (fundação: F0-01 a F0-05) destrava o Codex e de
 - [ ] **Pacote i18n + regra contra texto fixo** `F0-03`. `packages/i18n/locales/en.json` e `pt.json` com namespaces por pacote. Função `t()` tipada a partir do en.json. Teste de paridade de chaves EN/PT. Regra de lint que acusa string literal visível ao usuário fora dos locales (UI e mensagens de CLI/erro). Inclui nomes e descrições dos 4 níveis de esforço.
   - _Pronto quando:_ Chave faltando em pt.json quebra o teste; string fixa em componente/CLI quebra o lint; `t('effort.deep.label')` retorna Deep/Profundo.
 - [ ] **Contratos do Core + registro de modelos virtuais** `F0-04`. Implementar `packages/core/src/contracts` conforme ARCHITECTURE.md seção 4: VirtualModelId, Line, Effort, Intent, ProviderAdapter, MediaProviderAdapter, Normalized*, FailureKind, QuotaSnapshot, RouterHooks (no-op padrão). Registro dos 3 modelos virtuais com IDs e nomes exatos.
-  - _Pronto quando:_ Tipos exportados e documentados; teste garante IDs `modal-m1.0-pro`, `titan-t1-ultra`, `studio-v1-max` e esforços `instant/balanced/deep/max`.
+  - _Pronto quando:_ Tipos exportados e documentados; teste garante IDs `mesh-go`, `mesh-pro`, `mesh-s1` e esforços `instant/balanced/deep/max`.
 - [ ] **Schema de configuração e loader** `F0-05`. Schema Zod para `openmesh.config.json|yaml` (provedores, credenciais via env, perfis de roteamento, esforço padrão, idioma, flag de variantes com sufixo). Loader que mescla arquivo + `.env` + variáveis de ambiente. Gerar `openmesh.config.example.json`.
   - _Pronto quando:_ Config inválida gera erro legível (via i18n) com o caminho do campo; exemplo carrega sem erro.
 - [ ] **Servidor Hono compatível com OpenAI** `F1-01`. `GET /v1/models` (com `openmesh.line` e `openmesh.efforts`, variantes com sufixo opcionais), `POST /v1/chat/completions` com e sem stream SSE, formato de erro OpenAI com mensagens do i18n. `model` da resposta sempre é o ID virtual.
@@ -91,7 +91,7 @@ Comece quando o PR de fundação do Claude (contratos + config) estiver na main.
 - [ ] **Adaptadores Ignis e Ollama** `F1-05`. Adaptador Ignis estendendo o OpenAI-compatível, seguindo SPEC.md seção 6.1 (contrato `CONTRATO_VALKODE.md`, API 1): descobrir a porta no `config.json` do Ignis (Linux, Flatpak, Windows) com fallback 11470 e URL manual; saúde por `GET /motor/versao` exigindo `api == 1`; listar modelos de `/v1/models` ignorando `ignis.embeddings` e `ignis.tipo` voz/transcricao; preferir o modelo `carregado`; recusar conversa maior que `contexto_carregado`; mapear 409 ocupado, 502 motor_sem_resposta, 503 ignis_pausado/sem_motor/sem_modelo, 404 e 499 para FailureKind; repassar `reasoning_content`; `enable_thinking: false` no esforço instant; cancelar fechando a conexão. Adaptador Ollama simples para macOS e para quem não usa o Ignis.
   - _Pronto quando:_ Testes contra um servidor mock que imita o contrato do Ignis (inclusive cada erro); teste manual na máquina do Kaiky com o Ignis 0.3.x aberto, descrito no PR.
 - [ ] **Provedores personalizados (link + chave)**. Qualquer provedor OpenAI-compatível adicionado pela config com URL e chave, entrando em qualquer linha; headers `X-OpenMesh-Provider` e `X-OpenMesh-Model` nas respostas (desligáveis); `om status` mostra o modelo real atual (SPEC.md 3.1).
-  - _Pronto quando:_ Provedor novo adicionado só pela config responde pelo Modal M1.0 Pro e aparece em `om status` e nos headers.
+  - _Pronto quando:_ Provedor novo adicionado só pela config responde pelo Mesh Go e aparece em `om status` e nos headers.
 - [ ] **CLI `openmesh` / `om`** `F1-09`. Comandos: serve, models, status, logs, config --lang en|pt, config set/get, --about. Todas as mensagens via i18n. Detecção opcional de idioma na primeira execução.
   - _Pronto quando:_ `om --help` em EN por padrão e em PT após `om config --lang pt`; `om serve` sobe o servidor.
 - [ ] **README EN/PT e publicação npm** `F1-12`. README em inglês com versão PT (`README.pt-BR.md`), guia de configuração, exemplos com clientes populares, menção discreta ao ecossistema. Pipeline de publicação npm (dry-run até o lançamento).
@@ -113,12 +113,12 @@ Banco, histórico, custos, Trava de Gastos, Stateful Failover, licença e API do
   - _Pronto quando:_ Requisição com 1 fallback gera 1 linha em requests e 2 em request_attempts.
 - [ ] **Tabela de preços, custo, economia e câmbio** `F2-03`. Seed de preços por modelo e por unidade de mídia com `source_url` e `effective_from` (confirmar preços atuais nas páginas oficiais). Calculadora de custo real e de valor economizado (vs. modelo pago de referência configurável). Câmbio USD/BRL com cache.
   - _Pronto quando:_ Testes de cálculo com casos de tokens, segundos de vídeo e ativo 3D.
-- [ ] **Presets pagos da Titan T1 Ultra**. DeepSeek, xAI (Grok), Qwen (Alibaba Cloud, endpoint internacional), Moonshot (Kimi), Z.ai (GLM), Mistral, OpenRouter, Together AI, Fireworks e DeepInfra como presets OpenAI-compatíveis (`createOpenAIWireAdapter`), com URL, modelos padrão, leitura de cota e preço por modelo na tabela do F2-03 (fonte oficial e data em cada linha). Levantamento: https://claude.ai/artifact/FdkSH8MmVr82JvS1ZYKGPb
+- [ ] **Presets pagos do Mesh Pro**. DeepSeek, xAI (Grok), Qwen (Alibaba Cloud, endpoint internacional), Moonshot (Kimi), Z.ai (GLM), Mistral, OpenRouter, Together AI, Fireworks e DeepInfra como presets OpenAI-compatíveis (`createOpenAIWireAdapter`), com URL, modelos padrão, leitura de cota e preço por modelo na tabela do F2-03 (fonte oficial e data em cada linha). Levantamento: https://claude.ai/artifact/FdkSH8MmVr82JvS1ZYKGPb
   - _Pronto quando:_ Cada preset tem teste com fixture e linha de preço com fonte e data.
 - [ ] **Política de dados dos provedores**. Metadados por preset (treina com os dados: sim/não/depende do modelo; uso em produção permitido ou só protótipo; URL dos termos) e filtro `privacy.noTraining` no roteador que tira do plano os candidatos que treinam com os dados. Exposto na API do Inspetor para o catálogo mostrar o aviso e o interruptor.
   - _Pronto quando:_ Com `privacy.noTraining` ligado, nenhum candidato que treina com os dados entra no plano (teste).
-- [ ] **Trava de Gastos (Hard Spending Cap)** `F2-04`. Hook `beforeAttempt`: estimativa pre-flight, reservas para concorrência, limites global/provedor/linha/requisição em dia/mês, ação hard stop ou downgrade para Modal M1.0 Pro, eventos de alerta 50/80/100% expostos para UI e CLI.
-  - _Pronto quando:_ 10 requisições concorrentes nunca ultrapassam o teto; downgrade responde pelo Modal M1.0 Pro; alertas disparam uma vez por limiar e período.
+- [ ] **Trava de Gastos (Hard Spending Cap)** `F2-04`. Hook `beforeAttempt`: estimativa pre-flight, reservas para concorrência, limites global/provedor/linha/requisição em dia/mês, ação hard stop ou downgrade para Mesh Go, eventos de alerta 50/80/100% expostos para UI e CLI.
+  - _Pronto quando:_ 10 requisições concorrentes nunca ultrapassam o teto; downgrade responde pelo Mesh Go; alertas disparam uma vez por limiar e período.
 - [ ] **Stateful Failover** `F2-05`. Hook `onStreamFailure`: checkpoint do estado normalizado + saída parcial já entregue + tool state; retomada no próximo provedor (inclusive entre OpenAI/Anthropic/Gemini) continuando o mesmo stream SSE do cliente.
   - _Pronto quando:_ Stream que cai no meio continua no outro provedor sem o cliente perceber troca de modelo; teste com tool call pendente.
 - [ ] **Licença Pro: emissão e validação offline** `F2-06`. Formato de licença assinado com Ed25519 (JWT EdDSA), emissão no servidor, ativação única online, cache local criptografado, validação offline. Gating: hooks Pro só são registrados com licença válida.
@@ -133,7 +133,7 @@ Banco, histórico, custos, Trava de Gastos, Stateful Failover, licença e API do
 
 UI compartilhada e app Tauri. Depende das mudanças no Ignis (F4-08, feitas pelo chat do Ignis com o prompt em docs/ignis/PROMPT_IGNIS_EMBUTIDO.md).
 
-- [ ] **Mais presets grátis da Modal M1.0 Pro**. OpenRouter (modelos `:free`), Cerebras, Mistral (plano Experiment), Cloudflare Workers AI, SambaNova e Z.ai (GLM Flash, concorrência 1), no mesmo formato dos presets do #57, com URL, modelos padrão, leitura de cota e política de dados (campos do pacote #58) conferidos na documentação oficial, fonte no código. Se Cerebras ou SambaNova não tiverem mais cota grátis permanente, ficam de fora e isso vai no PR. Levantamento: https://claude.ai/artifact/FdkSH8MmVr82JvS1ZYKGPb
+- [ ] **Mais presets grátis do Mesh Go**. OpenRouter (modelos `:free`), Cerebras, Mistral (plano Experiment), Cloudflare Workers AI, SambaNova e Z.ai (GLM Flash, concorrência 1), no mesmo formato dos presets do #57, com URL, modelos padrão, leitura de cota e política de dados (campos do pacote #58) conferidos na documentação oficial, fonte no código. Se Cerebras ou SambaNova não tiverem mais cota grátis permanente, ficam de fora e isso vai no PR. Levantamento: https://claude.ai/artifact/FdkSH8MmVr82JvS1ZYKGPb
   - _Pronto quando:_ Cada preset testado com chave real (ambiente descrito no PR, sem a chave) e cota lida dos headers.
 - [ ] **Design system e base da UI bilíngue** `F3-01`. `packages/ui`: tokens, tema claro/escuro, componentes base, layout do dashboard, i18next ligado aos locales com seletor EN/PT que troca sem recarregar estado.
   - _Pronto quando:_ Storybook (ou página de exemplos) com componentes nos dois idiomas e temas.
@@ -141,7 +141,7 @@ UI compartilhada e app Tauri. Depende das mudanças no Ignis (F4-08, feitas pelo
   - _Pronto quando:_ Alternar o modo mostra/esconde o modelo real em tempo real com dados do Inspetor.
 - [ ] **Provedores, chaves e perfis de roteamento** `F3-03`. CRUD de credenciais (sem nunca exibir a chave depois de salva), editor de perfis: ordem de prioridade, especialidade por intenção/esforço, modo direto.
   - _Pronto quando:_ Fluxo completo com API mock; nenhuma chave aparece no DOM após salvar.
-- [ ] **Telas de catálogo aberto**. Adicionar provedor colando link + chave (incluindo Higgsfield, Meshy, Runway na Studio), escolher modelos por linha, baixar modelos locais pelo Ignis (catálogo, busca e link do Hugging Face, Ollama/LM Studio) com a licença de cada um e o filtro 'só uso comercial' (SPEC.md 3.1). Cada provedor mostra a política de dados (treina ou não, só protótipo) com o interruptor 'só provedores que não treinam com meus dados', no mesmo estilo do aviso de licença da voz.
+- [ ] **Telas de catálogo aberto**. Adicionar provedor colando link + chave (incluindo Higgsfield, Meshy, Runway no Mesh S1), escolher modelos por linha, baixar modelos locais pelo Ignis (catálogo, busca e link do Hugging Face, Ollama/LM Studio) com a licença de cada um e o filtro 'só uso comercial' (SPEC.md 3.1). Cada provedor mostra a política de dados (treina ou não, só protótipo) com o interruptor 'só provedores que não treinam com meus dados', no mesmo estilo do aviso de licença da voz.
   - _Pronto quando:_ Fluxo completo de adicionar provedor e baixar modelo local pelo Ignis embutido, nos dois idiomas.
 - [ ] **Tela Conectar**. Gerar, mostrar uma vez e revogar a chave local do servidor; mostrar a URL base e exemplos prontos para copiar nos dois formatos: SDK da OpenAI, SDK da Anthropic, Claude Code (`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL`), Cursor, Continue e curl, usando os nomes virtuais.
   - _Pronto quando:_ Os exemplos copiados funcionam como estão contra o `om serve`: SDK da OpenAI, SDK da Anthropic e Claude Code.
@@ -158,7 +158,7 @@ UI compartilhada e app Tauri. Depende das mudanças no Ignis (F4-08, feitas pelo
 - [ ] **Modo embutido no Ignis (feito no repo do Ignis)** `F4-08`. Mudanças no repositório do Ignis para ele rodar invisível dentro do OpenMesh: flags de modo embutido no `ignis-cli servir`, porta livre informada no stdout, encerrar com o processo pai, ver modelos do Ignis instalado, CPU% e VRAM ao vivo em `/motor/estado`, e voz com licença comercial + `somente_uso_comercial`. O Kaiky passa o prompt pronto em `docs/ignis/PROMPT_IGNIS_EMBUTIDO.md` para o chat do Ignis. Aqui só se acompanha e se confere o contrato novo.
   - _Pronto quando:_ Versão do Ignis publicada com o modo embutido e o `CONTRATO_VALKODE.md` atualizado; SPEC.md seção 6.1 do OpenMesh atualizada com a tag usada.
 - [ ] **Ignis embutido e invisível no Desktop** `F4-04`. Conforme ARCHITECTURE.md seção 6: compilar o `ignis-cli` de uma tag fixada do Ignis no CI do OpenMesh, empacotar como sidecar do Tauri e rodar `ignis-cli servir` em modo embutido (pasta de dados do OpenMesh, porta livre lida da linha JSON do stdout, sem bandeja nem atualizador, encerra junto com o app). Primeiro uso: etapa 'preparando o motor local' chamando `/motor/preparar`. Mostrar fase, placa e motor lidos do Ignis. Não reimplementar detecção de placa. No macOS, esconder e usar Ollama.
-  - _Pronto quando:_ Numa máquina limpa, a pessoa instala só o OpenMesh e conversa com o Modal M1.0 Pro rodando no Ignis sem ver nenhuma janela do Ignis; fechar o OpenMesh libera a placa. Testado na máquina real do Kaiky.
+  - _Pronto quando:_ Numa máquina limpa, a pessoa instala só o OpenMesh e conversa com o Mesh Go rodando no Ignis sem ver nenhuma janela do Ignis; fechar o OpenMesh libera a placa. Testado na máquina real do Kaiky.
 - [ ] **Métricas do Ignis no Inspetor** `F4-05`. Ler `GET /motor/estado` do Ignis (fase, VRAM total/livre, RAM, motor, modelo carregado, tokens/s de leitura e geração) e medir CPU% pelo próprio Desktop (o Ignis não informa CPU). Mostrar no Modo Transparente.
   - _Pronto quando:_ Gráfico ao vivo de VRAM/RAM/CPU e tokens/s durante uma geração local no Ignis.
 - [ ] **Ativação de licença no Desktop** `F4-06`. Tela de ativação, armazenamento seguro, modo offline, mensagens via i18n.
@@ -167,9 +167,9 @@ UI compartilhada e app Tauri. Depende das mudanças no Ignis (F4-08, feitas pelo
   - _Pronto quando:_ Instalar versão N e atualizar para N+1 automaticamente nas três plataformas.
 
 
-## Etapa 3 — Web, Studio V1 Max e lançamento
+## Etapa 3 — Web, Mesh S1 e lançamento
 
-No fim: versão Web com conta, cofre e chave `om-...`, checkout de licenças, linha Studio V1 Max (3D, vídeo, voz) e releases v1.0 do Core e do Pro.
+No fim: versão Web com conta, cofre e chave `om-...`, checkout de licenças, linha Mesh S1 (3D, vídeo, voz) e releases v1.0 do Core e do Pro.
 
 
 ### Claude: Nuvem, jobs multimídia e segurança ([#60](https://github.com/kaikyolf29-hub/OPENMESH/issues/60))
@@ -182,15 +182,15 @@ Servidor da nuvem, cofre, gateway, licenças, sync, API de jobs com a camada de 
   - _Pronto quando:_ Dump do banco não contém nenhuma chave legível; testes de rotação da chave mestra.
 - [ ] **Chave unificada `om-...` e gateway na nuvem** `F5-03`. Emissão/revogação de chaves `om-...` (só hash no banco), gateway `/v1/*` usando o Core com credenciais do cofre, rate limit justo por usuário. O gateway fala os dois formatos do Core: OpenAI (`/v1/chat/completions`) e Anthropic (`/v1/messages`), com a chave em `Authorization: Bearer` ou `x-api-key`, para plugar em qualquer cliente, inclusive o Claude Code.
   - _Pronto quando:_ Cliente externo usa `om-...` contra a nuvem; chave revogada recebe 401.
-- [ ] **Adaptadores de nuvens corporativas**. AWS Bedrock (assinatura SigV4), Google Vertex AI (conta de serviço) e Azure AI Foundry (deployments) na Titan T1 Ultra, com preços na tabela do F2-03. Conferir as APIs atuais na documentação oficial.
+- [ ] **Adaptadores de nuvens corporativas**. AWS Bedrock (assinatura SigV4), Google Vertex AI (conta de serviço) e Azure AI Foundry (deployments) no Mesh Pro, com preços na tabela do F2-03. Conferir as APIs atuais na documentação oficial.
   - _Pronto quando:_ Fixtures de request/response por nuvem; assinatura SigV4 testada com os vetores de exemplo da AWS.
 - [ ] **Checkout e emissão de licenças** `F5-04`. Integração com o provedor de pagamento (DECISIONS D4) via webhook: compra gera licença; bundle do App Principal gera licença bônus.
   - _Pronto quando:_ Webhook de teste gera licença válida e e-mail/registro correspondente.
 - [ ] **Sync Desktop ↔ Web (opt-in)** `F5-05`. Sincronizar perfis de roteamento e travas entre Desktop e Web; segredos nunca sincronizados sem consentimento explícito.
   - _Pronto quando:_ Editar perfil no Desktop reflete na Web e vice-versa; modo offline desliga o sync.
-- [ ] **API de jobs multimídia** `F6-01`. `POST /v1/media/jobs` e `GET /v1/media/jobs/{id}`, tabela `media_jobs`, poller e recepção de webhooks, entrega de arquivo/URL com nome virtual Studio V1 Max.
+- [ ] **API de jobs multimídia** `F6-01`. `POST /v1/media/jobs` e `GET /v1/media/jobs/{id}`, tabela `media_jobs`, poller e recepção de webhooks, entrega de arquivo/URL com nome virtual Mesh S1.
   - _Pronto quando:_ Job mock percorre queued → running → succeeded com resultado acessível.
-- [ ] **Camada de texto da Studio e regra de encadeamento**. Modelo de texto que interpreta o pedido, escolhe o tipo de mídia, escreve o prompt no formato de cada provedor e preenche parâmetros, só quando o provedor não entende bem o pedido como veio (flag por provedor/modelo). Mesma regra no roteador para auxiliares (transcrição, descrição de imagem): só encadeia quando o modelo final precisa (SPEC.md 3 e 5). Texto vem da linha grátis por padrão, ou da Titan, sob a Trava de Gastos.
+- [ ] **Camada de texto do Mesh S1 e regra de encadeamento**. Modelo de texto que interpreta o pedido, escolhe o tipo de mídia, escreve o prompt no formato de cada provedor e preenche parâmetros, só quando o provedor não entende bem o pedido como veio (flag por provedor/modelo). Mesma regra no roteador para auxiliares (transcrição, descrição de imagem): só encadeia quando o modelo final precisa (SPEC.md 3 e 5). Texto vem da linha grátis por padrão, ou do Mesh Pro, sob a Trava de Gastos.
   - _Pronto quando:_ Pedido em linguagem natural vira um job de vídeo/3D com prompt e parâmetros certos; provedor marcado como 'entende texto' recebe o pedido direto, sem chamada extra.
 - [ ] **Custo por ativo, Trava de Gastos e fallback entre equivalentes** `F6-04`. Estimativa de custo por job integrada ao pre-flight; fallback para provedor equivalente só com permissão do usuário.
   - _Pronto quando:_ Job acima do limite por requisição é bloqueado antes de chamar o provedor.
@@ -210,7 +210,7 @@ Landing e dashboard Web, adaptadores 3D/vídeo (Meshy, Tripo, Higgsfield, Runway
   - _Pronto quando:_ Geração real de um vídeo curto por provedor documentada no PR.
 - [ ] **UI de jobs multimídia** `F6-05`. Fila de jobs, progresso, preview de GLB e vídeo, custo por ativo.
   - _Pronto quando:_ Preview funciona para GLB e MP4 nos dois idiomas.
-- [ ] **Voz e transcrição locais pelo Ignis** `F6-06`. Usar o Ignis como provedor de áudio gratuito da Studio V1 Max: `/v1/audio/speech`, `/v1/audio/transcriptions` e `/v1/audio/translations`. Tratar 503 `audio_nao_preparado`. Mostrar a licença de cada voz (OmniVoice é CC BY-NC 4.0, não comercial; Kokoro e outras de uso comercial quando o Ignis tiver) e oferecer o interruptor 'só licenças de uso comercial', que filtra e bloqueia as não comerciais (repassando `somente_uso_comercial` ao Ignis quando existir).
+- [ ] **Voz e transcrição locais pelo Ignis** `F6-06`. Usar o Ignis como provedor de áudio gratuito do Mesh S1: `/v1/audio/speech`, `/v1/audio/transcriptions` e `/v1/audio/translations`. Tratar 503 `audio_nao_preparado`. Mostrar a licença de cada voz (OmniVoice é CC BY-NC 4.0, não comercial; Kokoro e outras de uso comercial quando o Ignis tiver) e oferecer o interruptor 'só licenças de uso comercial', que filtra e bloqueia as não comerciais (repassando `somente_uso_comercial` ao Ignis quando existir).
   - _Pronto quando:_ Fala e transcrição atendidas pelo Ignis local; com o interruptor ligado, nenhuma voz não comercial é oferecida nem usada; aviso de licença na UI e na CLI.
 - [ ] **Deploy da nuvem** `F5-07`. Infra (DECISIONS D5), banco gerenciado, segredos, domínio, observabilidade básica.
   - _Pronto quando:_ Ambiente de staging acessível com deploy automático da main.

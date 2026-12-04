@@ -26,9 +26,9 @@ const navigation = [
 ] as const;
 type View = (typeof navigation)[number]["id"];
 const modelNames: Record<ModelId, string> = {
-  "modal-m1.0-pro": "virtualModel.modal.name",
-  "titan-t1-ultra": "virtualModel.titan.name",
-  "studio-v1-max": "virtualModel.studio.name",
+  "mesh-go": "virtualModel.go.name",
+  "mesh-pro": "virtualModel.pro.name",
+  "mesh-s1": "virtualModel.s1.name",
 };
 
 const getSetting = (key: string) => globalThis.localStorage?.getItem(key);

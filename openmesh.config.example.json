@@ -5,7 +5,7 @@
     "port": 11471,
     "exposeEffortVariants": false,
     "exposeRealModelHeaders": true,
-    "modelAliases": { "claude-*haiku*": "modal-m1.0-pro", "claude-*": "titan-t1-ultra" }
+    "modelAliases": { "claude-*haiku*": "mesh-go", "claude-*": "mesh-pro" }
   },
   "credentials": [
     { "id": "ignis", "provider": "ignis", "tier": "local", "label": "Ignis (local)" },
@@ -32,7 +32,7 @@
     { "id": "meshy", "provider": "meshy", "tier": "paid", "apiKeyEnv": "MESHY_API_KEY" }
   ],
   "profiles": {
-    "modal-m1.0-pro": {
+    "mesh-go": {
       "defaultEffort": "balanced",
       "mode": "auto",
       "candidates": [
@@ -45,7 +45,7 @@
         { "credential": "ignis", "model": "default", "efforts": ["balanced", "deep", "max"] }
       ]
     },
-    "titan-t1-ultra": {
+    "mesh-pro": {
       "defaultEffort": "balanced",
       "mode": "priority",
       "candidates": [
@@ -58,7 +58,7 @@
         { "credential": "openai", "model": "REPLACE-with-a-current-gpt-model" }
       ]
     },
-    "studio-v1-max": {
+    "mesh-s1": {
       "candidates": [
         { "credential": "meshy", "model": "REPLACE-with-a-current-meshy-model", "intents": ["3d"] }
       ]
