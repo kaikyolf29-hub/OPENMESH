@@ -15,7 +15,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     # Real Postgres for the packages/db migration test (it also runs on PGlite everywhere).
     services:
       postgres:
@@ -58,3 +58,9 @@ jobs:
         run: pnpm typecheck
       - name: Test
         run: pnpm test
+      - name: Install Chromium for the UI tests
+        run: pnpm --filter @openmesh/desktop exec playwright install --with-deps chromium
+      - name: UI end-to-end (EN and PT)
+        run: pnpm --filter @openmesh/desktop e2e
+        env:
+          CI: "true"
