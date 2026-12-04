@@ -19,14 +19,31 @@ O último evento de recuperação de sidecar fica em `sidecar-recovery.log`, com
 
 ## Distribuição
 
-O workflow **Signed Desktop release** usa a `main` e publica a release completa depois que todas as
-plataformas terminam. Defina `OPENMESH_UPDATER_PUBKEY` como variável do repositório. Configure os
-segredos `TAURI_SIGNING_PRIVATE_KEY` e `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` do Tauri, os segredos
-`WINDOWS_CERTIFICATE` e `WINDOWS_CERTIFICATE_PASSWORD`, os segredos de assinatura e notarização
-`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`,
-`APPLE_TEAM_ID`, `APPLE_PASSWORD`, e o par `LINUX_GPG_PRIVATE_KEY` e `LINUX_GPG_PASSPHRASE`.
-Use a variável opcional `OPENMESH_WINDOWS_TIMESTAMP_URL` para configurar o serviço RFC 3161.
+O workflow **Desktop release** usa a `main` e publica a release completa depois que todas as
+plataformas terminam. Ele não precisa de certificado pago. Só a chave do atualizador do Tauri é
+obrigatória: a variável do repositório `OPENMESH_UPDATER_PUBKEY` e os segredos
+`TAURI_SIGNING_PRIVATE_KEY` e `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Guarde uma cópia da chave
+privada: sem ela, quem já instalou não recebe atualizações.
+
+As assinaturas do sistema são opcionais. Cada grupo fica desligado quando está vazio e precisa de
+todos os valores quando é usado:
+
+- Windows: `WINDOWS_CERTIFICATE` e `WINDOWS_CERTIFICATE_PASSWORD`, com a variável opcional
+  `OPENMESH_WINDOWS_TIMESTAMP_URL` para o serviço RFC 3161.
+- macOS: `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`,
+  `APPLE_TEAM_ID` e `APPLE_PASSWORD`. Sem eles, o app sai com assinatura ad hoc.
+- Linux: `LINUX_GPG_PRIVATE_KEY` e, se a chave tiver senha, `LINUX_GPG_PASSPHRASE`.
 
 O atualizador verifica assinaturas do Tauri no instalador NSIS, no aplicativo do macOS e no AppImage.
-No Linux, o workflow também distribui assinaturas GPG do AppImage e do `.deb`. A atualização do
-`.deb` usa uma nova instalação do pacote pelo gerenciador de pacotes do sistema.
+Com a chave GPG, o workflow também distribui assinaturas do AppImage e do `.deb`. A atualização do
+`.deb` usa uma nova instalação do pacote pelo gerenciador de pacotes do sistema. O workflow
+**Desktop release check** gera os pacotes sem certificado em cada PR que muda essa configuração.
+
+### Primeira instalação sem certificado
+
+- **Windows:** o SmartScreen avisa que o editor é desconhecido. Clique em **Mais informações** e
+  depois em **Executar assim mesmo**. Com o Smart App Control ligado no Windows 11, o sistema
+  bloqueia apps sem assinatura e não deixa liberar um app só.
+- **macOS:** abra o app uma vez, vá em **Ajustes do Sistema**, **Privacidade e Segurança**, e
+  clique em **Abrir mesmo assim**.
+- As atualizações seguintes chegam pelo atualizador do app, sem esses avisos.

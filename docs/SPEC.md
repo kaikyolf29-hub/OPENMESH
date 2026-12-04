@@ -292,8 +292,9 @@ instala só o OpenMesh e nunca vê o app do Ignis. O OpenMesh empacota o `ignis-
 versão do Ignis) e roda `ignis-cli servir` em modo embutido como processo filho. A detecção de
 placa e a auto-otimização (CPUs Intel/AMD, GPUs NVIDIA, AMD incluindo RX 580 8 GB, Intel) são do
 próprio Ignis: o OpenMesh lê e mostra, não refaz. No macOS, enquanto o Ignis não tiver versão, a
-linha local usa Ollama. Instaladores assinados
-`.exe`, `.AppImage`/`.deb` (e `.dmg` depois) com auto-update. Funciona
+linha local usa Ollama. Instaladores
+`.exe`, `.AppImage`/`.deb` (e `.dmg` depois) com auto-update assinado pela chave do atualizador,
+sem certificado pago do Windows e da Apple (D22). Funciona
 100% offline após ativar a licença.
 
 ### 10.3 Web (Pro)

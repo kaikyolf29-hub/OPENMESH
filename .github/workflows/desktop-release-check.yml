@@ -1,0 +1,80 @@
+name: Desktop release check
+
+# Builds the release bundles the way the release workflow does, with no paid certificates and a
+# throwaway updater key, so a change to the release setup is proven before it reaches a real release.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/desktop-release*.yml"
+      - "apps/desktop/scripts/**"
+      - "apps/desktop/src-tauri/tauri*.json"
+
+concurrency:
+  group: desktop-release-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v4
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libxdo-dev patchelf libfuse2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm --filter @openmesh/desktop sidecars
+      - name: Create a throwaway updater key
+        shell: bash
+        run: |
+          key="$RUNNER_TEMP/updater.key"
+          pnpm --filter @openmesh/desktop exec tauri signer generate --ci -p throwaway -w "$key"
+          {
+            printf 'OPENMESH_UPDATER_PUBKEY=%s\n' "$(cat "$key.pub")"
+            printf 'TAURI_SIGNING_PRIVATE_KEY=%s\n' "$key"
+            printf 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD=throwaway\n'
+          } >> "$GITHUB_ENV"
+      - name: Configure the release without native signing
+        run: node apps/desktop/scripts/configure-release.mjs
+      - name: Bundle
+        run: pnpm --filter @openmesh/desktop tauri build --debug --config src-tauri/.release-config.json
+      - name: Verify the unsigned Windows installer and its updater signature
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bundles = @(Get-ChildItem apps/desktop/src-tauri/target/debug/bundle/nsis -Filter '*-setup.exe')
+          if ($bundles.Count -ne 1) { throw 'Expected one NSIS installer' }
+          if (!(Test-Path -LiteralPath "$($bundles[0].FullName).sig")) { throw 'Missing updater signature for the installer' }
+      - name: Verify the ad-hoc macOS app and its updater signature
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          bundle=apps/desktop/src-tauri/target/debug/bundle
+          codesign --verify --deep --strict "$bundle/macos/OpenMesh.app"
+          codesign --display --verbose=2 "$bundle/macos/OpenMesh.app" 2>&1 | grep -q '^Signature=adhoc$'
+          test -s "$bundle/macos/OpenMesh.app.tar.gz.sig"
+          shopt -s failglob
+          ls "$bundle"/dmg/*.dmg
+      - name: Verify the Linux installers and the AppImage updater signature
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          shopt -s failglob
+          bundle=apps/desktop/src-tauri/target/debug/bundle
+          ls "$bundle"/deb/*.deb
+          for image in "$bundle"/appimage/*.AppImage; do test -s "$image.sig"; done
