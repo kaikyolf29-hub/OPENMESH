@@ -10,6 +10,7 @@ import { IgnisAdapter } from "./ignis/index.js";
 import { OllamaAdapter } from "./ollama/index.js";
 import { createOpenAIAdapter } from "./openai/index.js";
 import { OpenAICompatibleAdapter } from "./openai-compatible/index.js";
+import { createPaidProvider, PAID_PROVIDER_PRESETS, type PaidProviderPreset } from "./paid.js";
 import { createFreeProvider, FREE_PROVIDER_PRESETS, isFreeProviderPreset } from "./presets.js";
 import type { FetchLike } from "./shared/http.js";
 import type { ResponseObserver } from "./shared/openai-wire-adapter.js";
@@ -38,6 +39,10 @@ for (const id of Object.keys(FREE_PROVIDER_PRESETS)) {
 }
 for (const id of Object.keys(ADDITIONAL_FREE_PRESETS) as AdditionalFreePreset[]) {
   factories.set(id, (options) => createAdditionalFreeProvider(id, options));
+}
+
+for (const id of Object.keys(PAID_PROVIDER_PRESETS) as PaidProviderPreset[]) {
+  factories.set(id, (options) => createPaidProvider(id, options));
 }
 
 export function registerAdapterFactory(id: string, factory: AdapterFactory): void {

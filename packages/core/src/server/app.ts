@@ -1,7 +1,7 @@
 import { type MessageKey, type MessageParams, t } from "@openmesh/i18n";
 import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
-import type { FinishReason, TokenUsage } from "../contracts/index.js";
+import type { FinishReason, ProInspector, TokenUsage } from "../contracts/index.js";
 import { EFFORTS } from "../contracts/index.js";
 import { resolveEffort } from "../effort/index.js";
 import { type Logger, silentLogger } from "../logging/index.js";
@@ -9,6 +9,7 @@ import { ToolCallAccumulator } from "../providers/shared/openai-wire.js";
 import { type Router, RouterError } from "../router/index.js";
 import { getVirtualModel, VIRTUAL_MODELS } from "../virtual-models/index.js";
 import { messagesErrorBody } from "./anthropic-api.js";
+import { InspectorHub, registerInspectorRoutes } from "./inspector.js";
 import { registerMessagesRoutes } from "./messages-route.js";
 import {
   type ChunkContext,
@@ -31,6 +32,12 @@ export interface AppOptions {
   now?: () => number;
   /** Gap between SSE `ping` events on `/v1/messages` streams. */
   pingIntervalMs?: number;
+  /** Live events for `/openmesh/events`. Pass the hub the router publishes to. */
+  hub?: InspectorHub;
+  /** Pro history, budgets and license. Without it those routes answer 404 `pro_unavailable`. */
+  pro?: ProInspector;
+  /** Gap between health checks on `/openmesh/events` streams. */
+  statusIntervalMs?: number;
 }
 
 type ErrorType =
@@ -223,14 +230,16 @@ export function createApp(options: AppOptions): Hono {
     return c.json(entry);
   });
 
-  app.get("/openmesh/status", (c) =>
-    c.json({
-      name: "OpenMesh",
-      version: options.version ?? "0.0.0",
-      uptime_ms: now() - startedAt,
-      credentials: router.status(),
-    }),
-  );
+  registerInspectorRoutes(app, {
+    router,
+    hub: options.hub ?? new InspectorHub(),
+    logger,
+    version: options.version ?? "0.0.0",
+    now,
+    startedAt,
+    ...(options.pro ? { pro: options.pro } : {}),
+    ...(options.statusIntervalMs !== undefined ? { statusIntervalMs: options.statusIntervalMs } : {}),
+  });
 
   app.post("/v1/chat/completions", async (c) => {
     let raw: unknown;

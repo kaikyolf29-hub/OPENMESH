@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { NormalizedChatRequest, RequestRecord, RouterHooks } from "../src/contracts/index.js";
+import type { NormalizedChatRequest, RequestRecord, RouterHooks, ToolCall } from "../src/contracts/index.js";
 import { FakeClock } from "../src/resilience/index.js";
 import { buildCandidates, Router, RouterError, type RouterEvent } from "../src/router/index.js";
 import { collect, credentialsOf, makeConfig, mockAdapter, textChunks } from "./helpers.js";
@@ -307,9 +307,9 @@ describe("router hooks", () => {
   });
 
   it("keeps tool calls from the replacement provider apart from the ones already streamed", async () => {
-    const call = (id: string, args: string) => ({
+    const call = (id: string, args: string, index = 0) => ({
       type: "tool_call" as const,
-      index: 0,
+      index,
       id,
       name: "lookup",
       argumentsDelta: args,
@@ -321,7 +321,13 @@ describe("router hooks", () => {
       }),
     };
     const adapter = mockAdapter("mock", {
-      big: [{ chunks: [call("call_a", '{"a":1}'), call("call_a", "")], failAfter: 1 }],
+      // call_a is complete once call_x starts; call_x is cut off mid-arguments.
+      big: [
+        {
+          chunks: [call("call_a", '{"a":1}'), call("call_x", '{"x":', 1), call("call_x", "}", 1)],
+          failAfter: 2,
+        },
+      ],
       small: [{ chunks: [call("call_b", '{"b":2}')] }],
     });
     const router = routerWith(adapter, config, { hooks });
@@ -335,6 +341,46 @@ describe("router hooks", () => {
       [0, "call_a", '{"a":1}'],
       [1, "call_b", '{"b":2}'],
     ]);
+  });
+
+  it("never sends a half-written tool call when the stream fails mid-arguments", async () => {
+    let seen: ToolCall[] | undefined;
+    const hooks: RouterHooks = {
+      onStreamFailure: async (ctx) => {
+        seen = ctx.partialToolCalls;
+        return {
+          candidate: { credentialId: "free", provider: "mock", model: "small", tier: "free" },
+          request: { ...(ctx.request as NormalizedChatRequest), model: "small" },
+        };
+      },
+    };
+    const adapter = mockAdapter("mock", {
+      big: [
+        {
+          chunks: [
+            { type: "text", text: "Checking. " },
+            { type: "tool_call", index: 0, id: "call_a", name: "lookup", argumentsDelta: '{"city":' },
+            { type: "tool_call", index: 0, argumentsDelta: '"Rio"}' },
+          ],
+          failAfter: 2,
+        },
+      ],
+      small: [
+        {
+          chunks: [
+            { type: "tool_call", index: 0, id: "call_b", name: "lookup", argumentsDelta: '{"city":"Rio"}' },
+          ],
+        },
+      ],
+    });
+    const router = routerWith(adapter, config, { hooks });
+    const events = await collect(
+      router.route({ virtualModel: "mesh-pro", request: ask, effort: "balanced" }),
+    );
+    const chunks = events.flatMap((e) => (e.type === "chunk" ? [e.chunk] : []));
+    expect(seen).toEqual([]);
+    expect(chunks.filter((c) => c.type === "tool_call").map((c) => c.id)).toEqual(["call_b"]);
+    expect(chunks[0]).toEqual({ type: "text", text: "Checking. " });
   });
 });
 

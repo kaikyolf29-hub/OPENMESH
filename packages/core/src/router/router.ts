@@ -9,6 +9,8 @@ import type {
   Credential,
   Effort,
   FailureKind,
+  InspectorEvent,
+  InspectorProvider,
   Intent,
   NormalizedChatRequest,
   NormalizedChunk,
@@ -22,10 +24,12 @@ import type {
 } from "../contracts/index.js";
 import { HeuristicIntentClassifier, type IntentClassifier } from "../intent/index.js";
 import { type Logger, registerSecret, silentLogger } from "../logging/index.js";
+import { dataPolicyFor } from "../providers/catalog.js";
 import { ToolCallAccumulator } from "../providers/shared/openai-wire.js";
 import {
   type BackoffOptions,
   CircuitBreaker,
+  type CircuitSnapshot,
   type Clock,
   ConcurrencyLimiter,
   computeBackoff,
@@ -77,6 +81,8 @@ export interface RouterOptions {
   backoff?: BackoffOptions;
   /** Concurrent requests per credential. Default: 1 for local engines, 8 otherwise. */
   concurrencyFor?: (credential: Credential) => number;
+  /** Live request events for the Inspector (`request.start`, `request.switch`, `request.end`). */
+  onEvent?: (event: InspectorEvent) => void;
 }
 
 /** Failures worth one more try on the same candidate. */
@@ -104,6 +110,18 @@ interface StreamState {
   text: string;
   tools: ToolCallAccumulator;
 }
+
+/** Dashboard summary of a credential's circuit and quota (docs/INSPECTOR_API.md). */
+export function healthOf(circuit: CircuitSnapshot, quotaExhausted: boolean): InspectorProvider["health"] {
+  if (quotaExhausted) return "rate_limited";
+  if (circuit.state === "closed") return "online";
+  if (circuit.state === "half_open") return "unknown";
+  if (circuit.lastFailure === "no_credit") return "no_credit";
+  return circuit.lastFailure === "rate_limit" ? "rate_limited" : "offline";
+}
+
+/** Weight of the newest sample in the smoothed latency. */
+const LATENCY_WEIGHT = 0.3;
 
 /** Adds up the tokens of every attempt that reported them, failed or cancelled ones included. */
 function totalUsage(attempts: readonly AttemptRecord[]): TokenUsage | undefined {
@@ -134,6 +152,8 @@ export class Router {
   private readonly logger: Logger;
   private readonly clock: Clock;
   private readonly credentials: Map<string, Credential>;
+  /** Smoothed time to first chunk per credential, in ms. */
+  private readonly latency = new Map<string, number>();
 
   constructor(private readonly options: RouterOptions) {
     this.clock = options.clock ?? systemClock;
@@ -186,20 +206,38 @@ export class Router {
   }
 
   /** Health of every configured credential, for `/openmesh/status` and `om status`. */
-  status(): {
-    id: string;
-    provider: string;
-    tier: string;
-    circuit: ReturnType<CircuitBreaker["snapshot"]>;
-    quotaExhausted: boolean;
-  }[] {
-    return [...this.credentials.values()].map((c) => ({
-      id: c.id,
-      provider: c.provider,
-      tier: c.tier,
-      circuit: this.breaker.snapshot(c.id),
-      quotaExhausted: this.quota.isExhausted(c.id),
-    }));
+  status(): InspectorProvider[] {
+    return [...this.credentials.values()].map((c) => {
+      const circuit = this.breaker.snapshot(c.id);
+      const quotaExhausted = this.quota.isExhausted(c.id);
+      const entry: InspectorProvider = {
+        id: c.id,
+        provider: c.provider,
+        tier: c.tier,
+        health: healthOf(circuit, quotaExhausted),
+        circuit,
+        quotaExhausted,
+      };
+      if (c.label) entry.label = c.label;
+      const latency = this.latency.get(c.id);
+      if (latency !== undefined) entry.latencyMs = Math.round(latency);
+      const quota = this.quota.get(c.id);
+      if (quota) entry.quota = quota;
+      const policy = dataPolicyFor(
+        c.provider,
+        this.config.credentials.find((cfg) => cfg.id === c.id)?.dataPolicy,
+      );
+      if (policy) entry.dataPolicy = policy;
+      return entry;
+    });
+  }
+
+  private emit(event: InspectorEvent): void {
+    try {
+      this.options.onEvent?.(event);
+    } catch (err) {
+      this.logger.warn("inspector listener failed", { err });
+    }
   }
 
   /**
@@ -241,6 +279,7 @@ export class Router {
       } catch (err) {
         this.logger.warn("afterRequest hook failed", { requestId, err });
       }
+      this.emit({ type: "request.end", at: this.clock.now(), record });
       return record;
     };
 
@@ -488,6 +527,22 @@ export class Router {
      */
     let toolIndexOffset = 0;
     let maxToolIndex = -1;
+    /**
+     * With stateful failover on, tool calls are held back until complete (the next call, text or
+     * the end of the stream starts), so a failure never leaves a half-sent call at the client.
+     */
+    const holdTools = this.hooks.onStreamFailure !== undefined;
+    let heldTools: Extract<NormalizedChunk, { type: "tool_call" }>[] = [];
+    const releaseTools = function* (): Generator<RouterEvent> {
+      const held = heldTools;
+      heldTools = [];
+      for (const chunk of held) {
+        maxToolIndex = Math.max(maxToolIndex, chunk.index);
+        state.tools.push(chunk);
+        streamed = true;
+        yield { type: "chunk", chunk };
+      }
+    };
 
     while (true) {
       const started = this.clock.now();
@@ -525,6 +580,9 @@ export class Router {
       let release: (() => void) | undefined;
       let iterator: AsyncIterator<NormalizedChunk> | undefined;
       let gotFirst = false;
+      let firstChunkAt: number | undefined;
+      // Held tool calls of a failed attempt never reached the client: the next provider redoes them.
+      heldTools = [];
       const record = (outcome: AttemptRecord["outcome"], failure?: ProviderFailure): void => {
         const rec: AttemptRecord = {
           seq: attemptNo,
@@ -559,7 +617,18 @@ export class Router {
           if (!gotFirst) {
             gotFirst = true;
             clearTimeout(timer);
+            firstChunkAt = this.clock.now();
             if (!streamed) {
+              this.emit({
+                type: "request.start",
+                at: firstChunkAt,
+                requestId: args.requestId,
+                virtualModel: args.ctx.virtualModel,
+                effort: args.ctx.effort,
+                intent: args.intent,
+                provider: candidate.provider,
+                model: candidate.model,
+              });
               yield {
                 type: "start",
                 requestId: args.requestId,
@@ -569,11 +638,21 @@ export class Router {
               };
             }
           }
-          if (next.done) break;
+          if (next.done) {
+            yield* releaseTools();
+            break;
+          }
           let chunk = next.value;
           if (chunk.type === "tool_call") {
             if (toolIndexOffset > 0) chunk = { ...chunk, index: chunk.index + toolIndexOffset };
+            if (holdTools) {
+              if (heldTools.length > 0 && heldTools[0]?.index !== chunk.index) yield* releaseTools();
+              heldTools.push(chunk);
+              continue;
+            }
             maxToolIndex = Math.max(maxToolIndex, chunk.index);
+          } else if (heldTools.length > 0) {
+            yield* releaseTools();
           }
           if (chunk.type === "text") state.text += chunk.text;
           else if (chunk.type === "tool_call") state.tools.push(chunk);
@@ -582,6 +661,14 @@ export class Router {
           yield { type: "chunk", chunk };
         }
         this.breaker.recordSuccess(credential.id);
+        if (firstChunkAt !== undefined) {
+          const sample = firstChunkAt - started;
+          const prev = this.latency.get(credential.id);
+          this.latency.set(
+            credential.id,
+            prev === undefined ? sample : prev + LATENCY_WEIGHT * (sample - prev),
+          );
+        }
         settled = true;
         record("ok");
         return { ok: true, finalCandidate: candidate };
@@ -637,6 +724,13 @@ export class Router {
         request = plan.request;
         resumed = true;
         toolIndexOffset = maxToolIndex + 1;
+        this.emit({
+          type: "request.switch",
+          at: this.clock.now(),
+          requestId: args.requestId,
+          provider: candidate.provider,
+          model: candidate.model,
+        });
         yield { type: "switch", candidate };
       } finally {
         // Ended without a verdict (e.g. the consumer closed the generator): free a half-open probe

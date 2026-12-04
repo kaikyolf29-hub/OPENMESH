@@ -85,6 +85,12 @@
     "en": "English",
     "pt": "Português (Brasil)"
   },
+  "pro": {
+    "error": {
+      "required": "Ative uma licença do OpenMesh Pro para usar este recurso.",
+      "unavailable": "Este recurso precisa do OpenMesh Pro, que este servidor não inclui."
+    }
+  },
   "server": {
     "error": {
       "allFailed": "Nenhum provedor conseguiu responder pelo {model} agora. Tente de novo em instantes.",
@@ -93,6 +99,7 @@
       "internal": "Erro interno no servidor do OpenMesh.",
       "invalidBody": "Corpo do pedido inválido: o campo \"{path}\" está faltando ou tem tipo ou valor errado.",
       "invalidJson": "O corpo do pedido não é um JSON válido.",
+      "invalidQuery": "Parâmetro de consulta inválido: \"{param}\".",
       "missingApiKey": "A chave de API do servidor não está definida: defina a variável de ambiente {env}.",
       "modelNotChat": "O {model} gera mídia e não responde chat completions. Use a API de jobs de mídia.",
       "modelNotFound": "O modelo \"{model}\" não existe. Use um destes: {models}.",
