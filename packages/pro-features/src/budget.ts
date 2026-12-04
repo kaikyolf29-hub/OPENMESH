@@ -58,7 +58,8 @@ const rulesSchema = z.array(ruleSchema).max(100);
 /**
  * Upper bound of a request's input tokens, used to admit it under a hard cap: byte-level
  * tokenizers never produce more tokens than UTF-8 bytes, whatever the language. Files count by
- * their size and an image as 1,600 tokens (high detail). Overshoot is released at settlement.
+ * their size and an image as 1,600 tokens (high detail); tool and output schemas are included.
+ * Overshoot is released at settlement.
  */
 export function estimateInputTokens(request: NormalizedChatRequest): number {
   const bytes = (text: string) => Buffer.byteLength(text, "utf8");
@@ -75,6 +76,8 @@ export function estimateInputTokens(request: NormalizedChatRequest): number {
     tokens += bytes(m.reasoning ?? "");
   }
   if (request.tools) tokens += bytes(JSON.stringify(request.tools));
+  // A structured-output schema is sent with the prompt and billed as input too.
+  if (request.responseFormat) tokens += bytes(JSON.stringify(request.responseFormat));
   return tokens + 16 * request.messages.length;
 }
 
@@ -115,6 +118,8 @@ export interface BudgetEngineOptions {
 export class BudgetEngine {
   private rules: BudgetRule[] = [];
   private readonly lock = new Mutex();
+  /** Estimate reserved for each paid attempt of a request in flight, by attempt number. */
+  private readonly estimates = new Map<string, Map<number, number>>();
   private readonly now: () => number;
 
   constructor(private readonly options: BudgetEngineOptions) {
@@ -300,6 +305,9 @@ export class BudgetEngine {
       // router sends this same request object to the provider.
       request.maxTokens = Math.min(maxOutput, affordable);
       const estimate = inputCost + Math.ceil((request.maxTokens * price.outputMicros) / 1_000_000);
+      const byAttempt = this.estimates.get(ctx.requestId) ?? new Map<number, number>();
+      byAttempt.set(ctx.attempt, (byAttempt.get(ctx.attempt) ?? 0) + estimate);
+      this.estimates.set(ctx.requestId, byAttempt);
       for (const rule of rules) {
         const [existing] = await this.options.db
           .select()
@@ -352,18 +360,18 @@ export class BudgetEngine {
   }
 
   /**
-   * Called by `afterRequest`: `settleHistory` writes the real cost (it gets the request's
-   * reservation, for attempts without usage), then this closes its reservations and raises the alerts that the new spend crossed.
+   * Called by `afterRequest`: `settleHistory` writes the real cost (it gets what was reserved for
+   * each attempt, for attempts without usage), then this closes its reservations and raises the alerts that the new spend crossed.
    */
-  settle(requestId: string, settleHistory: (reservedMicros: number) => Promise<void>): Promise<void> {
+  settle(
+    requestId: string,
+    settleHistory: (reservedFor: (attempt: number) => number) => Promise<void>,
+  ): Promise<void> {
     return this.lock.run(async () => {
       const { db } = this.options;
-      // Every rule holds the same estimate for a request, so the largest open one is the estimate.
-      const open = await db
-        .select({ amount: budgetReservations.reservedMicros })
-        .from(budgetReservations)
-        .where(and(eq(budgetReservations.requestId, requestId), eq(budgetReservations.status, "open")));
-      await settleHistory(Math.max(0, ...open.map((r) => r.amount)));
+      const byAttempt = this.estimates.get(requestId);
+      this.estimates.delete(requestId);
+      await settleHistory((attempt) => byAttempt?.get(attempt) ?? 0);
       await db
         .update(budgetReservations)
         .set({ status: "settled" })

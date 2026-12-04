@@ -148,6 +148,62 @@ describe("cost accounting (review fixes)", () => {
     });
   });
 
+  it("counts a structured-output schema as input", () => {
+    const messages = [{ role: "user" as const, content: "hi" }];
+    const schema = {
+      type: "object",
+      properties: Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`f${i}`, { type: "string" }])),
+    };
+    const plain = estimateInputTokens({ model: "m", messages });
+    const structured = estimateInputTokens({
+      model: "m",
+      messages,
+      responseFormat: { type: "json_schema", schema },
+    });
+    expect(structured - plain).toBeGreaterThanOrEqual(Buffer.byteLength(JSON.stringify(schema)));
+  });
+
+  it("an unmetered attempt keeps its own reservation even when another provider answers", async () => {
+    const two = makeConfig({
+      credentials: [
+        { id: "oa", provider: "openai", tier: "paid" },
+        { id: "an", provider: "anthropic", tier: "paid" },
+      ],
+      profiles: {
+        "mesh-pro": {
+          mode: "priority",
+          candidates: [
+            { credential: "oa", model: "gpt-6.2-sol" },
+            { credential: "an", model: "claude-sonnet-5-5" },
+          ],
+        },
+      },
+    });
+    const { pro, router } = await activePro(two, [
+      mockAdapter("openai", {
+        "gpt-6.2-sol": [
+          {
+            chunks: [
+              { type: "text", text: "cut " },
+              { type: "text", text: "x" },
+            ],
+            failAfter: 1,
+          },
+        ],
+      }),
+      mockAdapter("anthropic", { "claude-sonnet-5-5": [{ chunks: textChunks("rest") }] }),
+    ]);
+    await pro.inspector.setBudgets([rule({ id: "oa-cap", scope: "provider", scopeRef: "openai" })]);
+    await send(router);
+    const attempts = await pro.database.db.select().from(sqliteSchema.requestAttempts);
+    const openai = attempts.find((a) => a.provider === "openai");
+    // Up to 1,016 input tokens at $2/1M plus 500 output tokens at $10/1M were reserved for it.
+    expect(openai?.costMicros).toBe(Math.ceil((1016 * 2_000_000) / 1_000_000) + 5000);
+    const [state] = await pro.inspector.budgets();
+    expect(state).toMatchObject({ spentMicros: openai?.costMicros, reservedMicros: 0 });
+    pro.close();
+  });
+
   it("a paid stream cut before its usage keeps its reservation as spend", async () => {
     const cut = mockAdapter("openai", {
       "gpt-6.2-sol": [

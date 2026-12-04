@@ -131,13 +131,13 @@ export async function createPro(options: ProOptions): Promise<Pro> {
       failover.forget(record.requestId);
       if (!active()) return;
       const costs = requestCosts(record, config, prices, reference);
-      await budget.settle(record.requestId, async (reservedMicros) => {
+      await budget.settle(record.requestId, async (reservedFor) => {
         // A paid attempt without usage (stream cut, provider omitted it) may still be billed: it
-        // keeps what the cap reserved for it instead of counting as free.
-        const first = costs.unmetered[0];
-        if (first !== undefined && reservedMicros > costs.costMicros) {
-          costs.attempts[first] = (costs.attempts[first] ?? 0) + reservedMicros - costs.costMicros;
-          costs.costMicros = reservedMicros;
+        // keeps what the cap reserved for that attempt instead of counting as free.
+        for (const i of costs.unmetered) {
+          const charge = reservedFor(record.attempts[i]?.seq ?? -1);
+          costs.attempts[i] = charge;
+          costs.costMicros += charge;
         }
         record.costMicros = costs.costMicros;
         record.savedMicros = costs.savedMicros;
