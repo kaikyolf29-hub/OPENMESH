@@ -1,7 +1,24 @@
-import { configSchema, type RequestRecord, silentLogger, startServer } from "@openmesh/core";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import {
+  configSchema,
+  type RequestRecord,
+  type RouterHooks,
+  silentLogger,
+  startServer,
+} from "@openmesh/core";
+import { createPro, type Pro } from "@openmesh/pro-features";
 
 type EmbeddedEngine = { origin: string; token: string };
-type SidecarInput = { config: unknown; env: Record<string, string>; embedded?: EmbeddedEngine };
+type LicenseServer = { publicKey: string; serverUrl: string };
+type SidecarInput = {
+  config: unknown;
+  env: Record<string, string>;
+  embedded?: EmbeddedEngine;
+  /** Folder for the Pro database (history, spending cap, license cache). */
+  dataDir?: string;
+  license?: LicenseServer;
+};
 type IgnisCatalog = { data?: { id?: string; ignis?: { carregado?: boolean; embeddings?: boolean } }[] };
 
 export function embeddedFetch(engine: EmbeddedEngine, fetcher: typeof fetch = fetch): typeof fetch {
@@ -24,38 +41,61 @@ export async function startDesktopCore(input: SidecarInput, record: (value: Requ
     throw new Error("Desktop Core requires local authentication");
   }
   const fetcher = input.embedded ? embeddedFetch(input.embedded) : undefined;
-  return startServer({
-    config,
-    env: input.env,
-    host: "127.0.0.1",
-    logger: silentLogger,
-    ...(fetcher && { adapterOptions: { fetch: fetcher } }),
-    hooks: {
-      async beforeAttempt({ candidate }) {
-        return candidate.tier === "paid" ? { block: { reasonKey: "ui.common.paidUnavailable" } } : "proceed";
-      },
-      async afterRequest(value) {
-        if (
-          !input.embedded ||
-          !fetcher ||
-          value.finalProvider !== "ignis" ||
-          value.finalModel !== "default"
-        ) {
-          record(value);
-          return;
-        }
-        const { finalModel: _, ...route } = value;
-        const model = await fetcher(`${input.embedded.origin}/v1/models`, {
-          signal: AbortSignal.timeout(650),
-        })
-          .then(async (response) => {
-            if (!response.ok) return;
-            const catalog = (await response.json()) as IgnisCatalog;
-            return catalog.data?.find((item) => item.ignis?.carregado && !item.ignis.embeddings)?.id;
-          })
-          .catch(() => undefined);
-        record({ ...route, ...(model && { finalModel: model }) });
-      },
+  if (input.dataDir && input.license) mkdirSync(input.dataDir, { recursive: true });
+  const pro: Pro | undefined =
+    input.dataDir && input.license
+      ? await createPro({ dbPath: join(input.dataDir, "openmesh.db"), license: input.license })
+      : undefined;
+  const active = () => pro?.license.isActive() ?? false;
+  const hooks: RouterHooks = {
+    // Paid keys need the spending cap, which only runs with an active license.
+    async beforeAttempt(ctx) {
+      if (ctx.candidate.tier === "paid" && !active())
+        return { block: { reasonKey: "ui.common.paidUnavailable" } };
+      return pro?.hooks.beforeAttempt ? pro.hooks.beforeAttempt(ctx) : "proceed";
     },
-  });
+    ...(pro?.hooks.onStreamFailure && { onStreamFailure: pro.hooks.onStreamFailure }),
+    async afterRequest(value) {
+      await pro?.hooks.afterRequest?.(value);
+      await report(value);
+    },
+  };
+  const report = async (value: RequestRecord) => {
+    if (!input.embedded || !fetcher || value.finalProvider !== "ignis" || value.finalModel !== "default") {
+      record(value);
+      return;
+    }
+    const { finalModel: _, ...route } = value;
+    const model = await fetcher(`${input.embedded.origin}/v1/models`, {
+      signal: AbortSignal.timeout(650),
+    })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const catalog = (await response.json()) as IgnisCatalog;
+        return catalog.data?.find((item) => item.ignis?.carregado && !item.ignis.embeddings)?.id;
+      })
+      .catch(() => undefined);
+    record({ ...route, ...(model && { finalModel: model }) });
+  };
+  try {
+    const server = await startServer({
+      config,
+      env: input.env,
+      host: "127.0.0.1",
+      logger: silentLogger,
+      ...(fetcher && { adapterOptions: { fetch: fetcher } }),
+      ...(pro ? { pro: { ...pro, hooks } } : { hooks }),
+    });
+    return {
+      ...server,
+      license: () => (pro ? pro.license.status().state : "unavailable"),
+      async close() {
+        await server.close();
+        pro?.close();
+      },
+    };
+  } catch (error) {
+    pro?.close();
+    throw error;
+  }
 }

@@ -77,3 +77,21 @@ test("switches language instantly without losing the screen", async ({ page }) =
   await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
   expect(await page.evaluate(() => localStorage.getItem("openmesh-locale"))).toBe("pt");
 });
+
+test("creates and edits spending limits and shows the 80% alert", async ({ page }) => {
+  const en = catalogs.en;
+  await open(page, "en");
+  await page.locator(".mesh-nav button", { hasText: en["ui.nav.budget"] as string }).click();
+  await expect(page.getByRole("status")).toHaveText(
+    (en["ui.budget.threshold"] as string).replace("{threshold}", "80"),
+  );
+  await page.getByRole("button", { name: en["ui.budget.add"] as string }).click();
+  const second = page.locator("section.mesh-panel").nth(1);
+  await second.getByLabel(en["ui.budget.scope"] as string).selectOption("virtual_model");
+  await second.getByLabel(en["ui.budget.target"] as string).selectOption("mesh-pro");
+  await second.getByRole("spinbutton", { name: en["ui.budget.limit"] as string }).fill("2.5");
+  await page.getByRole("button", { name: en["ui.action.save"] as string }).click();
+  await expect(page.getByText(en["ui.common.saved"] as string)).toBeVisible();
+  await expect(second.getByRole("spinbutton", { name: en["ui.budget.limit"] as string })).toHaveValue("2.5");
+  await expect(page.locator("section.mesh-panel")).toHaveCount(2);
+});

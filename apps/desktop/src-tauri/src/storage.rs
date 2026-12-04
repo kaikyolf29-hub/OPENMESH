@@ -45,6 +45,8 @@ pub struct Settings {
     pub providers: Vec<Credential>,
     pub profiles: Map<String, Value>,
     pub local_key_ref: Option<String>,
+    /// Route only to providers that do not train on what is sent (config `privacy.noTraining`).
+    pub no_training: bool,
 }
 
 impl Default for Settings {
@@ -66,6 +68,7 @@ impl Default for Settings {
                 }),
             )]),
             local_key_ref: None,
+            no_training: false,
         }
     }
 }
