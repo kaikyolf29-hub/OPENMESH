@@ -138,11 +138,10 @@ export class IgnisAdapter extends OpenAICompatibleAdapter {
 
   protected override async responseFailure(response: Response): Promise<ProviderFailure> {
     const retryAfterMs = readRetryAfter(response.headers);
-    const responseCopy = new Response(null, { status: response.status, headers: response.headers });
     const payload = asRecord(await response.json().catch(() => undefined));
     const code = asRecord(payload?.error)?.code ?? payload?.code;
     if (!isIgnisFailureCode(code) || failureCodes[code][0] !== response.status) {
-      return super.responseFailure(responseCopy);
+      return super.responseFailure(response);
     }
     return {
       kind: failureCodes[code][1],

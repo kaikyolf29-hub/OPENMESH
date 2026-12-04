@@ -1,4 +1,55 @@
 {
+  "cli": {
+    "about": "OpenMesh connects AI clients to cloud providers and local engines through one OpenAI-compatible API.",
+    "config": {
+      "description": "Read or change the project configuration.",
+      "get": "Print a configuration value.",
+      "key": "Configuration key, for example server.port.",
+      "lang": "Set the CLI language to en or pt.",
+      "saved": "Saved {key}.",
+      "set": "Set a configuration value.",
+      "value": "Plain text or a JSON value."
+    },
+    "description": "Run and manage the local OpenMesh AI router.",
+    "error": {
+      "apiKeyMissing": "Set {env} to use the configured server API key.",
+      "configInvalid": "Could not read the OpenMesh configuration. Check the JSON or YAML file.",
+      "configInvalidField": "Invalid configuration value at {path}.",
+      "failed": "OpenMesh could not complete the command.",
+      "invalidKey": "Unknown configuration key: {key}.",
+      "invalidLanguage": "Choose either en or pt.",
+      "portInUse": "The configured server port is already in use.",
+      "remoteHostNeedsKey": "Set server.apiKeyEnv before binding outside the loopback interface.",
+      "serverUnavailable": "Could not connect to OpenMesh at {url}. Is om serve running?",
+      "usage": "Invalid command or arguments. Run om --help for usage."
+    },
+    "help": {
+      "about": "Show information about OpenMesh.",
+      "arguments": "Arguments:",
+      "commands": "Commands:",
+      "option": "Show command help.",
+      "options": "Options:",
+      "usage": "Usage:"
+    },
+    "logs": {
+      "description": "Show recent local server logs.",
+      "empty": "No local server logs yet."
+    },
+    "models": {
+      "description": "List OpenMesh virtual models.",
+      "entry": "{id} — {name} ({description})"
+    },
+    "serve": {
+      "description": "Start the local OpenAI-compatible server.",
+      "listening": "OpenMesh is listening at {url}/v1."
+    },
+    "status": {
+      "description": "Show server status and the last real model used.",
+      "lastModel": "Last response: {provider} / {model}",
+      "noModel": "No completed request recorded.",
+      "server": "Server status"
+    }
+  },
   "config": {
     "duplicateCredential": "duplicate credential id \"{id}\"",
     "fileNotFound": "Config file not found: {path}",

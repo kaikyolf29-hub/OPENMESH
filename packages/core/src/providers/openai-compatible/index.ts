@@ -69,6 +69,13 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     return { kind: "server" };
   }
 
+  private requestError(error: unknown, signal?: AbortSignal): ProviderRequestError {
+    if (!signal?.aborted) return new ProviderRequestError(this.classifyError(error));
+    const reason: unknown = signal.reason;
+    const timedOut = reason instanceof Error && reason.name === "TimeoutError";
+    return new ProviderRequestError({ kind: timedOut ? "timeout" : "cancelled" });
+  }
+
   readQuota = readOpenAIQuota;
 
   protected async baseUrl(credential: Credential): Promise<string | undefined> {
@@ -120,17 +127,23 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   }
 
   async listModels(credential: Credential, signal?: AbortSignal): Promise<RealModel[]> {
-    const url = providerEndpoint(await this.baseUrl(credential), "/models");
-    const response = await this.request(credential, url, signal);
-    const payload = asRecord(await response.json());
-    if (!Array.isArray(payload?.data)) {
-      throw new ProviderRequestError({ kind: "server", code: "invalid_model_catalog" });
+    try {
+      signal?.throwIfAborted();
+      const url = providerEndpoint(await this.baseUrl(credential), "/models");
+      const response = await this.request(credential, url, signal);
+      const payload = asRecord(await response.json());
+      signal?.throwIfAborted();
+      if (!Array.isArray(payload?.data)) {
+        throw new ProviderRequestError({ kind: "server", code: "invalid_model_catalog" });
+      }
+      return payload.data.flatMap((entry) => {
+        const record = asRecord(entry);
+        const model = record && this.mapModel(record);
+        return model ? [model] : [];
+      });
+    } catch (error) {
+      throw this.requestError(error, signal);
     }
-    return payload.data.flatMap((entry) => {
-      const record = asRecord(entry);
-      const model = record && this.mapModel(record);
-      return model ? [model] : [];
-    });
   }
 
   protected requestBody(req: NormalizedChatRequest): Record<string, unknown> {
@@ -143,10 +156,12 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     signal: AbortSignal,
   ): AsyncGenerator<NormalizedChunk> {
     try {
+      signal.throwIfAborted();
       const url = providerEndpoint(await this.baseUrl(credential), "/chat/completions");
       const response = await this.request(credential, url, signal, this.requestBody(req));
       if (response.headers.get("content-type")?.includes("application/json")) {
         const result = this.decodePayload(await response.json());
+        signal.throwIfAborted();
         if (!result.finish) throw new ProviderRequestError({ kind: "server", code: "incomplete_response" });
         yield* result.chunks;
         yield { type: "done", finishReason: result.finish };
@@ -156,6 +171,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       let finish: FinishReason | undefined;
       let terminated = false;
       for await (const event of readEvents(response.body)) {
+        signal.throwIfAborted();
         if (event === "[DONE]") {
           terminated = true;
           break;
@@ -169,7 +185,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
         throw new ProviderRequestError({ kind: "server", code: "incomplete_stream" });
       yield { type: "done", finishReason: finish ?? "stop" };
     } catch (err) {
-      throw new ProviderRequestError(this.classifyError(signal.aborted ? signal.reason : err));
+      throw this.requestError(err, signal);
     }
   }
 

@@ -11,6 +11,13 @@
     { "id": "groq", "provider": "groq", "tier": "free", "apiKeyEnv": "GROQ_API_KEY" },
     { "id": "nvidia-nim", "provider": "nvidia-nim", "tier": "free", "apiKeyEnv": "NVIDIA_API_KEY" },
     {
+      "id": "google-ai-studio",
+      "provider": "google-ai-studio",
+      "tier": "free",
+      "apiKeyEnv": "GOOGLE_AI_STUDIO_API_KEY"
+    },
+    { "id": "ollama", "provider": "ollama", "tier": "local" },
+    {
       "id": "my-custom-api",
       "provider": "openai-compatible",
       "tier": "free",
@@ -28,10 +35,13 @@
       "defaultEffort": "balanced",
       "mode": "auto",
       "candidates": [
-        { "credential": "ignis", "model": "qwen3-4b", "efforts": ["instant"] },
-        { "credential": "groq", "model": "REPLACE-with-a-current-groq-model" },
-        { "credential": "nvidia-nim", "model": "REPLACE-with-a-current-nim-model", "intents": ["code"] },
-        { "credential": "ignis", "model": "qwen3-8b" }
+        { "credential": "ignis", "model": "default", "efforts": ["instant"] },
+        { "credential": "groq", "model": "openai/gpt-oss-20b" },
+        { "credential": "nvidia-nim", "model": "nvidia/nemotron-3-nano-30b-a3b", "intents": ["code"] },
+        { "credential": "google-ai-studio", "model": "gemini-3.8-flash" },
+        { "credential": "my-custom-api", "model": "replace-with-your-model-id", "enabled": false },
+        { "credential": "ollama", "model": "replace-with-your-ollama-model-tag", "enabled": false },
+        { "credential": "ignis", "model": "default", "efforts": ["balanced", "deep", "max"] }
       ]
     },
     "titan-t1-ultra": {

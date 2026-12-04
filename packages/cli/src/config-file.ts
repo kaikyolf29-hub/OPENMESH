@@ -1,0 +1,115 @@
+import { randomUUID } from "node:crypto";
+import { readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { CONFIG_FILE_NAMES, configSchema } from "@openmesh/core";
+import { parseDocument } from "yaml";
+import { CliError, hasErrorCode } from "./errors.js";
+
+const reserved = new Set(["__proto__", "prototype", "constructor"]);
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function parsePath(key: string): string[] {
+  const parts = key.split(".");
+  if (parts.some((segment) => !/^[\w$-]+$/.test(segment) || reserved.has(segment))) {
+    throw new CliError("cli.error.invalidKey", { key });
+  }
+  return parts;
+}
+
+function arrayIndex(container: unknown[], segment: string): number | undefined {
+  if (!/^(0|[1-9]\d*)$/.test(segment)) return;
+  const index = Number(segment);
+  if (index <= container.length) return index;
+}
+
+function getChild(container: unknown, segment: string): unknown {
+  if (Array.isArray(container)) {
+    const index = arrayIndex(container, segment);
+    return index === undefined ? undefined : container[index];
+  }
+  if (isObject(container) && Object.hasOwn(container, segment)) return container[segment];
+}
+
+export function getConfigValue(config: unknown, path: string): unknown {
+  const value = parsePath(path).reduce<unknown>((root, segment) => getChild(root, segment), config);
+  if (value === undefined) throw new CliError("cli.error.invalidKey", { key: path });
+  return value;
+}
+
+function setChild(container: unknown, segment: string, value: unknown, path: string): string | number {
+  if (Array.isArray(container)) {
+    const index = arrayIndex(container, segment);
+    if (index !== undefined) {
+      container[index] = value;
+      return index;
+    }
+  } else if (isObject(container)) {
+    container[segment] = value;
+    return segment;
+  }
+  throw new CliError("cli.error.invalidKey", { key: path });
+}
+
+function updateValue(config: unknown, path: string, value: unknown): Array<string | number> {
+  const parts = parsePath(path);
+  const yamlPath: Array<string | number> = [];
+  let node = config;
+  for (const [index, segment] of parts.entries()) {
+    const last = index === parts.length - 1;
+    const prior = getChild(node, segment);
+    const next = last ? value : (prior ?? (/^\d+$/.test(parts[index + 1] ?? "") ? [] : {}));
+    yamlPath.push(setChild(node, segment, next, path));
+    node = next;
+  }
+  return yamlPath;
+}
+
+async function configSource(directory: string): Promise<{ path: string; source: string }> {
+  for (const filename of CONFIG_FILE_NAMES) {
+    const path = join(directory, filename);
+    try {
+      return { path, source: (await readFile(path, "utf8")).replace(/^\uFEFF/, "") };
+    } catch (error) {
+      if (!hasErrorCode(error, "ENOENT")) throw error;
+    }
+  }
+  return { path: join(directory, CONFIG_FILE_NAMES[0]), source: "{}" };
+}
+
+export function parseConfigValue(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+
+export async function setConfigValue(directory: string, key: string, value: unknown): Promise<void> {
+  const { path, source } = await configSource(directory);
+  const yaml = path.endsWith(".json") ? undefined : parseDocument(source);
+  let data: unknown;
+  try {
+    if (yaml?.errors.length) throw new Error();
+    data = (yaml ? yaml.toJS() : JSON.parse(source)) ?? {};
+  } catch {
+    throw new CliError("cli.error.configInvalid");
+  }
+  const segments = updateValue(data, key, value);
+  const checked = configSchema.safeParse(data);
+  if (!checked.success) {
+    const issues = checked.error.issues.map((issue) => issue.path.join(".")).filter(Boolean);
+    throw new CliError("cli.error.configInvalidField", { path: issues.join(", ") || key });
+  }
+  getConfigValue(checked.data, key);
+  // YAML's document API keeps neighboring comments. JSON keeps the original values and shape.
+  yaml?.setIn(segments, value);
+  const content = yaml ? String(yaml) : `${JSON.stringify(data, null, 2)}\n`;
+  const temp = `${path}.${randomUUID()}.tmp`;
+  await writeFile(temp, content, { flag: "wx", mode: 0o600 });
+  try {
+    await rename(temp, path);
+  } finally {
+    await unlink(temp).catch(() => {});
+  }
+}

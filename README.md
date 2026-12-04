@@ -6,7 +6,10 @@ OpenMesh puts free cloud AI APIs, your own paid keys (OpenAI, Anthropic, Gemini)
 **Ignis** engine behind a few fixed virtual models (**Modal M1.0 Pro**, **Titan T1 Ultra**,
 **Studio V1 Max**), served through an OpenAI-compatible endpoint. CLI: `openmesh` / `om`.
 
-> Status: early development (stage 1: core). Not usable yet.
+[Leia em português](README.pt-BR.md)
+
+OpenMesh Core serves text today through Modal M1.0 Pro and Titan T1 Ultra. Studio V1 Max is
+listed as a virtual model, with asynchronous media jobs planned for a later stage.
 
 - Product spec: [docs/SPEC.md](docs/SPEC.md)
 - Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
@@ -14,7 +17,56 @@ OpenMesh puts free cloud AI APIs, your own paid keys (OpenAI, Anthropic, Gemini)
 - Decisions: [docs/DECISIONS.md](docs/DECISIONS.md)
 - Rules for contributors and AI agents: [AGENTS.md](AGENTS.md)
 
-## Development
+## Run locally
+
+Requires Node.js 22.12+ and pnpm 10.28.0. Run `corepack enable`, then `pnpm install` and
+`pnpm build`. Copy [`openmesh.config.example.json`](openmesh.config.example.json) to
+`openmesh.config.json`. Set the keys for the providers you want to use in your shell or in
+a local `.env` based on [`.env.example`](.env.example). Use a provider account with its free
+tier enabled if you want to restrict usage to that tier.
+
+```sh
+node packages/cli/dist/bin.mjs serve
+```
+
+The default endpoint is `http://127.0.0.1:11471/v1`. An OpenAI SDK, Open WebUI, or any client
+that lets you set an OpenAI-compatible base URL can use it. For example:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:11471/v1", api_key="local")
+response = client.chat.completions.create(
+    model="modal-m1.0-pro",
+    messages=[{"role": "user", "content": "Say hello."}],
+)
+print(response.choices[0].message.content)
+```
+
+`om models` lists the virtual models. `om status` shows provider state and the last real
+model that answered. `om logs` shows up to 30 recent server log lines in the working directory.
+`om config --lang pt` changes the language. `om config set server.port 11500` saves a new port,
+and `om config get server.port` prints it. `om --about` describes the CLI.
+
+### Providers
+
+- **Groq, NVIDIA NIM, and Google AI Studio** have OpenAI-compatible presets. The sample
+  configuration suggests models. Quotas and availability depend on the model and your account.
+- **Ignis** uses the port in its own configuration, with `11470` as the default. Use
+  `model: "default"` to keep an already loaded chat model. For an explicit port, set its
+  credential `baseUrl` to a loopback URL, such as `http://127.0.0.1:11480`.
+- **Ollama** uses `http://127.0.0.1:11434/v1` by default. Start Ollama and set the candidate
+  to an installed model tag.
+- **Custom providers** use a credential with `provider: "openai-compatible"`, `baseUrl` and
+  `apiKeyEnv`. Add a candidate that refers to its credential `id` and an upstream model ID.
+  The sample contains a disabled example. Set `server.exposeRealModelHeaders` to `false`
+  to disable `X-OpenMesh-Provider` and `X-OpenMesh-Model`.
+
+The [GitHub Models API](https://docs.github.com/en/github-models) has been retired. The
+[OpenCode Console free chat tier](https://opencode.ai/docs/console/models/) requires the
+OpenCode client.
+
+## Package and contribute
 
 Requires Node.js 22.12+ and pnpm (via `corepack enable`).
 
@@ -25,3 +77,8 @@ pnpm build && pnpm typecheck && pnpm test && pnpm lint
 
 Example configuration: [`openmesh.config.example.json`](openmesh.config.example.json) and
 [`.env.example`](.env.example).
+
+After building, run `npm pack` from `packages/cli` to create an installable tarball. Test
+it locally with `npm exec --yes --package=./openmesh-cli-0.0.0.tgz -- om --help`. The
+tarball provides both `openmesh` and `om`. The GitHub workflow builds and checks the package
+with `npm publish --dry-run`.

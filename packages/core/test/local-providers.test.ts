@@ -4,8 +4,8 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { configSchema, toCredential } from "../src/config/index.js";
 import type { Credential, NormalizedChunk } from "../src/contracts/index.js";
-import { discoverIgnisPort, IGNIS_DEFAULT_PORT, IgnisAdapter } from "../src/providers/ignis/index.js";
 import { createConfiguredAdapter } from "../src/providers/free-and-local.js";
+import { discoverIgnisPort, IGNIS_DEFAULT_PORT, IgnisAdapter } from "../src/providers/ignis/index.js";
 import { OllamaAdapter } from "../src/providers/ollama/index.js";
 import { providerServer } from "./provider-server.js";
 
@@ -189,7 +189,7 @@ describe("Ignis API v1", () => {
       const cred = { ...ignisCredential, baseUrl: server.origin };
       const chunks = adapter.chat({ model: "default", messages: [] }, cred, controller.signal);
       expect(await chunks.next()).toMatchObject({ value: { text: "first" } });
-      controller.abort();
+      controller.abort("caller stopped the request");
       await expect(chunks.next()).rejects.toMatchObject({ failure: { kind: "cancelled" } });
       await closed;
     } finally {
