@@ -226,4 +226,47 @@ describe("cost accounting (review fixes)", () => {
     expect(state).toMatchObject({ spentMicros: row?.costMicros, reservedMicros: 0 });
     pro.close();
   });
+
+  it("a reservation orphaned by a crash still counts as spend in its period", async () => {
+    const now = new Date(2026, 11, 20, 12).getTime();
+    const { pro } = await activePro(config, adapters(), { now: () => now });
+    await pro.inspector.setBudgets([rule({ period: "month" })]);
+    const { db } = pro.database;
+    const old = now - 3 * 86_400_000;
+    await db.insert(sqliteSchema.requests).values({
+      id: "recorded",
+      createdAt: old,
+      client: "test",
+      virtualModelId: "mesh-pro",
+      effort: "balanced",
+      intent: "chat",
+      status: "ok",
+      latencyMs: 1,
+      attemptsCount: 1,
+      costMicros: 7000,
+    });
+    // The crash hit after "recorded" reached history and before "lost" did.
+    await db.insert(sqliteSchema.budgetReservations).values([
+      {
+        id: "r1",
+        budgetId: "cap",
+        requestId: "recorded",
+        reservedMicros: 9000,
+        status: "open",
+        createdAt: old,
+      },
+      {
+        id: "r2",
+        budgetId: "cap",
+        requestId: "lost",
+        reservedMicros: 30_000,
+        status: "open",
+        createdAt: old,
+      },
+    ]);
+    await pro.budget.sweep();
+    const [state] = await pro.inspector.budgets();
+    expect(state).toMatchObject({ spentMicros: 37_000, reservedMicros: 0 });
+    pro.close();
+  });
 });

@@ -218,8 +218,27 @@ export class BudgetEngine {
     return true;
   }
 
-  /** Settled spend of a rule's scope since `since`, in USD micros. */
+  /** Settled spend of a rule's scope since `since`, in USD micros, orphaned reservations included. */
   private async spent(rule: BudgetRule, since: number): Promise<number> {
+    return (await this.settledSpend(rule, since)) + (await this.orphaned(rule.id, since));
+  }
+
+  /** Reservations a crash left behind: the provider may have billed them, so they stay spent. */
+  private async orphaned(budgetId: string, since: number): Promise<number> {
+    const [row] = await this.options.db
+      .select({ total: sql<number>`coalesce(sum(${budgetReservations.reservedMicros}), 0)`.mapWith(Number) })
+      .from(budgetReservations)
+      .where(
+        and(
+          eq(budgetReservations.budgetId, budgetId),
+          eq(budgetReservations.status, "orphaned"),
+          gte(budgetReservations.createdAt, since),
+        ),
+      );
+    return row?.total ?? 0;
+  }
+
+  private async settledSpend(rule: BudgetRule, since: number): Promise<number> {
     const { db } = this.options;
     if (rule.scope === "provider") {
       // Attempts count where they ran, including failed ones the provider still billed.
@@ -410,26 +429,26 @@ export class BudgetEngine {
     });
   }
 
-  /** Drops reservations left open by a crash (older than a day). */
+  /**
+   * Closes reservations left open by a crash (older than a day). One whose request reached history
+   * is settled; any other becomes `orphaned` and keeps counting as spend in its period.
+   */
   async sweep(): Promise<void> {
-    const stale = await this.options.db
-      .select({ id: budgetReservations.id })
+    const { db } = this.options;
+    const stale = await db
+      .select({ id: budgetReservations.id, recorded: requests.id })
       .from(budgetReservations)
+      .leftJoin(requests, eq(requests.id, budgetReservations.requestId))
       .where(
         and(
           eq(budgetReservations.status, "open"),
           sql`${budgetReservations.createdAt} < ${this.now() - 86_400_000}`,
         ),
       );
-    if (stale.length === 0) return;
-    await this.options.db
-      .update(budgetReservations)
-      .set({ status: "released" })
-      .where(
-        inArray(
-          budgetReservations.id,
-          stale.map((s) => s.id),
-        ),
-      );
+    for (const status of ["settled", "orphaned"] as const) {
+      const ids = stale.filter((s) => (s.recorded !== null) === (status === "settled")).map((s) => s.id);
+      if (ids.length > 0)
+        await db.update(budgetReservations).set({ status }).where(inArray(budgetReservations.id, ids));
+    }
   }
 }
