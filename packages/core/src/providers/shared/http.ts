@@ -58,13 +58,25 @@ export async function httpErrorFrom(res: Response): Promise<ProviderHttpError> {
   return new ProviderHttpError(res.status, safeDetail(body), res.headers, errorCodeFrom(body));
 }
 
+/**
+ * Evidence that the account ran out of money, as opposed to a temporary RPM/TPM/daily quota.
+ * Generic wording such as "quota exceeded" or "check your plan and billing details" is left out on
+ * purpose: Gemini uses it for plain rate limits (https://ai.google.dev/gemini-api/docs/rate-limits).
+ */
 const BILLING_WORDS =
-  /insufficient[_ ]quota|credit|billing|balance|payment|exceeded your current quota|quota exceeded|out of funds/i;
+  /insufficient[_ ]quota|insufficient[_ ]balance|credit[_ ]balance|out of (funds|credits?)|no credits? (left|remaining)|credits? (are |is |have been )?(depleted|exhausted|used up)|billing[_ ]hard[_ ]limit|billing hard limit|payment[_ ]required|add (more )?credits?/i;
 
 function retryAfterFrom(headers: Headers): number | undefined {
   const ms = headers.get("retry-after-ms");
   if (ms && /^\d+(\.\d+)?$/.test(ms.trim())) return Math.round(Number(ms));
   return parseRetryAfter(headers.get("retry-after"));
+}
+
+/** Retry hints some providers put only in the body (Gemini: RetryInfo.retryDelay, "Please retry in 41.2s"). */
+function retryAfterFromBody(body: string | undefined): number | undefined {
+  const match = body?.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"|retry in (\d+(?:\.\d+)?)\s*s\b/i);
+  const seconds = match?.[1] ?? match?.[2];
+  return seconds === undefined ? undefined : Math.round(Number(seconds) * 1000);
 }
 
 /** Maps an HTTP status (plus body hints) to the router's failure kinds. */
@@ -77,7 +89,9 @@ export function failureFromStatus(
     const f: ProviderFailure = { kind, httpStatus: status };
     if (options.code) f.code = options.code;
     if (options.body) f.detail = options.body;
-    const retryAfterMs = options.headers ? retryAfterFrom(options.headers) : undefined;
+    const retryAfterMs =
+      (options.headers ? retryAfterFrom(options.headers) : undefined) ??
+      (kind === "rate_limit" ? retryAfterFromBody(options.body) : undefined);
     if (retryAfterMs !== undefined) f.retryAfterMs = retryAfterMs;
     return f;
   };

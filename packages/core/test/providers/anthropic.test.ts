@@ -28,7 +28,8 @@ describe("Anthropic request conversion", () => {
     expect(body.system).toEqual([{ type: "text", text: "You are a weather bot." }]);
     expect(body.max_tokens).toBe(16_000);
     expect(body.stream).toBe(true);
-    expect(body.thinking).toEqual({ type: "adaptive", display: "summarized" });
+    // A forced tool call ("required" -> any) turns thinking off: Anthropic rejects the combination.
+    expect(body.thinking).toBeUndefined();
     expect(body.tool_choice).toEqual({ type: "any" });
     expect(body.stop_sequences).toEqual(["END"]);
     expect("temperature" in body).toBe(false);
@@ -58,6 +59,16 @@ describe("Anthropic request conversion", () => {
     ]);
   });
 
+  it("uses adaptive thinking on current models", () => {
+    const body = toAnthropicRequest({
+      model: "claude-opus-5-5",
+      messages: [],
+      reasoning: true,
+      toolChoice: "auto",
+    });
+    expect(body.thinking).toEqual({ type: "adaptive", display: "summarized" });
+  });
+
   it("uses budget thinking only on older models", () => {
     const body = toAnthropicRequest({
       model: "claude-3-7-sonnet-20250219",
@@ -66,6 +77,22 @@ describe("Anthropic request conversion", () => {
       maxTokens: 4000,
     });
     expect(body.thinking).toEqual({ type: "enabled", budget_tokens: 3999 });
+  });
+
+  it("leaves thinking off when a tool call is forced", () => {
+    for (const model of ["claude-3-7-sonnet-20250219", "claude-opus-5-5"]) {
+      for (const toolChoice of ["required", { name: "lookup" }] as const) {
+        const body = toAnthropicRequest({
+          model,
+          messages: [],
+          reasoning: true,
+          maxTokens: 4000,
+          tools: [{ name: "lookup", parameters: { type: "object" } }],
+          toolChoice,
+        });
+        expect(body.thinking).toBeUndefined();
+      }
+    }
   });
 
   it("leaves budget thinking off when the output limit cannot hold the minimum budget", () => {

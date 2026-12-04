@@ -124,7 +124,20 @@ describe("Gemini adapter streaming", () => {
     };
     expect(
       await failureFor(429, {
-        error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "Quota exceeded for metric" },
+        error: {
+          code: 429,
+          status: "RESOURCE_EXHAUSTED",
+          message:
+            "You exceeded your current quota, please check your plan and billing details. Quota exceeded for metric: generate_content_free_tier_requests. Please retry in 41.2s.",
+        },
+      }),
+    ).toMatchObject({
+      kind: "rate_limit",
+      retryAfterMs: 41200,
+    });
+    expect(
+      await failureFor(429, {
+        error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "Your prepayment credits are depleted." },
       }),
     ).toMatchObject({
       kind: "no_credit",

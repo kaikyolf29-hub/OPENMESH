@@ -207,7 +207,10 @@ export function toAnthropicRequest(
             : { type: "tool", name: req.toolChoice.name };
   }
   // temperature/top_p are not sent: current models reject them and the SDK no longer types them.
-  if (req.reasoning === true) {
+  // Thinking only works with tool_choice auto/none; a forced tool call wins over reasoning.
+  // https://platform.claude.com/docs/en/build-with-claude/extended-thinking
+  const forcesTool = req.toolChoice === "required" || typeof req.toolChoice === "object";
+  if (req.reasoning === true && !forcesTool) {
     if (modern) body.thinking = { type: "adaptive", display: "summarized" };
     // Manual thinking needs budget_tokens >= 1024 and strictly below max_tokens; a shorter output
     // limit cannot hold it, so thinking stays off instead of sending a request Anthropic rejects.
