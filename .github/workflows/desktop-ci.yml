@@ -43,7 +43,7 @@ jobs:
       - run: cargo fmt --check --manifest-path apps/desktop/src-tauri/Cargo.toml
       - run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
       - run: pnpm --filter @openmesh/desktop tauri build --debug --no-bundle
-      - name: Launch the unsigned Windows app and check its Core
+      - name: Launch the unsigned Windows app and recover an initially missing Ignis
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -54,8 +54,13 @@ jobs:
           $env:OPENMESH_TEST_DATA_DIR = Join-Path $env:RUNNER_TEMP 'openmesh-desktop-smoke'
           New-Item -ItemType Directory -Force -Path $env:OPENMESH_TEST_DATA_DIR | Out-Null
           @{ port = $port } | ConvertTo-Json | Set-Content (Join-Path $env:OPENMESH_TEST_DATA_DIR 'settings.json')
-          $app = Start-Process apps/desktop/src-tauri/target/debug/openmesh-desktop.exe -WindowStyle Hidden -PassThru
+          $buildDir = (Resolve-Path -LiteralPath apps/desktop/src-tauri/target/debug).Path
+          $engine = Join-Path $buildDir 'openmesh-ignis.exe'
+          $delayed = Join-Path $buildDir 'openmesh-ignis.delayed'
+          $app = $null
+          Move-Item -LiteralPath $engine -Destination $delayed
           try {
+            $app = Start-Process (Join-Path $buildDir 'openmesh-desktop.exe') -WindowStyle Hidden -PassThru
             $ready = $false
             for ($attempt = 0; $attempt -lt 35; $attempt++) {
               if ($app.HasExited) { throw "OpenMesh exited with code $($app.ExitCode) before opening" }
@@ -65,8 +70,21 @@ jobs:
               } catch { Start-Sleep -Milliseconds 500 }
             }
             if (!$ready) { throw 'OpenMesh did not start its authenticated local Core' }
+            Move-Item -LiteralPath $delayed -Destination $engine
+            $eventLog = Join-Path $env:OPENMESH_TEST_DATA_DIR 'sidecar-recovery.log'
+            $recovered = $false
+            for ($attempt = 0; $attempt -lt 54; $attempt++) {
+              if (Test-Path -LiteralPath $eventLog) {
+                try { $event = Get-Content -LiteralPath $eventLog -Raw | ConvertFrom-Json }
+                catch { $event = $null }
+                if ($event.component -eq 'ignis' -and $event.result -eq 'restarted') { $recovered = $true; break }
+              }
+              Start-Sleep -Milliseconds 500
+            }
+            if (!$recovered) { throw 'OpenMesh did not recover Ignis after it became available' }
             if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000)) { throw 'OpenMesh did not close its window and services' }
             if ($app.ExitCode -ne 0) { throw "OpenMesh shutdown failed with code $($app.ExitCode)" }
           } finally {
-            if (!$app.HasExited) { Stop-Process -Id $app.Id -Force }
+            if ($app -and !$app.HasExited) { Stop-Process -Id $app.Id -Force }
+            if (Test-Path -LiteralPath $delayed) { Move-Item -LiteralPath $delayed -Destination $engine }
           }

@@ -904,37 +904,24 @@ export function ConnectPage({ data, client, act }: PageProps) {
   const [copied, setCopied] = useState(false);
   const base = `http://127.0.0.1:${data.port}`;
   const token = key || "<OPENMESH_LOCAL_KEY>";
+  const messages = [{ role: "user", content: t("ui.connect.samplePrompt") }];
+  const curlBody = JSON.stringify({ model: "modal-m1.0-pro", messages }).replaceAll("'", "'\\''");
   const snippets: Record<string, string> = {
-    openai:
-      'from openai import OpenAI\n\nclient = OpenAI(base_url="' +
-      base +
-      '/v1", api_key="' +
-      token +
-      '")\nclient.chat.completions.create(model="modal-m1.0-pro", messages=[{"role": "user", "content": "Hello"}])',
-    anthropic:
-      'from anthropic import Anthropic\n\nclient = Anthropic(base_url="' +
-      base +
-      '", auth_token="' +
-      token +
-      '")\nclient.messages.create(model="titan-t1-ultra", max_tokens=256, messages=[{"role": "user", "content": "Hello"}])',
+    openai: `from openai import OpenAI\n\nclient = OpenAI(base_url="${base}/v1", api_key="${token}")\nclient.chat.completions.create(model="modal-m1.0-pro", messages=${JSON.stringify(messages)})`,
+    anthropic: `from anthropic import Anthropic\n\nclient = Anthropic(base_url="${base}", auth_token="${token}")\nclient.messages.create(model="titan-t1-ultra", max_tokens=256, messages=${JSON.stringify(messages)})`,
     claude:
       "export ANTHROPIC_BASE_URL=" +
       base +
       '\nexport ANTHROPIC_AUTH_TOKEN="' +
       token +
       '"\nexport ANTHROPIC_MODEL=titan-t1-ultra\nexport ANTHROPIC_DEFAULT_HAIKU_MODEL=modal-m1.0-pro\nclaude',
-    cursor: `Base URL: ${base}/v1\nAPI key: ${token}\nModel: modal-m1.0-pro`,
+    cursor: t("ui.connect.cursorConfig", { url: `${base}/v1`, key: token, model: "modal-m1.0-pro" }),
     editorContinue:
       "models:\n  - name: Modal M1.0 Pro\n    provider: openai\n    model: modal-m1.0-pro\n    apiBase: " +
       base +
       "/v1\n    apiKey: " +
       token,
-    curl:
-      "curl " +
-      base +
-      '/v1/chat/completions -H "Authorization: Bearer ' +
-      token +
-      '" -H "Content-Type: application/json" -d \'{"model":"modal-m1.0-pro","messages":[{"role":"user","content":"Hello"}]}\'',
+    curl: `curl ${base}/v1/chat/completions -H "Authorization: Bearer ${token}" -H "Content-Type: application/json" -d '${curlBody}'`,
   };
   const copy = (text: string) => {
     void navigator.clipboard

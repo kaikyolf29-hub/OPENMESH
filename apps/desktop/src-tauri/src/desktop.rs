@@ -202,12 +202,25 @@ impl Desktop {
             return Ok(());
         }
         self.core = None;
-        if !self.ignis.as_mut().is_some_and(Engine::online) {
-            self.ignis = self
-                .ignis_binary
-                .as_ref()
-                .and_then(|binary| Engine::start(binary, &self.data_dir.join("ignis")).ok());
+        if self.ignis_needs_start() {
+            self.start_ignis();
         }
+        self.start_core()
+    }
+
+    fn ignis_needs_start(&mut self) -> bool {
+        self.ignis_binary.is_some() && !self.ignis.as_mut().is_some_and(Engine::online)
+    }
+
+    fn start_ignis(&mut self) {
+        self.ignis = None;
+        self.ignis = self
+            .ignis_binary
+            .as_ref()
+            .and_then(|binary| Engine::start(binary, &self.data_dir.join("ignis")).ok());
+    }
+
+    fn start_core(&mut self) -> AppResult<()> {
         let mut command = Command::new(&self.core_binary);
         let latest = self.latest.clone();
         let health = self.health.clone();
@@ -260,10 +273,20 @@ impl Desktop {
             return true;
         }
         let core_failed = !self.core.as_mut().is_some_and(Sidecar::online);
-        let engine_failed = self.ignis.as_mut().is_some_and(|engine| !engine.online());
+        let engine_failed = self.ignis_needs_start();
         if core_failed || engine_failed {
-            self.core = None;
-            let state = if self.start().is_ok() {
+            let had_engine = self.ignis.is_some();
+            if engine_failed {
+                self.start_ignis();
+            }
+            // A failed first launch leaves a healthy Core serving its other providers.
+            let engine_changed = engine_failed && (had_engine || self.ignis.is_some());
+            let mut core_available = true;
+            if core_failed || engine_changed {
+                self.core = None;
+                core_available = self.start_core().is_ok();
+            }
+            let state = if core_available && (!engine_failed || self.ignis.is_some()) {
                 "restarted"
             } else {
                 "restart_failed"

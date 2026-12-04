@@ -185,13 +185,15 @@
       "copied": "Copiado",
       "curl": "curl",
       "cursor": "Cursor",
+      "cursorConfig": "URL base: {url}\nChave de API: {key}\nModelo: {model}",
       "editorContinue": "Continue",
       "instructions": "Configure a URL base, use a chave local e escolha um modelo do OpenMesh.",
       "keyActive": "Uma chave local está ativa",
       "keyNone": "Chave local ainda não configurada",
       "keyOnce": "Copie a chave antes de sair desta tela. O OpenMesh a mostra uma vez.",
       "openai": "SDK da OpenAI",
-      "openaiUrl": "URL base da OpenAI"
+      "openaiUrl": "URL base da OpenAI",
+      "samplePrompt": "Olá"
     },
     "engine": {
       "cpu": "CPU",
