@@ -85,7 +85,8 @@ describe("OpenAI-compatible adapter", () => {
       fetch: async () =>
         new Response(
           [
-            'data: {"choices":[{"delta":{"reasoning_content":"think","tool_calls":[{"index":0,"id":"id","function":{"name":"lookup","arguments":"{"}}]}}]}\n\n',
+            'data: {"choices":[{"delta":{"reasoning_content":"think","tool_calls":[{"index":0,"id":"id"}]}}]}\n\n',
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"lookup","arguments":"{"}}]}}]}\n\n',
             'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"}"}}]},"finish_reason":"tool_calls"}]}\n\n',
             'data: {"choices":[],"usage":{"prompt_tokens":8,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":3}}}\n\n',
             "data: [DONE]\n\n",
@@ -102,7 +103,8 @@ describe("OpenAI-compatible adapter", () => {
     });
     expect(await readChunks(adapter.chat(req, credential, new AbortController().signal))).toEqual([
       { type: "reasoning", text: "think" },
-      { type: "tool_call", index: 0, id: "id", name: "lookup", argumentsDelta: "{" },
+      { type: "tool_call", index: 0, id: "id", argumentsDelta: "" },
+      { type: "tool_call", index: 0, name: "lookup", argumentsDelta: "{" },
       { type: "tool_call", index: 0, argumentsDelta: "}" },
       { type: "usage", usage: { inputTokens: 8, outputTokens: 5, cachedInputTokens: 3 } },
       { type: "done", finishReason: "tool_calls" },

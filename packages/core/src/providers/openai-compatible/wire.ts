@@ -25,13 +25,13 @@ export function decodeChat(value: unknown): { chunks: NormalizedChunk[]; finish?
     for (const [index, entry] of message.tool_calls.entries()) {
       const call = asRecord(entry);
       const fn = asRecord(call?.function);
-      if (!call || !fn) continue;
+      if (!call) continue;
       chunks.push({
         type: "tool_call",
         index: tokenCount(call.index) ?? index,
         ...(typeof call.id === "string" && { id: call.id }),
-        ...(typeof fn.name === "string" && { name: fn.name }),
-        argumentsDelta: typeof fn.arguments === "string" ? fn.arguments : "",
+        ...(typeof fn?.name === "string" && { name: fn.name }),
+        argumentsDelta: typeof fn?.arguments === "string" ? fn.arguments : "",
       });
     }
   }
