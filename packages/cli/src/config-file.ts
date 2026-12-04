@@ -9,7 +9,7 @@ import {
   migrateLegacyConfig,
   VIRTUAL_MODEL_IDS,
 } from "@openmesh/core";
-import { parseDocument } from "yaml";
+import { isMap, isNode, isScalar, parseDocument, visit } from "yaml";
 import { CliError, hasErrorCode } from "./errors.js";
 
 const reserved = new Set(["__proto__", "prototype", "constructor"]);
@@ -116,10 +116,23 @@ export function parseConfigValue(raw: string): unknown {
 
 /** Renames legacy virtual model ids inside a YAML document, keeping its comments and layout. */
 function migrateYamlDocument(yaml: ReturnType<typeof parseDocument>): void {
-  for (const [legacy, id] of Object.entries(LEGACY_VIRTUAL_MODEL_IDS)) {
-    if (!yaml.hasIn(["profiles", legacy])) continue;
-    if (!yaml.hasIn(["profiles", id])) yaml.setIn(["profiles", id], yaml.getIn(["profiles", legacy], true));
-    yaml.deleteIn(["profiles", legacy]);
+  const profiles = yaml.get("profiles", true);
+  if (isMap(profiles)) {
+    for (const pair of [...profiles.items]) {
+      const legacy = isScalar(pair.key) ? pair.key.value : pair.key;
+      if (typeof legacy !== "string" || !Object.hasOwn(LEGACY_VIRTUAL_MODEL_IDS, legacy)) continue;
+      const id = LEGACY_VIRTUAL_MODEL_IDS[legacy];
+      if (!id) continue;
+      if (profiles.has(id)) {
+        // The current id wins, as in migrateLegacyConfig. Keep a legacy entry that defines an anchor,
+        // because another entry may still point to it.
+        if (!definesAnchor(pair.value)) profiles.delete(legacy);
+        continue;
+      }
+      // Rename in place: moving the node to the end could put an alias before its anchor.
+      if (isScalar(pair.key)) pair.key.value = id;
+      else pair.key = id;
+    }
   }
   const aliases = yaml.getIn(["server", "modelAliases"]);
   if (aliases && typeof aliases === "object" && "items" in aliases) {
@@ -132,6 +145,21 @@ function migrateYamlDocument(yaml: ReturnType<typeof parseDocument>): void {
       }
     }
   }
+}
+
+function definesAnchor(node: unknown): boolean {
+  let found = false;
+  if (isNode(node)) {
+    visit(node, {
+      Node(_, child) {
+        if (child.anchor) {
+          found = true;
+          return visit.BREAK;
+        }
+      },
+    });
+  }
+  return found;
 }
 
 export async function setConfigValue(directory: string, key: string, value: unknown): Promise<void> {

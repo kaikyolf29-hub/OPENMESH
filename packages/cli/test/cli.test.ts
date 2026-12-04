@@ -108,6 +108,19 @@ describe("OpenMesh CLI", () => {
     });
   });
 
+  it("keeps YAML anchors working when legacy profile keys are renamed", async () => {
+    const source = join(cwd, "openmesh.config.yaml");
+    await writeFile(
+      source,
+      "profiles:\n  titan-t1-ultra: &shared\n    mode: priority\n  modal-m1.0-pro: *shared\n",
+    );
+    expect(await cli(["config", "set", "server.port", "11490"])).toMatchObject({ status: 0 });
+    const written = await readFile(source, "utf8");
+    expect(written).toContain("mesh-pro: &shared");
+    expect(written).toContain("mesh-go: *shared");
+    expect(await cli(["config", "get", "profiles.mesh-go.mode"])).toMatchObject({ out: '"priority"\n' });
+  });
+
   it("reads and writes profile IDs and quoted keys that contain a dot", async () => {
     expect(await cli(["config", "set", "profiles.mesh-go.defaultEffort", "deep"])).toMatchObject({
       status: 0,
