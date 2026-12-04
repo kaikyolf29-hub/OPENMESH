@@ -267,6 +267,10 @@ describe("cost accounting (review fixes)", () => {
     await pro.budget.sweep();
     const [state] = await pro.inspector.budgets();
     expect(state).toMatchObject({ spentMicros: 37_000, reservedMicros: 0 });
+    // The same cap under a new id keeps the orphaned spend.
+    await pro.inspector.setBudgets([rule({ id: "cap-2", period: "month" })]);
+    const [renamed] = await pro.inspector.budgets();
+    expect(renamed).toMatchObject({ id: "cap-2", spentMicros: 37_000 });
     pro.close();
   });
 
@@ -287,5 +291,25 @@ describe("cost accounting (review fixes)", () => {
     await pro.inspector.setBudgets([rule({ id: "new", limitMicros: 10_000 })]);
     expect(await pro.budget.preflight(attempt("second"))).toMatchObject({ block: {} });
     pro.close();
+  });
+
+  it("an attempt reserved by a rule added mid-request keeps its charge when unmetered", async () => {
+    const { pro } = await activePro(config, adapters());
+    const ctx: AttemptContext = {
+      requestId: "late",
+      virtualModel: "mesh-pro",
+      effort: "balanced",
+      intent: "chat",
+      candidate: { credentialId: "paid", provider: "openai", model: "gpt-6.2-sol", tier: "paid" },
+      request: { model: "gpt-6.2-sol", ...structuredClone(ask) },
+      attempt: 1,
+    };
+    expect(await pro.budget.preflight(ctx)).toBe("proceed");
+    await pro.inspector.setBudgets([rule({})]);
+    let charged = 0;
+    await pro.budget.settle("late", async (reservedFor) => {
+      charged = reservedFor(1);
+    });
+    expect(charged).toBe(Math.ceil((1016 * 2_000_000) / 1_000_000) + 5000);
   });
 });

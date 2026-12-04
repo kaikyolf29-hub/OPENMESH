@@ -182,10 +182,40 @@ export class BudgetEngine {
           .insert(budgets)
           .values(rules.map((r) => ({ ...r, scopeRef: r.scopeRef ?? null })));
       }
+      await this.inheritOrphaned(this.rules, rules);
       this.rules = rules;
       await this.reserveInFlight();
     });
     return this.states();
+  }
+
+  /**
+   * A removed rule's crash-orphaned spend passes to each new rule with the same scope, so
+   * replacing a rule under a new id does not reopen budget. One request counts once per rule.
+   */
+  private async inheritOrphaned(before: BudgetRule[], after: BudgetRule[]): Promise<void> {
+    const { db } = this.options;
+    const orphans = async (budgetId: string) =>
+      db
+        .select()
+        .from(budgetReservations)
+        .where(and(eq(budgetReservations.budgetId, budgetId), eq(budgetReservations.status, "orphaned")));
+    const gone = before.filter((o) => !after.some((r) => r.id === o.id));
+    for (const heir of after) {
+      const same = gone.filter((o) => o.scope === heir.scope && o.scopeRef === heir.scopeRef);
+      if (same.length === 0) continue;
+      const have = new Set((await orphans(heir.id)).map((r) => r.requestId));
+      const best = new Map<string, typeof budgetReservations.$inferSelect>();
+      for (const o of same)
+        for (const row of await orphans(o.id))
+          if (
+            !have.has(row.requestId) &&
+            row.reservedMicros > (best.get(row.requestId)?.reservedMicros ?? -1)
+          )
+            best.set(row.requestId, row);
+      for (const row of best.values())
+        await db.insert(budgetReservations).values({ ...row, id: randomUUID(), budgetId: heir.id });
+    }
   }
 
   /**
@@ -202,7 +232,11 @@ export class BudgetEngine {
       for (const rule of this.rules) {
         let micros = 0;
         for (const a of attempts.values())
-          if (this.applies(rule, a.provider, a.virtualModel)) micros += a.micros;
+          if (this.applies(rule, a.provider, a.virtualModel)) {
+            micros += a.micros;
+            // Reserved now, so an unmetered end keeps it as spend.
+            a.reserved = true;
+          }
         if (micros > 0)
           await db.insert(budgetReservations).values({
             id: randomUUID(),
