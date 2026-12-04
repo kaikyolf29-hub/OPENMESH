@@ -137,14 +137,13 @@ export function registerMessagesRoutes(app: Hono, options: MessagesRouteOptions)
       return fail(c, 400, "invalid_request_error", t("server.error.modelNotChat", { model: virtual.id }));
     }
 
-    const request = toRouteRequestFromMessages(body);
-
     const effort = resolveEffort({
       header: c.req.header("x-openmesh-effort"),
       reasoningEffort: effortHintFromMessages(body),
       modelSuffix: requested.effort,
       profileDefault: config.profiles[virtual.id]?.defaultEffort ?? virtual.defaultEffort,
     });
+    const request = toRouteRequestFromMessages(body, effort.effort);
 
     let route: Awaited<ReturnType<typeof beginRoute>>;
     try {

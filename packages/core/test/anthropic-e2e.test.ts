@@ -194,6 +194,14 @@ describe("Anthropic SDK against om serve", () => {
     expect(noThinking.response.headers.get("x-openmesh-effort")).toBe("instant");
     expect(adapter.calls.at(-1)?.request.reasoning).toBe(false);
 
+    await client.messages.create({
+      model: "titan-t1-ultra",
+      max_tokens: 64,
+      messages: [{ role: "user", content: "x" }],
+      thinking: { type: "adaptive" },
+    });
+    expect(adapter.calls.at(-1)?.request.reasoning).toBe(true);
+
     const suffix = await client.messages
       .create({ model: "titan-t1-ultra:deep", max_tokens: 64, messages: [{ role: "user", content: "x" }] })
       .withResponse();

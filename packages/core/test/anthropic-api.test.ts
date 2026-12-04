@@ -195,6 +195,20 @@ describe("Messages request -> normalized request", () => {
     expect(effortHintFromMessages(parse({ ...body, output_config: { effort: "low" } }))).toBe("low");
   });
 
+  it("turns thinking on when the client asks for it, except at instant effort", () => {
+    const base = { model: "titan-t1-ultra", messages: [{ role: "user", content: "x" }] };
+    const enabled = parse({ ...base, thinking: { type: "enabled", budget_tokens: 4096 } });
+    const adaptive = parse({ ...base, thinking: { type: "adaptive" } });
+    expect(toRouteRequestFromMessages(enabled, "balanced").reasoning).toBe(true);
+    expect(toRouteRequestFromMessages(adaptive, "deep").reasoning).toBe(true);
+    // Instant picks fast models without thinking; the router turns it off.
+    expect(toRouteRequestFromMessages(adaptive, "instant").reasoning).toBeUndefined();
+    expect(toRouteRequestFromMessages(parse(base), "balanced").reasoning).toBeUndefined();
+    expect(
+      toRouteRequestFromMessages(parse({ ...base, thinking: { type: "disabled" } }), "max").reasoning,
+    ).toBe(false);
+  });
+
   it("rejects malformed known blocks instead of treating them as unknown", () => {
     const bad = messagesBodySchema.safeParse({
       model: "titan-t1-ultra",

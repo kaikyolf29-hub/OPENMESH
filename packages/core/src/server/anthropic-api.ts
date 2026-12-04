@@ -9,6 +9,7 @@ import { z } from "zod";
 import type {
   ChatMessage,
   ContentPart,
+  Effort,
   FinishReason,
   NormalizedChunk,
   TokenUsage,
@@ -256,8 +257,12 @@ function systemMessages(system: MessagesBody["system"]): ChatMessage[] {
   });
 }
 
-/** Converts a validated Messages body to the router's request (model is chosen by the router). */
-export function toRouteRequestFromMessages(body: MessagesBody): RouteRequest {
+/**
+ * Converts a validated Messages body to the router's request (model is chosen by the router).
+ * `effort` is the resolved effort: a request for thinking is honored except at `instant`, where
+ * OpenMesh picks fast models without it.
+ */
+export function toRouteRequestFromMessages(body: MessagesBody, effort?: Effort): RouteRequest {
   const messages: ChatMessage[] = [...systemMessages(body.system)];
   for (const m of body.messages) {
     if (m.role === "user") messages.push(...userMessages(m.content as string | Block[]));
@@ -292,7 +297,9 @@ export function toRouteRequestFromMessages(body: MessagesBody): RouteRequest {
   if (body.temperature !== undefined) req.temperature = body.temperature;
   if (body.top_p !== undefined) req.topP = body.top_p;
   if (body.stop_sequences?.length) req.stop = body.stop_sequences;
-  if (body.thinking?.type === "disabled") req.reasoning = false;
+  const thinking = body.thinking?.type;
+  if (thinking === "disabled") req.reasoning = false;
+  else if ((thinking === "enabled" || thinking === "adaptive") && effort !== "instant") req.reasoning = true;
   const format = body.output_config?.format;
   if (format?.type === "json_schema") req.responseFormat = { type: "json_schema", schema: format.schema };
   return req;
