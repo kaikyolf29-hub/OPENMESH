@@ -47,35 +47,35 @@ São os únicos nomes que aparecem na UI, na CLI e em `/v1/models`. Use exatamen
 
 | Linha | Nome exibido | ID técnico | Fontes por trás | Proteção financeira |
 |---|---|---|---|---|
-| Gratuita & Local | **Modal M1.0 Pro** | `modal-m1.0-pro` | APIs gratuitas + Ignis | Não precisa (custo zero) |
-| Paga / Frontier | **Titan T1 Ultra** | `titan-t1-ultra` | Chaves pagas do usuário: OpenAI, Anthropic, Gemini | Trava de Gastos |
-| Multimídia, Vídeo & 3D | **Studio V1 Max** | `studio-v1-max` | Meshy AI, Tripo 3D, Rodin, Luma, Higgsfield, Runway, Kling, Sora, Flux, ElevenLabs, Suno/Udio etc. | Trava de Gastos + custo por ativo |
+| Gratuita & Local | **Mesh Go** | `mesh-go` | APIs gratuitas + Ignis | Não precisa (custo zero) |
+| Paga / Frontier | **Mesh Pro** | `mesh-pro` | Chaves pagas do usuário: OpenAI, Anthropic, Gemini | Trava de Gastos |
+| Multimídia, Vídeo & 3D | **Mesh S1** | `mesh-s1` | Meshy AI, Tripo 3D, Rodin, Luma, Higgsfield, Runway, Kling, Sora, Flux, ElevenLabs, Suno/Udio etc. | Trava de Gastos + custo por ativo |
 
 Comportamento por linha:
 
-- **Modal M1.0 Pro** alterna entre provedores gratuitos e o Ignis conforme a tarefa e as cotas
+- **Mesh Go** alterna entre provedores gratuitos e o Ignis conforme a tarefa e as cotas
   restantes. É também o destino do *downgrade* quando a Trava de Gastos dispara.
-- **Titan T1 Ultra** segue a ordem de prioridade do usuário ou um roteamento por
+- **Mesh Pro** segue a ordem de prioridade do usuário ou um roteamento por
   especialidade (ex.: Claude para código, Gemini para contexto longo, GPT para raciocínio
   geral). Quando um provedor pago fica sem saldo ou cota no meio da tarefa, o histórico e o
   estado passam para o próximo provedor pago sem quebrar o fluxo (Stateful Failover, seção 6).
-- **Studio V1 Max** trabalha com **jobs assíncronos** (não streaming de tokens): recebe o
+- **Mesh S1** trabalha com **jobs assíncronos** (não streaming de tokens): recebe o
   pedido, aciona o provedor, acompanha a fila de renderização e devolve arquivo/URL. Com
   permissão do usuário, redireciona para um provedor equivalente (ex.: Meshy → Tripo) se o
   principal cair ou ficar sem crédito.
-- **Camada de texto da Studio V1 Max:** a Studio também tem um modelo de texto por trás. Ele
+- **Camada de texto do Mesh S1:** o Mesh S1 também tem um modelo de texto por trás. Ele
   entende o pedido em linguagem natural (de uma pessoa ou de outro modelo), decide o tipo de
   mídia (3D, vídeo, imagem, áudio), escreve o prompt no formato que o provedor de mídia rende
   melhor e preenche os parâmetros (duração, proporção, formato GLB etc.). **Só entra quando é
   preciso:** se o provedor de mídia já entende bem o pedido como veio, o texto vai direto e não
   se gasta uma chamada a mais. O modelo de texto vem da linha grátis (APIs gratuitas ou Ignis)
-  por padrão, ou da Titan T1 Ultra se a pessoa preferir, respeitando a Trava de Gastos.
+  por padrão, ou do Mesh Pro se a pessoa preferir, respeitando a Trava de Gastos.
 - **Modo direto (travar modelo):** o usuário pode desligar o roteamento automático e fixar um
   modelo real específico naquele momento.
 
 O Ignis participa da linha gratuita e também serve de **fallback offline de emergência**
 para qualquer linha de texto quando a internet cai ou todas as APIs pagas ficam sem saldo.
-Ele também oferece voz (OmniVoice) e transcrição (Whisper) locais, que a Studio V1 Max pode
+Ele também oferece voz (OmniVoice) e transcrição (Whisper) locais, que o Mesh S1 pode
 usar como provedor de áudio gratuito.
 
 ### 3.1 Catálogo aberto: a pessoa escolhe os modelos por trás
@@ -85,8 +85,8 @@ OpenMesh vem com provedores e modelos sugeridos, e a pessoa pode mudar tudo:
 
 - **Adicionar qualquer provedor de nuvem** colando o link/endpoint e a chave: qualquer API
   compatível com OpenAI, ou provedores conhecidos com adaptador próprio (Higgsfield, Meshy,
-  Tripo, Runway, Kling etc. na Studio V1 Max; OpenAI, Anthropic, Gemini na Titan T1 Ultra;
-  NVIDIA NIM, Groq, GitHub Models etc. na Modal M1.0 Pro).
+  Tripo, Runway, Kling etc. no Mesh S1; OpenAI, Anthropic, Gemini no Mesh Pro;
+  NVIDIA NIM, Groq, GitHub Models etc. no Mesh Go).
 - **Escolher quais modelos reais entram em cada linha**, a ordem de prioridade e para qual
   intenção/esforço cada um serve. Também pode travar um modelo específico (modo direto).
 - **Baixar outros modelos locais** pelo Ignis: catálogo filtrado pela placa, **qualquer modelo
@@ -112,14 +112,14 @@ modelos e quantas etapas/agentes são acionados.
 | 3 | `deep` | Deep | Profundo | Raciocínio pesado, arquitetura, revisão, subagentes |
 | 4 | `max` | Max | Max (mantido em inglês) | Potência máxima, encadeamento completo com os modelos mais fortes |
 
-Os níveis valem para as três linhas. Na Studio V1 Max eles mapeiam para níveis de qualidade
+Os níveis valem para as três linhas. No Mesh S1 eles mapeiam para níveis de qualidade
 e duração da geração.
 
 **Como o esforço chega pela API** (ordem de precedência, da maior para a menor):
 
 1. Header `X-OpenMesh-Effort: deep`
 2. Campo `reasoning_effort` do corpo da requisição (mapeado: `low`→`instant`, `medium`→`balanced`, `high`→`deep`; valores do OpenMesh também aceitos)
-3. Sufixo no ID do modelo: `modal-m1.0-pro:deep`
+3. Sufixo no ID do modelo: `mesh-go:deep`
 4. Esforço padrão do perfil de roteamento
 
 Na saída, o esforço vira o controle do próprio provedor quando o modelo real tem um
@@ -222,7 +222,7 @@ Um disjuntor financeiro que intercepta **toda** requisição paga antes do envio
   custo real.
 - **Ação ao atingir o teto** (configurável):
   1. **Hard Stop:** bloqueia e mostra aviso claro ("Budget limit reached. Request blocked for safety.").
-  2. **Downgrade:** rebaixa a tarefa para Modal M1.0 Pro (APIs grátis ou Ignis).
+  2. **Downgrade:** rebaixa a tarefa para Mesh Go (APIs grátis ou Ignis).
 - **Alertas progressivos** em 50%, 80% e 100%, na UI e na CLI.
 - **Dashboard financeiro:** saldo/limite restante, gasto hoje, gasto no mês, custo médio por tarefa.
 - **Tabela de preços** por modelo e por tipo de mídia (por 1M tokens, por segundo de vídeo,
@@ -232,7 +232,7 @@ Um disjuntor financeiro que intercepta **toda** requisição paga antes do envio
 
 - **Modo Unificado (padrão):** mostra só o Modelo Virtual ativo + Nível de Esforço.
 - **Modo Transparente / Inspetor:** mostra em tempo real o provedor e o modelo real
-  (ex.: "Modal M1.0 Pro → NVIDIA NIM / Qwen-Coder"), cotas restantes, saúde e latência de
+  (ex.: "Mesh Go → NVIDIA NIM / Qwen-Coder"), cotas restantes, saúde e latência de
   cada provedor, status (Online, Rate Limit, Sem Saldo) e, no Desktop, VRAM/RAM/CPU do Ignis.
 - **Histórico de execuções:** data/hora, linha virtual, esforço, intenção, modelo real que
   respondeu, tentativas e fallbacks, motivo de cada troca, tokens de entrada e saída,
@@ -252,11 +252,11 @@ Claude Code usam). A mesma chave serve nos dois, enviada como `Authorization: Be
 
 | Rota | Descrição |
 |---|---|
-| `GET /v1/models` | Lista os Modelos Virtuais habilitados, com os campos dos dois formatos (`object`/`owned_by` e `type`/`display_name`). Cada item traz `openmesh.line` e `openmesh.efforts`. Opcionalmente (flag de config) lista também variantes com sufixo (`titan-t1-ultra:max`) para clientes que só permitem escolher o modelo |
+| `GET /v1/models` | Lista os Modelos Virtuais habilitados, com os campos dos dois formatos (`object`/`owned_by` e `type`/`display_name`). Cada item traz `openmesh.line` e `openmesh.efforts`. Opcionalmente (flag de config) lista também variantes com sufixo (`mesh-pro:max`) para clientes que só permitem escolher o modelo |
 | `POST /v1/chat/completions` | Chat no formato OpenAI, com streaming SSE. Respostas sempre com `model` = ID virtual |
 | `POST /v1/messages` | Chat no formato Anthropic, com streaming SSE (`message_start`, `content_block_*`, `message_delta`, `message_stop` e `ping`), tool use, imagens e `thinking`. `output_config.effort` (low/medium/high/max) e `thinking: disabled` viram nível de esforço |
 | `POST /v1/messages/count_tokens` | Estimativa de tokens de entrada (formato Anthropic) |
-| `POST /v1/media/jobs` | (Extensão OpenMesh) Cria job multimídia na Studio V1 Max |
+| `POST /v1/media/jobs` | (Extensão OpenMesh) Cria job multimídia no Mesh S1 |
 | `GET /v1/media/jobs/{id}` | Status e resultado do job |
 | `GET /openmesh/status` | Saúde, cotas e circuitos por provedor (Inspetor) |
 | `GET /openmesh/usage` | Histórico e custos (Pro) |
@@ -266,8 +266,7 @@ conversa não cabe no contexto dos modelos por trás, a resposta avisa o cliente
 (`context_length_exceeded` na OpenAI; `capability_rejected: prompt_too_long` na Anthropic).
 
 **Nomes de modelo de outros clientes.** O campo `model` aceita os IDs virtuais e também nomes
-mapeados em `server.modelAliases` (padrão: `claude-*haiku*` → Modal M1.0 Pro, `claude-*` → Titan
-T1 Ultra), para o Claude Code funcionar mesmo com os nomes que ele usa por padrão. A resposta
+mapeados em `server.modelAliases` (padrão: `claude-*haiku*` → Mesh Go, `claude-*` → Mesh Pro), para o Claude Code funcionar mesmo com os nomes que ele usa por padrão. A resposta
 sempre traz o ID virtual.
 
 ## 10. Plataformas
@@ -321,7 +320,7 @@ sincronizar perfis e travas entre os dois, ou manter tudo offline no Desktop.
 |---|---|---|
 | Código-fonte aberto (CLI / GitHub) | Sim | Núcleo auditável |
 | Roteamento básico BYOK | Sim, via arquivo/CLI | Sim, com interface visual |
-| Nomes virtuais (Modal, Titan, Studio) | Sim | Sim |
+| Nomes virtuais (Mesh Go, Mesh Pro, Mesh S1) | Sim | Sim |
 | Fallback básico + circuit breaker | Sim | Sim |
 | Ignis | Conexão com Ignis já instalado | Embutido e invisível, gerenciado pelo app |
 | Versão Web (site + chave na nuvem) | Não | Sim |
@@ -341,10 +340,10 @@ Licenças sugeridas: Core em MIT ou Apache-2.0. Ver [DECISIONS.md](./DECISIONS.m
 | O que o Ignis usa por baixo | "Gerencia Ollama" | llama.cpp (llama-server oficial); só reaproveita modelos do Ollama |
 | Plataformas do Ignis | Inclui Apple Silicon | Windows e Linux hoje; macOS ainda não |
 | Nome do produto | Em aberto (NexaRouter, OmniCore, Kora...) | **OpenMesh**, CLI `openmesh` / `om` |
-| Linha paga | Apex P1 Ultra, Prime X1 Pro, Titan Core 1.0... | **Titan T1 Ultra** |
-| Linha multimídia | Forma M1 Studio, Render V1 Ultra... | **Studio V1 Max** |
-| Nível 4 de esforço | Omni / Estúdio (multimodal) | **Max** (potência máxima). Multimodal virou a linha Studio V1 Max |
+| Linha paga | Apex P1 Ultra, Prime X1 Pro, Titan Core 1.0... | **Mesh Pro** |
+| Linha multimídia | Forma M1 Studio, Render V1 Ultra... | **Mesh S1** |
+| Nível 4 de esforço | Omni / Estúdio (multimodal) | **Max** (potência máxima). Multimodal virou a linha Mesh S1 |
 | Nomes PT dos níveis | Ágil, Padrão, Máximo... | Instant, Equilibrado, Profundo, Max |
-| Perfis virtuais | 1 (v2), 2 (v3) | **3** (Modal, Titan, Studio) |
+| Perfis virtuais | 1 (v2), 2 (v3) | **3** (Mesh Go, Mesh Pro, Mesh S1) |
 | Monetização | v1: só Desktop pago | v2: Web **e** Desktop no Pro, mesma licença |
 | Stateful Failover e histórico | Recurso geral (v3) | Exclusivos do Pro (negócios v2); Core tem fallback básico |

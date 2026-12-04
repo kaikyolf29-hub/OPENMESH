@@ -13,7 +13,7 @@ export interface CandidateContext {
   intent: Intent;
 }
 
-const FREE_LINE_MODEL: VirtualModelId = "modal-m1.0-pro";
+const FREE_LINE_MODEL: VirtualModelId = "mesh-go";
 
 function tierOf(config: OpenMeshConfig, credentialId: string): Candidate["tier"] | undefined {
   return config.credentials.find((c) => c.id === credentialId)?.tier;
@@ -79,7 +79,7 @@ function offlineFallback(
   list: PlannedCandidate[],
 ): PlannedCandidate[] {
   const free = config.profiles[FREE_LINE_MODEL];
-  if (!free || ctx.virtualModel === "studio-v1-max") return list;
+  if (!free || ctx.virtualModel === "mesh-s1") return list;
   const seen = new Set(list.map((c) => `${c.credentialId}\u0000${c.model}`));
   const local = free.candidates.filter((c) => c.enabled && tierOf(config, c.credential) === "local");
   // Prefer local models that fit the effort, then the rest.

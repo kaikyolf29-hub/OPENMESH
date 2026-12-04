@@ -11,7 +11,7 @@
 // ---------------------------------------------------------------------------
 
 /** The only model IDs clients ever see (docs/SPEC.md section 3). */
-export const VIRTUAL_MODEL_IDS = ["modal-m1.0-pro", "titan-t1-ultra", "studio-v1-max"] as const;
+export const VIRTUAL_MODEL_IDS = ["mesh-go", "mesh-pro", "mesh-s1"] as const;
 export type VirtualModelId = (typeof VIRTUAL_MODEL_IDS)[number];
 
 /** free = free cloud APIs + Ignis, frontier = the user's paid keys, studio = media/video/3D. */
@@ -246,7 +246,7 @@ export interface ProviderAdapter {
 
 export interface MediaJobRequest {
   kind: MediaKind;
-  /** Final prompt for the media provider (after the Studio text layer, when it ran). */
+  /** Final prompt for the media provider (after the Mesh S1 text layer, when it ran). */
   prompt: string;
   model: string;
   /** Provider parameters: duration, aspect ratio, output format (e.g. `glb`), seed... */
@@ -273,7 +273,7 @@ export interface MediaProviderAdapter {
   readonly tier: ProviderTier;
   readonly mediaKinds: readonly MediaKind[];
   /**
-   * True when the provider already understands free-form natural language well, so the Studio
+   * True when the provider already understands free-form natural language well, so the Mesh S1
    * text layer can be skipped (docs/SPEC.md section 3).
    */
   readonly understandsNaturalLanguage: boolean;

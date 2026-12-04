@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CONFIG_FILE_NAMES, configSchema, VIRTUAL_MODEL_IDS } from "@openmesh/core";
+import {
+  CONFIG_FILE_NAMES,
+  canonicalVirtualModelId,
+  configSchema,
+  LEGACY_VIRTUAL_MODEL_IDS,
+  migrateLegacyConfig,
+  VIRTUAL_MODEL_IDS,
+} from "@openmesh/core";
 import { parseDocument } from "yaml";
 import { CliError, hasErrorCode } from "./errors.js";
 
@@ -11,13 +18,15 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 function parsePath(key: string): string[] {
   const invalid = () => new CliError("cli.error.invalidKey", { key });
-  // Accept the official virtual ID as written in addition to a quoted bracket key.
-  const profile = VIRTUAL_MODEL_IDS.find(
+  // Accept the official virtual ID as written (legacy IDs too) in addition to a quoted bracket key.
+  const written = [...VIRTUAL_MODEL_IDS, ...Object.keys(LEGACY_VIRTUAL_MODEL_IDS)].find(
     (id) => key === `profiles.${id}` || key.startsWith(`profiles.${id}.`),
   );
-  const path = profile
-    ? `profiles[${JSON.stringify(profile)}]${key.slice("profiles.".length + profile.length)}`
-    : key;
+  const profile = written ? canonicalVirtualModelId(written) : undefined;
+  const path =
+    written && profile
+      ? `profiles[${JSON.stringify(profile)}]${key.slice("profiles.".length + written.length)}`
+      : key;
   const parts: string[] = [];
   let offset = 0;
   for (const token of path.matchAll(/(?:^|\.)([\w$-]+)|\[("(?:[^"\\]|\\.)*")\]/g)) {
@@ -104,13 +113,33 @@ export function parseConfigValue(raw: string): unknown {
   }
 }
 
+/** Renames legacy virtual model ids inside a YAML document, keeping its comments and layout. */
+function migrateYamlDocument(yaml: ReturnType<typeof parseDocument>): void {
+  for (const [legacy, id] of Object.entries(LEGACY_VIRTUAL_MODEL_IDS)) {
+    if (!yaml.hasIn(["profiles", legacy])) continue;
+    if (!yaml.hasIn(["profiles", id])) yaml.setIn(["profiles", id], yaml.getIn(["profiles", legacy], true));
+    yaml.deleteIn(["profiles", legacy]);
+  }
+  const aliases = yaml.getIn(["server", "modelAliases"]);
+  if (aliases && typeof aliases === "object" && "items" in aliases) {
+    const migrated = migrateLegacyConfig({ server: { modelAliases: yaml.toJS()?.server?.modelAliases } }) as {
+      server: { modelAliases: Record<string, unknown> };
+    };
+    for (const [pattern, target] of Object.entries(migrated.server.modelAliases)) {
+      if (yaml.getIn(["server", "modelAliases", pattern]) !== target) {
+        yaml.setIn(["server", "modelAliases", pattern], target);
+      }
+    }
+  }
+}
+
 export async function setConfigValue(directory: string, key: string, value: unknown): Promise<void> {
   const { path, source } = await configSource(directory);
   const yaml = path.endsWith(".json") ? undefined : parseDocument(source);
   let data: unknown;
   try {
     if (yaml?.errors.length) throw new Error();
-    data = (yaml ? yaml.toJS() : JSON.parse(source)) ?? {};
+    data = migrateLegacyConfig((yaml ? yaml.toJS() : JSON.parse(source)) ?? {});
   } catch {
     throw new CliError("cli.error.configInvalid");
   }
@@ -122,7 +151,10 @@ export async function setConfigValue(directory: string, key: string, value: unkn
   }
   getConfigValue(checked.data, key);
   // YAML's document API keeps neighboring comments. JSON keeps the original values and shape.
-  yaml?.setIn(segments, value);
+  if (yaml) {
+    migrateYamlDocument(yaml);
+    yaml.setIn(segments, value);
+  }
   const content = yaml ? String(yaml) : `${JSON.stringify(data, null, 2)}\n`;
   const temp = `${path}.${randomUUID()}.tmp`;
   await writeFile(temp, content, { flag: "wx", mode: 0o600 });

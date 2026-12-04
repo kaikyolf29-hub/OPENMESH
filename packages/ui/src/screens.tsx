@@ -230,7 +230,7 @@ function ProfileEditor({ data, client, act }: PageProps) {
     setProfile({ ...profile, candidates });
   };
   const providers = data.providers
-    .filter((provider) => id !== "modal-m1.0-pro" || provider.tier !== "paid")
+    .filter((provider) => id !== "mesh-go" || provider.tier !== "paid")
     .map(({ id, label }) => (
       <option key={id} value={id}>
         {label || id}
@@ -919,19 +919,19 @@ export function ConnectPage({ data, client, act }: PageProps) {
   const base = `http://127.0.0.1:${data.port}`;
   const token = key || "<OPENMESH_LOCAL_KEY>";
   const messages = [{ role: "user", content: t("ui.connect.samplePrompt") }];
-  const curlBody = JSON.stringify({ model: "modal-m1.0-pro", messages }).replaceAll("'", "'\\''");
+  const curlBody = JSON.stringify({ model: "mesh-go", messages }).replaceAll("'", "'\\''");
   const snippets: Record<string, string> = {
-    openai: `from openai import OpenAI\n\nclient = OpenAI(base_url="${base}/v1", api_key="${token}")\nclient.chat.completions.create(model="modal-m1.0-pro", messages=${JSON.stringify(messages)})`,
-    anthropic: `from anthropic import Anthropic\n\nclient = Anthropic(base_url="${base}", auth_token="${token}")\nclient.messages.create(model="titan-t1-ultra", max_tokens=256, messages=${JSON.stringify(messages)})`,
+    openai: `from openai import OpenAI\n\nclient = OpenAI(base_url="${base}/v1", api_key="${token}")\nclient.chat.completions.create(model="mesh-go", messages=${JSON.stringify(messages)})`,
+    anthropic: `from anthropic import Anthropic\n\nclient = Anthropic(base_url="${base}", auth_token="${token}")\nclient.messages.create(model="mesh-pro", max_tokens=256, messages=${JSON.stringify(messages)})`,
     claude:
       "export ANTHROPIC_BASE_URL=" +
       base +
       '\nexport ANTHROPIC_AUTH_TOKEN="' +
       token +
-      '"\nexport ANTHROPIC_MODEL=titan-t1-ultra\nexport ANTHROPIC_DEFAULT_HAIKU_MODEL=modal-m1.0-pro\nclaude',
-    cursor: t("ui.connect.cursorConfig", { url: `${base}/v1`, key: token, model: "modal-m1.0-pro" }),
+      '"\nexport ANTHROPIC_MODEL=mesh-pro\nexport ANTHROPIC_DEFAULT_HAIKU_MODEL=mesh-go\nclaude',
+    cursor: t("ui.connect.cursorConfig", { url: `${base}/v1`, key: token, model: "mesh-go" }),
     editorContinue:
-      "models:\n  - name: Modal M1.0 Pro\n    provider: openai\n    model: modal-m1.0-pro\n    apiBase: " +
+      "models:\n  - name: Mesh Go\n    provider: openai\n    model: mesh-go\n    apiBase: " +
       base +
       "/v1\n    apiKey: " +
       token,

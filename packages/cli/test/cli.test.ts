@@ -47,7 +47,7 @@ describe("OpenMesh CLI", () => {
     });
     expect(await cli(["models"])).toMatchObject({
       status: 0,
-      out: expect.stringContaining("Modal M1.0 Pro"),
+      out: expect.stringContaining("Mesh Go"),
     });
   });
 
@@ -77,24 +77,41 @@ describe("OpenMesh CLI", () => {
     expect(await cli(["config", "get", "server.port"])).toMatchObject({ status: 0, out: "11488\n" });
   });
 
-  it("reads and writes profile IDs and quoted keys that contain a dot", async () => {
+  it("moves a YAML profile saved under an old model id when it is changed", async () => {
+    const source = join(cwd, "openmesh.config.yaml");
+    await writeFile(
+      source,
+      "# Mine\nserver:\n  modelAliases:\n    claude-*: titan-t1-ultra\nprofiles:\n  modal-m1.0-pro:\n    mode: priority\n",
+    );
     expect(await cli(["config", "set", "profiles.modal-m1.0-pro.defaultEffort", "deep"])).toMatchObject({
       status: 0,
     });
-    expect(await cli(["config", "get", 'profiles["modal-m1.0-pro"].defaultEffort'])).toMatchObject({
+    const written = await readFile(source, "utf8");
+    expect(written).toContain("# Mine");
+    expect(written).not.toContain("modal-m1.0-pro");
+    expect(written).not.toContain("titan-t1-ultra");
+    expect(await cli(["config", "get", "profiles.mesh-go.mode"])).toMatchObject({ out: '"priority"\n' });
+    expect(await cli(["config", "get", "profiles.mesh-go.defaultEffort"])).toMatchObject({ out: '"deep"\n' });
+  });
+
+  it("reads and writes profile IDs and quoted keys that contain a dot", async () => {
+    expect(await cli(["config", "set", "profiles.mesh-go.defaultEffort", "deep"])).toMatchObject({
+      status: 0,
+    });
+    expect(await cli(["config", "get", 'profiles["mesh-go"].defaultEffort'])).toMatchObject({
       status: 0,
       out: '"deep"\n',
     });
     const alias = 'server.modelAliases["claude-custom.1"]';
-    expect(await cli(["config", "set", alias, "modal-m1.0-pro"])).toMatchObject({ status: 0 });
+    expect(await cli(["config", "set", alias, "mesh-go"])).toMatchObject({ status: 0 });
     expect(await cli(["config", "get", alias])).toMatchObject({
       status: 0,
-      out: '"modal-m1.0-pro"\n',
+      out: '"mesh-go"\n',
     });
     expect(await cli(["config", "set", 'server["__proto__"].host', "bad"])).toMatchObject({ status: 1 });
   });
 
-  it("routes Modal to a custom provider, shows the real model and keeps the API key out of logs", async () => {
+  it("routes Mesh Go to a custom provider, shows the real model and keeps the API key out of logs", async () => {
     const upstream = createServer((request, response) => {
       expect(request.url).toBe("/v1/chat/completions");
       expect(request.headers.authorization).toBe("Bearer test-proxy-key");
@@ -123,7 +140,7 @@ describe("OpenMesh CLI", () => {
               baseUrl: `http://127.0.0.1:${address.port}/v1`,
             },
           ],
-          profiles: { "modal-m1.0-pro": { candidates: [{ credential: "proxy", model: "proxy-model" }] } },
+          profiles: { "mesh-go": { candidates: [{ credential: "proxy", model: "proxy-model" }] } },
         }),
       );
       server = await startCliServer(cwd, loadConfig({ cwd, env }), () => {});
@@ -131,7 +148,7 @@ describe("OpenMesh CLI", () => {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          model: "modal-m1.0-pro",
+          model: "mesh-go",
           messages: [{ role: "user", content: "hello" }],
         }),
         signal: AbortSignal.timeout(5000),
@@ -139,7 +156,7 @@ describe("OpenMesh CLI", () => {
       expect(reply.status).toBe(200);
       expect(reply.headers.get("X-OpenMesh-Provider")).toBe("openai-compatible");
       expect(reply.headers.get("X-OpenMesh-Model")).toBe("proxy-model");
-      expect(await reply.json()).toMatchObject({ model: "modal-m1.0-pro" });
+      expect(await reply.json()).toMatchObject({ model: "mesh-go" });
       const status = await cli(["status"], { ...env, OPENMESH_PORT: String(server.port) });
       expect(status).toMatchObject({
         status: 0,
@@ -191,7 +208,7 @@ describe("OpenMesh CLI", () => {
               baseUrl: `http://127.0.0.1:${address.port}`,
             },
           ],
-          profiles: { "modal-m1.0-pro": { candidates: [{ credential: "ignis", model: "default" }] } },
+          profiles: { "mesh-go": { candidates: [{ credential: "ignis", model: "default" }] } },
         }),
       );
       server = await startCliServer(cwd, loadConfig({ cwd, env: {} }), () => {});
@@ -199,14 +216,14 @@ describe("OpenMesh CLI", () => {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          model: "modal-m1.0-pro",
+          model: "mesh-go",
           messages: [{ role: "user", content: "hello" }],
         }),
         signal: AbortSignal.timeout(5000),
       });
       expect(reply.headers.get("X-OpenMesh-Provider")).toBe("ignis");
       expect(reply.headers.get("X-OpenMesh-Model")).toBe("warm");
-      expect(await reply.json()).toMatchObject({ model: "modal-m1.0-pro" });
+      expect(await reply.json()).toMatchObject({ model: "mesh-go" });
       expect(await cli(["status"], { OPENMESH_PORT: String(server.port) })).toMatchObject({
         status: 0,
         out: expect.stringContaining("Last response: ignis / warm"),

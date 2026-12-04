@@ -23,7 +23,7 @@ it("fails closed for paid routing until the spending-cap implementation is conne
           { id: "paid", provider: "openai-compatible", tier: "paid", baseUrl: "http://127.0.0.1:1/v1" },
         ],
         profiles: {
-          "titan-t1-ultra": { mode: "direct", lockedModel: { credential: "paid", model: "any-model" } },
+          "mesh-pro": { mode: "direct", lockedModel: { credential: "paid", model: "any-model" } },
         },
       },
       env: { TEST_LOCAL: "local-auth-fixture" },
@@ -35,7 +35,7 @@ it("fails closed for paid routing until the spending-cap implementation is conne
     const response = await fetch(`${server.url}/v1/chat/completions`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer local-auth-fixture" },
-      body: JSON.stringify({ model: "titan-t1-ultra", messages: [{ role: "user", content: "Hi" }] }),
+      body: JSON.stringify({ model: "mesh-pro", messages: [{ role: "user", content: "Hi" }] }),
     });
     expect(response.status).toBe(402);
     expect(await response.json()).toMatchObject({ error: { code: "budget_blocked" } });

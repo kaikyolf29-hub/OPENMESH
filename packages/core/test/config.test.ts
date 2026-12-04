@@ -15,7 +15,7 @@ function dir(files: Record<string, string>): string {
 
 const minimal = {
   credentials: [{ id: "groq", provider: "groq", tier: "free", apiKeyEnv: "GROQ_API_KEY" }],
-  profiles: { "modal-m1.0-pro": { candidates: [{ credential: "groq", model: "some-model" }] } },
+  profiles: { "mesh-go": { candidates: [{ credential: "groq", model: "some-model" }] } },
 };
 
 afterEach(() => setLocale("en"));
@@ -36,10 +36,28 @@ describe("loadConfig", () => {
       env: {},
     });
     expect(source).toMatch(/openmesh\.config\.json$/);
-    const profile = config.profiles["modal-m1.0-pro"];
+    const profile = config.profiles["mesh-go"];
     expect(profile?.mode).toBe("auto");
     expect(profile?.defaultEffort).toBe("balanced");
     expect(profile?.candidates[0]?.enabled).toBe(true);
+  });
+
+  it("moves profiles and alias targets written with the old model ids to the new ids", () => {
+    const legacy = {
+      credentials: minimal.credentials,
+      server: { modelAliases: { "claude-*": "titan-t1-ultra:deep", "gpt-*": "mesh-go" } },
+      profiles: {
+        "modal-m1.0-pro": { defaultEffort: "deep", candidates: [{ credential: "groq", model: "old" }] },
+        "titan-t1-ultra": { mode: "priority" },
+        "mesh-pro": { mode: "auto" },
+      },
+    };
+    const { config } = loadConfig({ cwd: dir({ "openmesh.config.json": JSON.stringify(legacy) }), env: {} });
+    expect(config.profiles["mesh-go"]?.defaultEffort).toBe("deep");
+    expect(config.profiles["mesh-go"]?.candidates[0]?.model).toBe("old");
+    // When both ids are present, the new one wins.
+    expect(config.profiles["mesh-pro"]?.mode).toBe("auto");
+    expect(config.server.modelAliases).toEqual({ "claude-*": "mesh-pro:deep", "gpt-*": "mesh-go" });
   });
 
   it("loads YAML", () => {
@@ -74,7 +92,7 @@ describe("loadConfig", () => {
 
   it("rejects candidates pointing to unknown credentials, in the UI language", () => {
     setLocale("pt");
-    const bad = { profiles: { "titan-t1-ultra": { candidates: [{ credential: "nope", model: "m" }] } } };
+    const bad = { profiles: { "mesh-pro": { candidates: [{ credential: "nope", model: "m" }] } } };
     try {
       loadConfig({ cwd: dir({ "openmesh.config.json": JSON.stringify(bad) }), env: {} });
       expect.unreachable();
@@ -82,7 +100,7 @@ describe("loadConfig", () => {
       const e = err as ConfigError;
       expect(e.message).toMatch(/^Configuração inválida:/);
       expect(e.issues[0]).toEqual({
-        path: "profiles.titan-t1-ultra.candidates.0.credential",
+        path: "profiles.mesh-pro.candidates.0.credential",
         message: 'credencial desconhecida "nope"',
       });
     }
@@ -94,7 +112,7 @@ describe("loadConfig", () => {
         { id: "a", provider: "groq", tier: "free" },
         { id: "a", provider: "groq", tier: "free" },
       ],
-      profiles: { "modal-m1.0-pro": { mode: "direct" } },
+      profiles: { "mesh-go": { mode: "direct" } },
     };
     try {
       loadConfig({ cwd: dir({ "openmesh.config.json": JSON.stringify(bad) }), env: {} });
@@ -102,7 +120,7 @@ describe("loadConfig", () => {
     } catch (err) {
       const paths = (err as ConfigError).issues.map((i) => i.path);
       expect(paths).toContain("credentials.1.id");
-      expect(paths).toContain("profiles.modal-m1.0-pro.lockedModel");
+      expect(paths).toContain("profiles.mesh-go.lockedModel");
     }
   });
 
@@ -137,7 +155,7 @@ describe("loadConfig", () => {
   it("loads the example config shipped in the repo", () => {
     const { config } = loadConfig({ cwd: exampleDir, path: "openmesh.config.example.json", env: {} });
     expect(config.credentials.length).toBeGreaterThan(3);
-    expect(config.profiles["titan-t1-ultra"]?.mode).toBe("priority");
+    expect(config.profiles["mesh-pro"]?.mode).toBe("priority");
   });
 });
 

@@ -9,7 +9,7 @@ interface ou config, e sinalize no PR.
 | # | Decisão | Origem |
 |---|---|---|
 | D0 | Motor local se chama **Ignis** (os documentos antigos diziam "Iglis") | Kaiky |
-| D1 | Nomes oficiais: OpenMesh, CLI `openmesh`/`om`; modelos Modal M1.0 Pro, Titan T1 Ultra, Studio V1 Max; esforços instant/balanced/deep/max | Identidade oficial |
+| D1 | Nomes oficiais: OpenMesh, CLI `openmesh`/`om`; modelos Mesh Go, Mesh Pro, Mesh S1; esforços instant/balanced/deep/max | Identidade oficial |
 | D2 | Open Core: Core (CLI, servidor, fallback básico) grátis; Pro (Web + Desktop, Trava de Gastos, Stateful Failover, histórico/custos, Ignis embutido) com licença vitalícia | Modelo de negócios v2 |
 | D6 | Stack: TypeScript + pnpm/Turborepo, Hono, Drizzle (SQLite + Postgres), React/Vite, Tauri 2 | Este plano (ver ARCHITECTURE.md) |
 | D7 | Inglês é o idioma padrão; PT-BR completo; nada de texto fixo no código | Complemento i18n |
@@ -18,9 +18,10 @@ interface ou config, e sinalize no PR.
 | D13 | O Ignis roda **por dentro do OpenMesh Desktop, invisível** (`ignis-cli servir` embutido como sidecar); a pessoa não instala o Ignis separado. Mudanças necessárias no Ignis são pedidas por prompt ao chat do Ignis | Kaiky |
 | D14 | Voz local: avisar a licença não comercial do OmniVoice e oferecer opções de uso comercial, com interruptor "só uso comercial" | Kaiky |
 | D15 | A API do OpenMesh (local e chave `om-...` da nuvem) fala os dois formatos padrão: OpenAI (`/v1/chat/completions`) e Anthropic (`/v1/messages`), com a chave em `Authorization: Bearer` ou `x-api-key`, para plugar em qualquer cliente, inclusive o Claude Code | Kaiky |
-| D16 | Nomes `claude-*` são mapeados para modelos virtuais por `server.modelAliases` (padrão: Haiku → Modal M1.0 Pro, o resto → Titan T1 Ultra); a resposta sempre mostra o nome virtual | Este plano (F1-13) |
-| D17 | Levantamento de provedores aplicado sem esperar decisão: presets pagos na Titan, presets grátis extras na Modal, política de dados por provedor com o interruptor "só provedores que não treinam com meus dados", e Bedrock/Vertex/Azure na Etapa 3. Tudo dentro das 3 etapas | Kaiky |
+| D16 | Nomes `claude-*` são mapeados para modelos virtuais por `server.modelAliases` (padrão: Haiku → Mesh Go, o resto → Mesh Pro); a resposta sempre mostra o nome virtual | Este plano (F1-13) |
+| D17 | Levantamento de provedores aplicado sem esperar decisão: presets pagos no Mesh Pro, presets grátis extras no Mesh Go, política de dados por provedor com o interruptor "só provedores que não treinam com meus dados", e Bedrock/Vertex/Azure na Etapa 3. Tudo dentro das 3 etapas | Kaiky |
 | D18 | O esforço resolvido chega a cada adaptador e vira o controle nativo do provedor, só nos modelos que têm um: `reasoning_effort` na OpenAI (low/medium/high), `output_config.effort` na Anthropic (low/medium/high/max), `thinkingLevel` no Gemini 3 (LOW/HIGH). Documentos (PDF, texto) entram no contrato como parte própria: o provedor que lê recebe o arquivo, o que não lê recebe o texto ou um aviso. `strict` das ferramentas e do JSON Schema também fazem parte do contrato | Este plano (PR de contrato da Etapa 1) |
+| D19 | Modelos virtuais renomeados para nomes curtos: **Mesh Go** (`mesh-go`, antes Modal M1.0 Pro), **Mesh Pro** (`mesh-pro`, antes Titan T1 Ultra) e **Mesh S1** (`mesh-s1`, antes Studio V1 Max). "Max" ficou de fora para não confundir com o esforço `max`. Os IDs antigos continuam funcionando como apelido nas requisições, na config e nas configurações salvas do Desktop | Kaiky |
 
 ## Pendentes
 

@@ -5,7 +5,7 @@ import { getLocale, t } from "@openmesh/i18n";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import type { Credential } from "../contracts/index.js";
-import { type CredentialConfig, configSchema, type OpenMeshConfig } from "./schema.js";
+import { type CredentialConfig, configSchema, migrateLegacyConfig, type OpenMeshConfig } from "./schema.js";
 
 /** File names searched, in order, when no explicit path is given. */
 export const CONFIG_FILE_NAMES = [
@@ -121,7 +121,7 @@ export function loadConfig(options: LoadConfigOptions = {}): LoadedConfig {
 
   // Zod's own validation messages follow the UI language too.
   z.config(getLocale() === "pt" ? z.locales.pt() : z.locales.en());
-  const parsed = configSchema.safeParse(applyEnvOverrides(raw, env));
+  const parsed = configSchema.safeParse(applyEnvOverrides(migrateLegacyConfig(raw), env));
   if (!parsed.success) {
     const issues = formatIssues(parsed.error);
     const lines = issues.map((i) => `  ${t("config.invalidField", i)}`);

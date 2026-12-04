@@ -11,7 +11,7 @@ const threeFree = makeConfig({
     { id: "c", provider: "mock", tier: "free" },
   ],
   profiles: {
-    "modal-m1.0-pro": {
+    "mesh-go": {
       mode: "priority",
       candidates: [
         { credential: "a", model: "m-a" },
@@ -51,9 +51,7 @@ describe("router fallback", () => {
       "m-c": [{ chunks: textChunks("answer from c") }],
     });
     const router = routerWith(adapter);
-    const events = await collect(
-      router.route({ virtualModel: "modal-m1.0-pro", request: ask, effort: "balanced" }),
-    );
+    const events = await collect(router.route({ virtualModel: "mesh-go", request: ask, effort: "balanced" }));
 
     expect(adapter.calls.map((c) => c.model)).toEqual(["m-a", "m-b", "m-c"]);
     const start = events.find((e) => e.type === "start");
@@ -63,7 +61,7 @@ describe("router fallback", () => {
     expect(end?.type).toBe("end");
     if (end?.type === "end") {
       expect(end.record.status).toBe("ok");
-      expect(end.record.virtualModel).toBe("modal-m1.0-pro");
+      expect(end.record.virtualModel).toBe("mesh-go");
       expect(end.record.finalModel).toBe("m-c");
       expect(end.record.attempts.map((a) => a.outcome)).toEqual(["rate_limit", "server", "ok"]);
     }
@@ -76,9 +74,7 @@ describe("router fallback", () => {
       "m-a": [{ fail: 500 }, { chunks: textChunks("second try") }],
     });
     const router = routerWith(adapter, threeFree, { sameCandidateRetries: 1 });
-    const events = await collect(
-      router.route({ virtualModel: "modal-m1.0-pro", request: ask, effort: "balanced" }),
-    );
+    const events = await collect(router.route({ virtualModel: "mesh-go", request: ask, effort: "balanced" }));
     expect(adapter.calls.map((c) => c.model)).toEqual(["m-a", "m-a"]);
     expect(textOf(events)).toBe("second try");
   });
@@ -93,7 +89,7 @@ describe("router fallback", () => {
     const events: RouterEvent[] = [];
     await expect(async () => {
       for await (const e of router.route({
-        virtualModel: "modal-m1.0-pro",
+        virtualModel: "mesh-go",
         request: ask,
         effort: "balanced",
       }))
@@ -108,16 +104,16 @@ describe("router fallback", () => {
     const adapter = mockAdapter("mock", { "m-a": [{ fail: 429, headers: { "retry-after": "10" } }] });
     const config = makeConfig({
       credentials: [{ id: "a", provider: "mock", tier: "free" }],
-      profiles: { "modal-m1.0-pro": { candidates: [{ credential: "a", model: "m-a" }] } },
+      profiles: { "mesh-go": { candidates: [{ credential: "a", model: "m-a" }] } },
     });
     const router = routerWith(adapter, config, { clock });
     await expect(
-      collect(router.route({ virtualModel: "modal-m1.0-pro", request: ask, effort: "balanced" })),
+      collect(router.route({ virtualModel: "mesh-go", request: ask, effort: "balanced" })),
     ).rejects.toMatchObject({
       code: "all_failed",
     });
     const err = await collect(
-      router.route({ virtualModel: "modal-m1.0-pro", request: ask, effort: "balanced" }),
+      router.route({ virtualModel: "mesh-go", request: ask, effort: "balanced" }),
     ).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(RouterError);
     expect((err as RouterError).code).toBe("no_candidates");
@@ -132,7 +128,7 @@ describe("router fallback", () => {
         { id: "b", provider: "mock", tier: "paid" },
       ],
       profiles: {
-        "titan-t1-ultra": {
+        "mesh-pro": {
           mode: "direct",
           lockedModel: { credential: "b", model: "m-b" },
           candidates: [{ credential: "a", model: "m-a" }],
@@ -142,7 +138,7 @@ describe("router fallback", () => {
     const adapter = mockAdapter("mock", { "m-a": [{ chunks: textChunks("a") }], "m-b": [{ fail: 503 }] });
     const router = routerWith(adapter, config);
     await expect(
-      collect(router.route({ virtualModel: "titan-t1-ultra", request: ask, effort: "max" })),
+      collect(router.route({ virtualModel: "mesh-pro", request: ask, effort: "max" })),
     ).rejects.toMatchObject({
       code: "all_failed",
     });
@@ -156,8 +152,8 @@ describe("router fallback", () => {
         { id: "ignis", provider: "mock", tier: "local" },
       ],
       profiles: {
-        "modal-m1.0-pro": { candidates: [{ credential: "ignis", model: "qwen3-8b" }] },
-        "titan-t1-ultra": { candidates: [{ credential: "anthropic", model: "claude-x" }] },
+        "mesh-go": { candidates: [{ credential: "ignis", model: "qwen3-8b" }] },
+        "mesh-pro": { candidates: [{ credential: "anthropic", model: "claude-x" }] },
       },
     });
     const adapter = mockAdapter("mock", {
@@ -166,11 +162,11 @@ describe("router fallback", () => {
     });
     const router = routerWith(adapter, config);
     const events = await collect(
-      router.route({ virtualModel: "titan-t1-ultra", request: ask, effort: "balanced" }),
+      router.route({ virtualModel: "mesh-pro", request: ask, effort: "balanced" }),
     );
     expect(textOf(events)).toBe("local answer");
     const plan = buildCandidates(config, {
-      virtualModel: "titan-t1-ultra",
+      virtualModel: "mesh-pro",
       effort: "balanced",
       intent: "chat",
     });
@@ -183,10 +179,10 @@ describe("router fallback", () => {
   it("sets reasoning from the effort unless the request already says", async () => {
     const adapter = mockAdapter("mock", { "m-a": [{ chunks: textChunks("ok") }] });
     const router = routerWith(adapter);
-    await collect(router.route({ virtualModel: "modal-m1.0-pro", request: ask, effort: "instant" }));
-    await collect(router.route({ virtualModel: "modal-m1.0-pro", request: ask, effort: "deep" }));
+    await collect(router.route({ virtualModel: "mesh-go", request: ask, effort: "instant" }));
+    await collect(router.route({ virtualModel: "mesh-go", request: ask, effort: "deep" }));
     await collect(
-      router.route({ virtualModel: "modal-m1.0-pro", request: { ...ask, reasoning: false }, effort: "max" }),
+      router.route({ virtualModel: "mesh-go", request: { ...ask, reasoning: false }, effort: "max" }),
     );
     expect(adapter.calls.map((c) => c.request.reasoning)).toEqual([false, true, false]);
     // The resolved effort reaches the adapter, which maps it to the provider's own control.
@@ -201,7 +197,7 @@ describe("candidate planning", () => {
       { id: "ignis", provider: "mock", tier: "local" },
     ],
     profiles: {
-      "modal-m1.0-pro": {
+      "mesh-go": {
         mode: "auto",
         candidates: [
           { credential: "ignis", model: "small", efforts: ["instant"] },
@@ -215,7 +211,7 @@ describe("candidate planning", () => {
 
   it("puts candidates that name the intent first in auto mode", () => {
     const plan = buildCandidates(config, {
-      virtualModel: "modal-m1.0-pro",
+      virtualModel: "mesh-go",
       effort: "balanced",
       intent: "code",
     });
@@ -225,7 +221,7 @@ describe("candidate planning", () => {
 
   it("filters by effort and skips disabled candidates", () => {
     const plan = buildCandidates(config, {
-      virtualModel: "modal-m1.0-pro",
+      virtualModel: "mesh-go",
       effort: "instant",
       intent: "chat",
     });
@@ -240,8 +236,8 @@ describe("router hooks", () => {
       { id: "free", provider: "mock", tier: "free" },
     ],
     profiles: {
-      "titan-t1-ultra": { candidates: [{ credential: "paid", model: "big" }] },
-      "modal-m1.0-pro": { candidates: [{ credential: "free", model: "small" }] },
+      "mesh-pro": { candidates: [{ credential: "paid", model: "big" }] },
+      "mesh-go": { candidates: [{ credential: "free", model: "small" }] },
     },
   });
 
@@ -256,7 +252,7 @@ describe("router hooks", () => {
     const adapter = mockAdapter("mock", { big: [{ chunks: textChunks("no") }] });
     const router = routerWith(adapter, config, { hooks });
     await expect(
-      collect(router.route({ virtualModel: "titan-t1-ultra", request: ask, effort: "balanced" })),
+      collect(router.route({ virtualModel: "mesh-pro", request: ask, effort: "balanced" })),
     ).rejects.toMatchObject({
       code: "blocked",
     });
@@ -266,8 +262,7 @@ describe("router hooks", () => {
 
   it("downgrades to another virtual model's candidates, keeping the requested model in the record", async () => {
     const hooks: RouterHooks = {
-      beforeAttempt: async (ctx) =>
-        ctx.candidate.tier === "paid" ? { downgradeTo: "modal-m1.0-pro" } : "proceed",
+      beforeAttempt: async (ctx) => (ctx.candidate.tier === "paid" ? { downgradeTo: "mesh-go" } : "proceed"),
     };
     const adapter = mockAdapter("mock", {
       big: [{ chunks: textChunks("no") }],
@@ -275,12 +270,12 @@ describe("router hooks", () => {
     });
     const router = routerWith(adapter, config, { hooks });
     const events = await collect(
-      router.route({ virtualModel: "titan-t1-ultra", request: ask, effort: "balanced" }),
+      router.route({ virtualModel: "mesh-pro", request: ask, effort: "balanced" }),
     );
     expect(textOf(events)).toBe("cheap");
     const end = events.at(-1);
     expect(end?.type === "end" && end.record).toMatchObject({
-      virtualModel: "titan-t1-ultra",
+      virtualModel: "mesh-pro",
       budgetAction: "downgraded",
       finalModel: "small",
     });
@@ -303,7 +298,7 @@ describe("router hooks", () => {
     });
     const router = routerWith(adapter, config, { hooks });
     const events = await collect(
-      router.route({ virtualModel: "titan-t1-ultra", request: ask, effort: "balanced" }),
+      router.route({ virtualModel: "mesh-pro", request: ask, effort: "balanced" }),
     );
     expect(seenPartial).toBe("one two ");
     expect(events.some((e) => e.type === "switch")).toBe(true);
@@ -331,7 +326,7 @@ describe("router hooks", () => {
     });
     const router = routerWith(adapter, config, { hooks });
     const events = await collect(
-      router.route({ virtualModel: "titan-t1-ultra", request: ask, effort: "balanced" }),
+      router.route({ virtualModel: "mesh-pro", request: ask, effort: "balanced" }),
     );
     const calls = events.flatMap((e) =>
       e.type === "chunk" && e.chunk.type === "tool_call" ? [e.chunk] : [],
@@ -350,8 +345,8 @@ describe("review fixes", () => {
       { id: "free", provider: "mock", tier: "free" },
     ],
     profiles: {
-      "titan-t1-ultra": { candidates: [{ credential: "paid", model: "big" }] },
-      "modal-m1.0-pro": { candidates: [{ credential: "free", model: "small" }] },
+      "mesh-pro": { candidates: [{ credential: "paid", model: "big" }] },
+      "mesh-go": { candidates: [{ credential: "free", model: "small" }] },
     },
   });
 
@@ -375,7 +370,7 @@ describe("review fixes", () => {
     });
     const router = routerWith(adapter, config, { hooks });
     await expect(
-      collect(router.route({ virtualModel: "titan-t1-ultra", request: ask, effort: "balanced" })),
+      collect(router.route({ virtualModel: "mesh-pro", request: ask, effort: "balanced" })),
     ).rejects.toMatchObject({
       code: "stream_interrupted",
     });
@@ -401,7 +396,7 @@ describe("review fixes", () => {
     });
     const router = routerWith(adapter, config, { hooks });
     await expect(
-      collect(router.route({ virtualModel: "titan-t1-ultra", request: ask, effort: "balanced" })),
+      collect(router.route({ virtualModel: "mesh-pro", request: ask, effort: "balanced" })),
     ).rejects.toMatchObject({ code: "stream_interrupted" });
     expect(seen).toEqual([1, 2, 3]);
   });
@@ -420,7 +415,7 @@ describe("review fixes", () => {
     const router = routerWith(adapter, config, { hooks });
     router.quota.markExhausted("free", Date.now() + 60_000);
     await expect(
-      collect(router.route({ virtualModel: "titan-t1-ultra", request: ask, effort: "balanced" })),
+      collect(router.route({ virtualModel: "mesh-pro", request: ask, effort: "balanced" })),
     ).rejects.toMatchObject({ code: "stream_interrupted" });
     expect(adapter.calls.map((c) => c.model)).toEqual(["big"]);
   });
@@ -433,13 +428,13 @@ describe("review fixes", () => {
     clock.advance(60_000);
     expect(router.breaker.state("free")).toBe("half_open");
 
-    const gen = router.route({ virtualModel: "modal-m1.0-pro", request: ask, effort: "balanced" });
+    const gen = router.route({ virtualModel: "mesh-go", request: ask, effort: "balanced" });
     // The first route attempt fails (503) while probing; probe is settled by the failure.
     await expect(collect(gen)).rejects.toBeInstanceOf(RouterError);
     clock.advance(600_000);
     expect(router.breaker.state("free")).toBe("half_open");
 
-    const gen2 = router.route({ virtualModel: "modal-m1.0-pro", request: ask, effort: "balanced" });
+    const gen2 = router.route({ virtualModel: "mesh-go", request: ask, effort: "balanced" });
     const first = await gen2.next();
     expect(first.value).toMatchObject({ type: "start" });
     await gen2.return(undefined);
@@ -453,9 +448,7 @@ describe("router cancellation and timeouts", () => {
   it("treats a provider that never answers as a timeout and moves on", async () => {
     const adapter = mockAdapter("mock", { "m-a": [{ hang: true }], "m-b": [{ chunks: textChunks("b") }] });
     const router = routerWith(adapter, threeFree, { firstChunkTimeoutMs: 20 });
-    const events = await collect(
-      router.route({ virtualModel: "modal-m1.0-pro", request: ask, effort: "balanced" }),
-    );
+    const events = await collect(router.route({ virtualModel: "mesh-go", request: ask, effort: "balanced" }));
     expect(textOf(events)).toBe("b");
     const end = events.at(-1);
     expect(end?.type === "end" && end.record.attempts[0]?.outcome).toBe("timeout");
@@ -464,14 +457,14 @@ describe("router cancellation and timeouts", () => {
   it("rechecks the credential after waiting for a concurrency slot", async () => {
     const single = makeConfig({
       credentials: [{ id: "a", provider: "mock", tier: "free" }],
-      profiles: { "modal-m1.0-pro": { candidates: [{ credential: "a", model: "m-a" }] } },
+      profiles: { "mesh-go": { candidates: [{ credential: "a", model: "m-a" }] } },
     });
     const adapter = mockAdapter("mock", {
       "m-a": [{ fail: 429, headers: { "retry-after": "60" }, delayMs: 20 }, { chunks: textChunks("late") }],
     });
     const router = routerWith(adapter, single, { concurrencyFor: () => 1 });
     const run = () =>
-      collect(router.route({ virtualModel: "modal-m1.0-pro", request: ask, effort: "balanced" })).catch(
+      collect(router.route({ virtualModel: "mesh-go", request: ask, effort: "balanced" })).catch(
         (e: unknown) => e,
       );
     const [first, second] = await Promise.all([run(), run()]);
@@ -491,7 +484,7 @@ describe("router cancellation and timeouts", () => {
     await expect(
       collect(
         router.route({
-          virtualModel: "modal-m1.0-pro",
+          virtualModel: "mesh-go",
           request: ask,
           effort: "balanced",
           signal: controller.signal,
@@ -519,7 +512,7 @@ describe("router cancellation and timeouts", () => {
     await expect(
       collect(
         router.route({
-          virtualModel: "modal-m1.0-pro",
+          virtualModel: "mesh-go",
           request: ask,
           effort: "balanced",
           signal: controller.signal,
@@ -539,7 +532,7 @@ describe("router cancellation and timeouts", () => {
     await expect(
       collect(
         router.route({
-          virtualModel: "modal-m1.0-pro",
+          virtualModel: "mesh-go",
           request: ask,
           effort: "balanced",
           signal: controller.signal,
@@ -563,7 +556,7 @@ describe("router cancellation and timeouts", () => {
       },
     });
     await expect(
-      collect(router.route({ virtualModel: "modal-m1.0-pro", request: ask, effort: "balanced" })),
+      collect(router.route({ virtualModel: "mesh-go", request: ask, effort: "balanced" })),
     ).rejects.toMatchObject({ code: "stream_interrupted" });
     expect(records[0]?.status).toBe("failed");
     expect(records[0]?.attempts[0]?.usage).toEqual({ inputTokens: 12, outputTokens: 3 });
@@ -580,7 +573,7 @@ describe("router cancellation and timeouts", () => {
         },
       },
     });
-    const gen = router.route({ virtualModel: "modal-m1.0-pro", request: ask, effort: "balanced" });
+    const gen = router.route({ virtualModel: "mesh-go", request: ask, effort: "balanced" });
     expect((await gen.next()).value).toMatchObject({ type: "start" });
     expect((await gen.next()).value).toMatchObject({ type: "chunk" });
     await gen.return(undefined);

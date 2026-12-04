@@ -16,8 +16,8 @@ opcionais.
 
 - Produto **OpenMesh**; CLI `openmesh` e `om`.
 - Motor local **Ignis**. Nunca escreva "Iglis" (era um erro nos documentos antigos).
-- Modelos virtuais: `modal-m1.0-pro` (Modal M1.0 Pro), `titan-t1-ultra` (Titan T1 Ultra),
-  `studio-v1-max` (Studio V1 Max).
+- Modelos virtuais: `mesh-go` (Mesh Go), `mesh-pro` (Mesh Pro),
+  `mesh-s1` (Mesh S1).
 - Esforços: `instant`, `balanced`, `deep`, `max`.
 
 ## 3. Fonte da verdade do trabalho: issues do GitHub
@@ -82,7 +82,7 @@ longa, em ordem, e não é picado em issues menores (isso gasta limite à toa). 
   outra tarefa em andamento, comente na issue dela antes.
 - **Locales** (`packages/i18n/locales/*.json`): adicione chaves apenas no namespace da sua
   feature (`router.*`, `cli.*`, `budget.*`...), sem ponto dentro de uma chave (o ponto separa
-  níveis: use `virtualModel.modal`, não `virtualModel.modal-m1.0-pro`), mantenha a ordem alfabética das chaves e
+  níveis: use `virtualModel.go`, não `virtualModel.mesh-go`), mantenha a ordem alfabética das chaves e
   adicione sempre em `en.json` **e** `pt.json` no mesmo commit. Em conflito de merge, mantenha
   as duas versões.
 - **`pnpm-lock.yaml`**: em conflito, não edite à mão; faça merge da `main` e rode `pnpm install`.
