@@ -381,6 +381,25 @@ describe("review fixes", () => {
     expect(adapter.calls.map((c) => c.model)).toEqual(["big"]);
   });
 
+  it("does not resume on a replacement whose quota is exhausted", async () => {
+    const hooks: RouterHooks = {
+      onStreamFailure: async (ctx) => ({
+        candidate: { credentialId: "free", provider: "mock", model: "small", tier: "free" },
+        request: { ...(ctx.request as NormalizedChatRequest), model: "small" },
+      }),
+    };
+    const adapter = mockAdapter("mock", {
+      big: [{ chunks: textChunks("one two three"), failAfter: 1 }],
+      small: [{ chunks: textChunks("should not run") }],
+    });
+    const router = routerWith(adapter, config, { hooks });
+    router.quota.markExhausted("free", Date.now() + 60_000);
+    await expect(
+      collect(router.route({ virtualModel: "titan-t1-ultra", request: ask, effort: "balanced" })),
+    ).rejects.toMatchObject({ code: "stream_interrupted" });
+    expect(adapter.calls.map((c) => c.model)).toEqual(["big"]);
+  });
+
   it("gives back a half-open probe when the consumer closes the stream early", async () => {
     const clock = new FakeClock(0);
     const adapter = mockAdapter("mock", { small: [{ fail: 503 }, { chunks: textChunks("a b c d") }] });

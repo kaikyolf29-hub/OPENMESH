@@ -481,6 +481,15 @@ export class Router {
     while (true) {
       const started = this.clock.now();
       const attemptCredentialId = credential.id;
+      // A replacement goes through the same availability checks as any candidate: quota, then circuit.
+      if (resumed && this.quota.isExhausted(attemptCredentialId)) {
+        return {
+          ok: false,
+          failure: { kind: "rate_limit", code: "quota_exhausted" },
+          streamed,
+          cancelled: false,
+        };
+      }
       if (resumed && !this.breaker.tryAcquire(attemptCredentialId)) {
         return {
           ok: false,

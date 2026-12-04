@@ -321,6 +321,8 @@ export function createApp(options: AppOptions): Hono {
       let usage: TokenUsage | undefined;
       try {
         for await (const ev of events) {
+          // The end record sums every attempt, including one that failed before a switch.
+          if (ev.type === "end" && ev.record.usage) usage = ev.record.usage;
           if (ev.type !== "chunk") continue;
           const chunk = ev.chunk;
           if (chunk.type === "text") text += chunk.text;
@@ -379,6 +381,7 @@ export function createApp(options: AppOptions): Hono {
               return;
             }
             const ev = next.value;
+            if (ev.type === "end" && ev.record.usage) usage = ev.record.usage;
             if (ev.type !== "chunk") continue;
             const chunk = ev.chunk;
             if (!sentRole && chunk.type !== "usage" && chunk.type !== "done") {

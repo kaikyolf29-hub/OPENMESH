@@ -5,6 +5,7 @@
 import { setLocale } from "@openmesh/i18n";
 import OpenAI from "openai";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { NormalizedChatRequest } from "../src/contracts/index.js";
 import { silentLogger } from "../src/logging/index.js";
 import { type RunningServer, startServer } from "../src/server/index.js";
 import { makeConfig, mockAdapter, textChunks } from "./helpers.js";
@@ -253,6 +254,56 @@ describe("server auth and failures", () => {
         credentials: { id: string; circuit: { state: string } }[];
       };
       expect(status.credentials[0]).toMatchObject({ id: "only", circuit: { state: "open" } });
+    } finally {
+      await s.close();
+    }
+  });
+
+  it("reports the usage of every attempt after a mid-stream provider switch", async () => {
+    const usage = { type: "usage" as const, usage: { inputTokens: 10, outputTokens: 5 } };
+    const switching = mockAdapter("mock", {
+      big: [{ chunks: [{ type: "text", text: "one " }, usage, { type: "text", text: "two" }], failAfter: 2 }],
+      small: [{ chunks: textChunks("two") }],
+    });
+    const cfg = makeConfig({
+      credentials: [
+        { id: "paid", provider: "mock", tier: "paid" },
+        { id: "free", provider: "mock", tier: "free" },
+      ],
+      profiles: { "titan-t1-ultra": { candidates: [{ credential: "paid", model: "big" }] } },
+    });
+    const s = await startServer({
+      config: cfg,
+      env: {},
+      port: 0,
+      host: "127.0.0.1",
+      adapters: [switching],
+      logger: silentLogger,
+      hooks: {
+        onStreamFailure: async (ctx) => ({
+          candidate: { credentialId: "free", provider: "mock", model: "small", tier: "free" },
+          request: { ...(ctx.request as NormalizedChatRequest), model: "small" },
+        }),
+      },
+    });
+    try {
+      const c = new OpenAI({ baseURL: `${s.url}/v1`, apiKey: "x", maxRetries: 0 });
+      const done = await c.chat.completions.create({
+        model: "titan-t1-ultra",
+        messages: [{ role: "user", content: "x" }],
+      });
+      expect(done.choices[0]?.message.content).toBe("one two");
+      expect(done.usage).toMatchObject({ prompt_tokens: 20, completion_tokens: 10 });
+
+      const stream = await c.chat.completions.create({
+        model: "titan-t1-ultra",
+        messages: [{ role: "user", content: "x" }],
+        stream: true,
+        stream_options: { include_usage: true },
+      });
+      let streamed: OpenAI.CompletionUsage | undefined | null;
+      for await (const part of stream) if (part.usage) streamed = part.usage;
+      expect(streamed).toMatchObject({ prompt_tokens: 20, completion_tokens: 10 });
     } finally {
       await s.close();
     }
