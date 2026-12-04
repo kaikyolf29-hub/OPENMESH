@@ -1,5 +1,6 @@
 import type {
   Credential,
+  Effort,
   NormalizedChatRequest,
   NormalizedChunk,
   ProviderAdapter,
@@ -39,6 +40,10 @@ export interface OpenAIWireAdapterOptions {
   defaultBaseUrl?: string;
   fetch?: FetchLike;
   maxTokensField?: "max_tokens" | "max_completion_tokens";
+  /** The server reads PDFs as `file` parts, for every model or per model (see `ToWireOptions`). */
+  documents?: boolean | ((model: string) => boolean);
+  /** Maps the OpenMesh effort to `reasoning_effort` for one model; undefined leaves it out. */
+  reasoningEffort?: (model: string, effort: Effort) => string | undefined;
   /** Builds auth headers. Default: `Authorization: Bearer <secret>` when there is a secret. */
   authHeaders?: (secret: string | undefined) => Record<string, string>;
   /** Last chance to adjust the body for one provider (e.g. Ignis `chat_template_kwargs`). */
@@ -100,6 +105,8 @@ export function createOpenAIWireAdapter(options: OpenAIWireAdapterOptions): Prov
       const wire = toOpenAIChatBody(req, {
         stream: true,
         ...(options.maxTokensField ? { maxTokensField: options.maxTokensField } : {}),
+        ...(options.documents ? { documents: options.documents } : {}),
+        ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
       }) as Record<string, unknown>;
       const body = options.transformBody ? options.transformBody(wire, req, cred) : wire;
       const res = await doFetch(joinUrl(baseUrl(cred), "chat/completions"), {

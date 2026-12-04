@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  anthropicEffort,
   createAnthropicAdapter,
   LruCache,
   readAnthropicRateLimitHeaders,
@@ -112,6 +113,98 @@ describe("Anthropic request conversion", () => {
       maxTokens: 1025,
     });
     expect(body.thinking).toEqual({ type: "enabled", budget_tokens: 1024 });
+  });
+});
+
+describe("Anthropic effort, strict tools and documents", () => {
+  it("sends the effort to models that have the control", () => {
+    const effortOf = (model: string, effort: "instant" | "balanced" | "deep" | "max") =>
+      toAnthropicRequest({ model, messages: [], effort }).output_config?.effort;
+    expect(
+      ["instant", "balanced", "deep", "max"].map((e) => effortOf("claude-opus-5-5", e as never)),
+    ).toEqual(["low", "medium", "high", "max"]);
+    expect(effortOf("claude-sonnet-4-6", "deep")).toBe("high");
+    // Opus 4.5 has effort but no `max` level; older models have no effort at all.
+    expect(effortOf("claude-opus-4-5-20251101", "max")).toBe("high");
+    expect(effortOf("claude-sonnet-4-5", "deep")).toBeUndefined();
+    expect(anthropicEffort("claude-haiku-4-5", "instant")).toBeUndefined();
+    expect(toAnthropicRequest({ model: "claude-opus-5-5", messages: [] }).output_config).toBeUndefined();
+  });
+
+  it("keeps the effort next to a structured output format", () => {
+    const body = toAnthropicRequest({
+      model: "claude-opus-5-5",
+      messages: [],
+      effort: "instant",
+      responseFormat: { type: "json_schema", schema: { type: "object" } },
+    });
+    expect(body.output_config).toEqual({
+      effort: "low",
+      format: { type: "json_schema", schema: { type: "object" } },
+    });
+  });
+
+  it("passes strict tool use through", () => {
+    const body = toAnthropicRequest({
+      model: "claude-opus-5-5",
+      messages: [],
+      tools: [
+        { name: "a", parameters: { type: "object" }, strict: true },
+        { name: "b", parameters: { type: "object" } },
+      ],
+    });
+    expect(body.tools?.map((t) => ("strict" in t ? t.strict : undefined))).toEqual([true, undefined]);
+  });
+
+  it("sends PDFs and text files as document blocks, also inside tool results", () => {
+    const pdf = {
+      type: "document",
+      mediaType: "application/pdf",
+      data: "JVBERi0=",
+      name: "report.pdf",
+    } as const;
+    const body = toAnthropicRequest({
+      model: "claude-opus-5-5",
+      messages: [
+        {
+          role: "user",
+          content: [
+            pdf,
+            { type: "document", mediaType: "text/csv", data: Buffer.from("a,b\n1,2").toString("base64") },
+            { type: "document", mediaType: "application/zip", data: "UEsDBA==" },
+            { type: "text", text: "Read these." },
+          ],
+        },
+        { role: "assistant", content: null, toolCalls: [{ id: "toolu_1", name: "Read", arguments: "{}" }] },
+        { role: "tool", toolCallId: "toolu_1", content: [pdf] },
+      ],
+    });
+    expect(body.messages[0]?.content).toEqual([
+      {
+        type: "document",
+        title: "report.pdf",
+        source: { type: "base64", media_type: "application/pdf", data: "JVBERi0=" },
+      },
+      { type: "document", source: { type: "text", media_type: "text/plain", data: "a,b\n1,2" } },
+      {
+        type: "text",
+        text: '[Content of type "document application/zip" was left out: the model answering this request cannot read it.]',
+      },
+      { type: "text", text: "Read these." },
+    ]);
+    expect(body.messages[2]?.content).toEqual([
+      {
+        type: "tool_result",
+        tool_use_id: "toolu_1",
+        content: [
+          {
+            type: "document",
+            title: "report.pdf",
+            source: { type: "base64", media_type: "application/pdf", data: "JVBERi0=" },
+          },
+        ],
+      },
+    ]);
   });
 });
 

@@ -127,6 +127,10 @@ interface RouterHooks {
 `NormalizedChatRequest` usa o formato OpenAI como base, com campos extras para o que
 Anthropic e Gemini têm e a OpenAI não (blocos de system, cache hints). Cada adaptador converte
 de/para o seu formato nativo. Essa normalização é o que torna o Stateful Failover possível.
+O roteador coloca o esforço resolvido em `effort` a cada tentativa, e o adaptador o traduz para o
+controle do provedor quando o modelo tem um (DECISIONS D18). Documentos (`ContentPart` do tipo
+`document`, em base64) seguem como arquivo para quem lê PDF (OpenAI, Anthropic, Gemini) e viram
+texto ou um aviso curto para quem não lê, sem derrubar a requisição.
 
 ## 5. Fluxo de uma requisição de chat
 

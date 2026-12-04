@@ -15,6 +15,7 @@ import type {
   TokenUsage,
   ToolDefinition,
 } from "../contracts/index.js";
+import { omittedContentNote } from "../providers/shared/content.js";
 import type { RouteRequest } from "../router/index.js";
 
 const cacheControl = z.unknown().optional();
@@ -104,6 +105,7 @@ const tool = z
     // Server tools (web search, code execution...) have a `type` and no `input_schema`.
     input_schema: z.record(z.string(), z.unknown()).optional(),
     type: z.string().optional(),
+    strict: z.boolean().optional(),
   })
   .loose();
 
@@ -140,15 +142,6 @@ export const countTokensBodySchema = messagesBodySchema.partial({ max_tokens: tr
 
 type Block = z.output<typeof block>;
 
-/**
- * What the model sees in place of content the normalized format cannot carry yet (PDFs, files,
- * block types added to the Messages API later). Failing the request instead would break an agent
- * session for good: Claude Code keeps a PDF it read in every later request.
- */
-export function omittedContentNote(contentType: string): string {
-  return `[Content of type "${contentType}" was left out: the model answering this request cannot read it.]`;
-}
-
 function hasCache(blocks: readonly { cache_control?: unknown }[]): boolean {
   return blocks.some((b) => b.cache_control !== undefined && b.cache_control !== null);
 }
@@ -159,12 +152,22 @@ function imagePart(b: z.output<typeof imageBlock>): ContentPart {
   return { type: "image", url };
 }
 
-/** Plain-text documents become text; other documents (PDF...) become a note for the model. */
-function documentText(b: z.output<typeof documentBlock>): string {
+/**
+ * Base64 documents (PDFs...) travel as document parts, which each adapter sends the way its provider
+ * reads them; plain-text sources become text. URL and Files API sources point to storage other
+ * providers cannot reach, so they become a note for the model.
+ */
+function documentPart(b: z.output<typeof documentBlock>): ContentPart {
   const source = b.source as { type: string; data?: unknown; media_type?: unknown };
-  if (source.type === "text" && typeof source.data === "string") return source.data;
+  if (source.type === "text" && typeof source.data === "string") return { type: "text", text: source.data };
+  if (source.type === "base64" && typeof source.data === "string" && typeof source.media_type === "string") {
+    const part: ContentPart = { type: "document", mediaType: source.media_type, data: source.data };
+    const title = (b as { title?: unknown }).title;
+    if (typeof title === "string" && title !== "") part.name = title;
+    return part;
+  }
   const media = typeof source.media_type === "string" ? source.media_type : source.type;
-  return omittedContentNote(`document ${media}`);
+  return { type: "text", text: omittedContentNote(`document ${media}`) };
 }
 
 function partsOf(blocks: readonly Block[]): ContentPart[] {
@@ -172,8 +175,7 @@ function partsOf(blocks: readonly Block[]): ContentPart[] {
   for (const b of blocks) {
     if (b.type === "text") parts.push({ type: "text", text: (b as { text: string }).text });
     else if (b.type === "image") parts.push(imagePart(b as z.output<typeof imageBlock>));
-    else if (b.type === "document")
-      parts.push({ type: "text", text: documentText(b as z.output<typeof documentBlock>) });
+    else if (b.type === "document") parts.push(documentPart(b as z.output<typeof documentBlock>));
     else parts.push({ type: "text", text: omittedContentNote(b.type) });
   }
   return parts;
@@ -279,6 +281,7 @@ export function toRouteRequestFromMessages(body: MessagesBody, effort?: Effort):
     if (!t.input_schema) continue;
     const def: ToolDefinition = { name: t.name, parameters: t.input_schema };
     if (t.description) def.description = t.description;
+    if (t.strict !== undefined) def.strict = t.strict;
     tools.push(def);
   }
   if (tools.length) req.tools = tools;

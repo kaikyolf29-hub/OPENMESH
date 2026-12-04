@@ -122,6 +122,10 @@ e duração da geração.
 3. Sufixo no ID do modelo: `modal-m1.0-pro:deep`
 4. Esforço padrão do perfil de roteamento
 
+Na saída, o esforço vira o controle do próprio provedor quando o modelo real tem um
+(`reasoning_effort` na OpenAI, `effort` na Anthropic, nível de raciocínio no Gemini 3). Nos
+outros, ele só escolhe os candidatos e liga ou desliga o raciocínio.
+
 ## 5. Roteamento
 
 Para cada requisição, o roteador:

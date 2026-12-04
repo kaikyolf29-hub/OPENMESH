@@ -281,7 +281,11 @@ export class Router {
           }
 
           attemptNo++;
-          const request: NormalizedChatRequest = { ...input.request, model: candidate.model };
+          const request: NormalizedChatRequest = {
+            ...input.request,
+            model: candidate.model,
+            effort: input.effort,
+          };
           if (request.reasoning === undefined) {
             const reasoning = reasoningFor(input.effort);
             if (reasoning !== undefined) request.reasoning = reasoning;

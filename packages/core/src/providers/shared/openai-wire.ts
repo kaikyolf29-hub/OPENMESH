@@ -8,6 +8,7 @@
 import type {
   ChatMessage,
   ContentPart,
+  Effort,
   FinishReason,
   NormalizedChatRequest,
   NormalizedChunk,
@@ -17,6 +18,7 @@ import type {
 } from "../../contracts/index.js";
 import { parseDuration } from "../../resilience/backoff.js";
 import { quotaResetAt } from "../../resilience/quota.js";
+import { documentFallbackText, isPdf, omittedContentNote } from "./content.js";
 
 // ---------------------------------------------------------------------------
 // Wire types (only the fields OpenMesh reads or writes)
@@ -25,7 +27,9 @@ import { quotaResetAt } from "../../resilience/quota.js";
 export type OpenAIContentPart =
   | { type: "text"; text: string }
   | { type: "image_url"; image_url: { url: string; detail?: "low" | "high" | "auto" } }
-  | { type: "input_audio"; input_audio: { data: string; format: "wav" | "mp3" } };
+  | { type: "input_audio"; input_audio: { data: string; format: "wav" | "mp3" } }
+  /** https://developers.openai.com/api/docs/guides/file-inputs (Chat Completions takes PDFs here). */
+  | { type: "file"; file: { file_data?: string; file_id?: string; filename?: string } };
 
 export interface OpenAIToolCall {
   id: string;
@@ -113,7 +117,19 @@ export interface OpenAIStreamChunk {
 // Normalized -> wire
 // ---------------------------------------------------------------------------
 
-function partToWire(part: ContentPart): OpenAIContentPart {
+export interface WireContentOptions {
+  /**
+   * The server reads PDFs sent as `file` parts (OpenAI itself). Off for most OpenAI-compatible
+   * servers, which get the document's text or a note instead.
+   */
+  documents?: boolean;
+}
+
+function partToWire(
+  part: ContentPart,
+  role: ChatMessage["role"],
+  options: WireContentOptions,
+): OpenAIContentPart {
   switch (part.type) {
     case "text":
       return { type: "text", text: part.text };
@@ -124,14 +140,31 @@ function partToWire(part: ContentPart): OpenAIContentPart {
       };
     case "audio":
       return { type: "input_audio", input_audio: { data: part.data, format: part.format } };
+    case "document":
+      // Only user messages take file parts; tool and system messages take text alone.
+      if (options.documents && role === "user" && isPdf(part)) {
+        return {
+          type: "file",
+          file: {
+            file_data: `data:${part.mediaType};base64,${part.data}`,
+            filename: part.name ?? "document.pdf",
+          },
+        };
+      }
+      return { type: "text", text: documentFallbackText(part) };
   }
 }
 
+/** Converts one message with default options (no `file` parts). Safe to pass to `Array.map`. */
 export function messageToWire(message: ChatMessage): OpenAIMessage {
+  return messageToWireWith(message, {});
+}
+
+export function messageToWireWith(message: ChatMessage, options: WireContentOptions): OpenAIMessage {
   const content =
     message.content === null || typeof message.content === "string"
       ? message.content
-      : message.content.map(partToWire);
+      : message.content.map((part) => partToWire(part, message.role, options));
   const out: OpenAIMessage = { role: message.role, content };
   if (message.name) out.name = message.name;
   if (message.role === "assistant" && message.toolCalls?.length) {
@@ -149,22 +182,36 @@ export function toolsToWire(tools: readonly ToolDefinition[]): OpenAITool[] {
   return tools.map((tool) => {
     const fn: OpenAITool["function"] = { name: tool.name, parameters: tool.parameters };
     if (tool.description) fn.description = tool.description;
+    if (tool.strict !== undefined) fn.strict = tool.strict;
     return { type: "function", function: fn };
   });
 }
 
 export interface ToWireOptions {
   stream?: boolean;
+  /**
+   * The server reads PDFs as `file` parts: for every model (true) or for the models this returns
+   * true for (PDF input needs a vision model on OpenAI). Others get the text or a note.
+   */
+  documents?: boolean | ((model: string) => boolean);
   /** OpenAI's own API wants `max_completion_tokens`; most compatible servers still want `max_tokens`. */
   maxTokensField?: "max_tokens" | "max_completion_tokens";
+  /**
+   * The `reasoning_effort` to send for this model and OpenMesh effort, or undefined to leave it
+   * out (models without the control, or servers that reject it).
+   */
+  reasoningEffort?: (model: string, effort: Effort) => string | undefined;
 }
 
 /** Builds an OpenAI Chat Completions body from a normalized request. `extra` fields pass through. */
 export function toOpenAIChatBody(req: NormalizedChatRequest, options: ToWireOptions = {}): OpenAIChatBody {
+  const documents =
+    typeof options.documents === "function" ? options.documents(req.model) : options.documents === true;
+  const content: WireContentOptions = { documents };
   const body: OpenAIChatBody = {
     ...(req.extra ?? {}),
     model: req.model,
-    messages: req.messages.map(messageToWire),
+    messages: req.messages.map((m) => messageToWireWith(m, content)),
   };
   if (options.stream) {
     body.stream = true;
@@ -181,19 +228,21 @@ export function toOpenAIChatBody(req: NormalizedChatRequest, options: ToWireOpti
   if (req.temperature !== undefined) body.temperature = req.temperature;
   if (req.topP !== undefined) body.top_p = req.topP;
   if (req.stop?.length) body.stop = req.stop;
-  if (req.responseFormat?.type === "json_schema") {
-    // Keep what the client asked for (name, strict, description) when the request came in OpenAI format.
-    const original = (req.extra?.response_format as { json_schema?: Record<string, unknown> } | undefined)
-      ?.json_schema;
+  const format = req.responseFormat;
+  if (format?.type === "json_schema") {
     const jsonSchema: { name: string; schema?: unknown; strict?: boolean; description?: string } = {
-      name: typeof original?.name === "string" ? original.name : "response",
-      schema: req.responseFormat.schema,
+      name: format.name ?? "response",
+      schema: format.schema,
     };
-    if (typeof original?.strict === "boolean") jsonSchema.strict = original.strict;
-    if (typeof original?.description === "string") jsonSchema.description = original.description;
+    if (format.strict !== undefined) jsonSchema.strict = format.strict;
+    if (format.description !== undefined) jsonSchema.description = format.description;
     body.response_format = { type: "json_schema", json_schema: jsonSchema };
-  } else if (req.responseFormat) {
-    body.response_format = req.responseFormat;
+  } else if (format) {
+    body.response_format = format;
+  }
+  if (req.effort && options.reasoningEffort) {
+    const effort = options.reasoningEffort(req.model, req.effort);
+    if (effort !== undefined) body.reasoning_effort = effort;
   }
   return body;
 }
@@ -201,6 +250,8 @@ export function toOpenAIChatBody(req: NormalizedChatRequest, options: ToWireOpti
 // ---------------------------------------------------------------------------
 // Wire -> normalized (requests, used by the server)
 // ---------------------------------------------------------------------------
+
+const DATA_URL = /^data:([^;,]+);base64,(.*)$/s;
 
 function partFromWire(part: OpenAIContentPart): ContentPart {
   switch (part.type) {
@@ -213,6 +264,16 @@ function partFromWire(part: OpenAIContentPart): ContentPart {
     }
     case "input_audio":
       return { type: "audio", data: part.input_audio.data, format: part.input_audio.format };
+    case "file": {
+      const match = DATA_URL.exec(part.file.file_data ?? "");
+      if (match?.[1] && match[2] !== undefined) {
+        const out: ContentPart = { type: "document", mediaType: match[1], data: match[2] };
+        if (part.file.filename) out.name = part.file.filename;
+        return out;
+      }
+      // A `file_id` points into OpenAI's own file storage, which other providers cannot reach.
+      return { type: "text", text: omittedContentNote("file") };
+    }
   }
 }
 
