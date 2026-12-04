@@ -57,9 +57,18 @@ const ruleSchema = z
 const rulesSchema = z.array(ruleSchema).max(100);
 
 /**
+ * Most input tokens one image can cost at any provider we know: gpt-4o-mini's tile pricing
+ * (2,833 + 8 x 5,667) tops OpenAI's table, above 36,000 for patch-based models at original detail.
+ * https://developers.openai.com/api/docs/guides/images-vision#calculating-costs
+ * shortcut: one bound for every model over-reserves for vision requests; a per-model table would
+ * free that room. Overshoot is released at settlement either way.
+ */
+export const IMAGE_TOKEN_BOUND = 48_200;
+
+/**
  * Upper bound of a request's input tokens, used to admit it under a hard cap: byte-level
  * tokenizers never produce more tokens than UTF-8 bytes, whatever the language. Files count by
- * their size and an image as 1,600 tokens (high detail); tool and output schemas are included.
+ * their size and an image as IMAGE_TOKEN_BOUND; tool and output schemas are included.
  * Overshoot is released at settlement.
  */
 export function estimateInputTokens(request: NormalizedChatRequest): number {
@@ -67,7 +76,7 @@ export function estimateInputTokens(request: NormalizedChatRequest): number {
   const part = (p: ContentPart): number => {
     if (p.type === "text") return bytes(p.text);
     if (p.type === "document" || p.type === "audio") return Math.ceil((p.data.length * 3) / 4);
-    return 1600;
+    return IMAGE_TOKEN_BOUND;
   };
   let tokens = 0;
   for (const m of request.messages) {

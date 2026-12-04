@@ -181,6 +181,15 @@ describe("cost accounting (review fixes)", () => {
     }
   });
 
+  it("reserves for an image at least the most any documented model charges", () => {
+    const image = estimateInputTokens({
+      model: "gpt-6-astra",
+      messages: [{ role: "user", content: [{ type: "image", url: "https://example.test/a.png" }] }],
+    });
+    // gpt-6-astra at original detail: 30,000 patches x 1.2; gpt-4o-mini tiles: 2,833 + 8 x 5,667.
+    expect(image).toBeGreaterThanOrEqual(Math.max(36_000, 2_833 + 8 * 5_667));
+  });
+
   it("counts a structured-output schema as input", () => {
     const messages = [{ role: "user" as const, content: "hi" }];
     const schema = {
