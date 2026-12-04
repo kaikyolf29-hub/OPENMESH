@@ -14,7 +14,8 @@
     {
       "binding": "DB",
       "database_name": "openmesh",
-      "database_id": "c09c3a79-5a46-40de-9fd0-3b7a40a88089",
+      // Local dev only; scripts/deploy-cloud.mjs puts the real id of the token's account here.
+      "database_id": "openmesh-local",
       "migrations_dir": "migrations"
     }
   ],
