@@ -1,0 +1,967 @@
+import { ArrowDown, ArrowUp, Copy, Link2, Trash2 } from "lucide-react";
+import { type FormEvent, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { PageProps } from "./dashboard.js";
+import {
+  type Budget,
+  type CatalogModel,
+  efforts,
+  intents,
+  type ModelId,
+  modelIds,
+  type ProviderEntry,
+  type RouteCandidate,
+  type RouteProfile,
+  type Tier,
+  type UsageReport,
+} from "./desktop-client.js";
+
+const tiers = ["free", "paid", "local"] as const;
+const providerNames = [
+  "openai-compatible",
+  "ignis",
+  "ollama",
+  "groq",
+  "nvidia-nim",
+  "google-ai-studio",
+  "openrouter-free",
+  "cerebras",
+  "mistral-experiment",
+  "cloudflare-workers-ai",
+  "sambanova",
+  "zai-flash",
+  "openai",
+  "anthropic",
+  "gemini",
+  "meshy",
+  "higgsfield",
+  "runway",
+];
+const emptyProfile: RouteProfile = { mode: "auto", defaultEffort: "balanced", candidates: [] };
+const get = (data: FormData, field: string) => String(data.get(field) ?? "").trim();
+const editableProfile = (profile: RouteProfile) => ({
+  ...profile,
+  candidates: profile.candidates.map((candidate) => ({ ...candidate, key: crypto.randomUUID() })),
+});
+
+export function ProvidersPage({ data, client, act }: PageProps) {
+  const { t } = useTranslation();
+  const [editing, setEditing] = useState<ProviderEntry>();
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const label = get(values, "label");
+    const provider = get(values, "provider");
+    const id = editing?.id ?? get(values, "id").toLowerCase();
+    const tier = get(values, "tier") as Tier;
+    const baseUrl = get(values, "baseUrl");
+    const secret = get(values, "secret");
+    if (
+      await act(() =>
+        client.run("save_provider", {
+          id,
+          label,
+          provider,
+          tier,
+          ...(baseUrl && { baseUrl }),
+          ...(secret && { secret }),
+        }),
+      )
+    ) {
+      form.reset();
+      setEditing(undefined);
+    }
+  }
+  return (
+    <div className="mesh-stack">
+      <section className="mesh-panel">
+        <h2>{t("ui.nav.providers")}</h2>
+        <ul className="mesh-record-list">
+          {data.providers.map((row) => (
+            <li key={row.id}>
+              <button type="button" className="mesh-text-button" onClick={() => setEditing(row)}>
+                {row.label || row.id}
+              </button>
+              <small>{row.hasSecret ? t("ui.provider.keySaved") : t(`ui.provider.${row.tier}`)}</small>
+              <button
+                type="button"
+                className="mesh-icon-button"
+                aria-label={t("ui.action.remove")}
+                onClick={() => void act(() => client.run("remove_provider", { id: row.id }))}
+              >
+                <Trash2 size={16} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+        <form className="mesh-form" key={editing?.id ?? "new"} onSubmit={(event) => void save(event)}>
+          <label>
+            {t("ui.provider.id")}
+            <input
+              name="id"
+              required
+              pattern="[a-z0-9][a-z0-9._-]*"
+              defaultValue={editing?.id}
+              readOnly={!!editing}
+            />
+          </label>
+          <label>
+            {t("ui.provider.label")}
+            <input name="label" required defaultValue={editing?.label} />
+          </label>
+          <label>
+            {t("ui.provider.preset")}
+            <select name="provider" defaultValue={editing?.provider ?? "openai-compatible"}>
+              {providerNames.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t("ui.provider.tier")}
+            <select name="tier" defaultValue={editing?.tier ?? "free"}>
+              {tiers.map((tier) => (
+                <option key={tier} value={tier}>
+                  {t(`ui.provider.${tier}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t("ui.provider.baseUrl")}
+            <input type="url" name="baseUrl" defaultValue={editing?.baseUrl} />
+          </label>
+          <label>
+            {t("ui.provider.key")}
+            <input type="password" name="secret" autoComplete="new-password" />
+          </label>
+          <div className="mesh-actions">
+            <button type="submit" className="mesh-primary">
+              {t(editing ? "ui.action.save" : "ui.action.add")}
+            </button>
+            {editing && (
+              <button type="button" onClick={() => setEditing(undefined)}>
+                {t("ui.action.add")}
+              </button>
+            )}
+          </div>
+        </form>
+      </section>
+      <ProfileEditor {...{ data, client, act }} />
+    </div>
+  );
+}
+
+function ProfileEditor({ data, client, act }: PageProps) {
+  const { t } = useTranslation();
+  const [id, setId] = useState<ModelId>(modelIds[0]);
+  const [profile, setProfile] = useState(() => editableProfile(data.profiles[id] ?? emptyProfile));
+  const change = (index: number, patch: Partial<RouteCandidate>) =>
+    setProfile({
+      ...profile,
+      candidates: profile.candidates.map((candidate, position) =>
+        position === index ? { ...candidate, ...patch } : candidate,
+      ),
+    });
+  const move = (from: number, to: number) => {
+    const candidates = [...profile.candidates];
+    const [item] = candidates.splice(from, 1);
+    if (item) candidates.splice(to, 0, item);
+    setProfile({ ...profile, candidates });
+  };
+  const providers = data.providers.map(({ id, label }) => (
+    <option key={id} value={id}>
+      {label || id}
+    </option>
+  ));
+  const canSave =
+    profile.mode === "direct"
+      ? !!profile.lockedModel?.credential && !!profile.lockedModel?.model
+      : profile.candidates.every((item) => item.credential && item.model);
+  return (
+    <section className="mesh-panel">
+      <h2>{t("ui.profile.title")}</h2>
+      <div className="mesh-form">
+        <label>
+          {t("ui.overview.route")}
+          <select
+            value={id}
+            onChange={(event) => {
+              const next = event.target.value as ModelId;
+              setId(next);
+              setProfile(editableProfile(data.profiles[next] ?? emptyProfile));
+            }}
+          >
+            {modelIds.map((model) => (
+              <option key={model} value={model}>
+                {model}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {t("ui.profile.mode")}
+          <select
+            value={profile.mode}
+            onChange={(event) => setProfile({ ...profile, mode: event.target.value as RouteProfile["mode"] })}
+          >
+            {(["auto", "priority", "direct"] as const).map((mode) => (
+              <option key={mode} value={mode}>
+                {t(`ui.profile.${mode}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {t("ui.overview.effort")}
+          <select
+            value={profile.defaultEffort}
+            onChange={(event) =>
+              setProfile({ ...profile, defaultEffort: event.target.value as RouteProfile["defaultEffort"] })
+            }
+          >
+            {efforts.map((effort) => (
+              <option key={effort} value={effort}>
+                {t(`effort.${effort}.label`)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {profile.mode === "direct" ? (
+        <div className="mesh-form">
+          <label>
+            {t("ui.overview.provider")}
+            <select
+              value={profile.lockedModel?.credential ?? ""}
+              onChange={(event) =>
+                setProfile({
+                  ...profile,
+                  lockedModel: { credential: event.target.value, model: profile.lockedModel?.model ?? "" },
+                })
+              }
+            >
+              <option value="">{t("ui.profile.selectProvider")}</option>
+              {providers}
+            </select>
+          </label>
+          <label>
+            {t("ui.profile.candidate")}
+            <input
+              value={profile.lockedModel?.model ?? ""}
+              onChange={(event) =>
+                setProfile({
+                  ...profile,
+                  lockedModel: {
+                    credential: profile.lockedModel?.credential ?? "",
+                    model: event.target.value,
+                  },
+                })
+              }
+            />
+          </label>
+        </div>
+      ) : (
+        <div className="mesh-stack">
+          {profile.candidates.map((candidate, index) => (
+            <div className="mesh-grid-row" key={candidate.key}>
+              <select
+                aria-label={t("ui.overview.provider")}
+                value={candidate.credential}
+                onChange={(event) => change(index, { credential: event.target.value })}
+              >
+                <option value="">{t("ui.profile.selectProvider")}</option>
+                {providers}
+              </select>
+              <input
+                aria-label={t("ui.profile.candidate")}
+                value={candidate.model}
+                onChange={(event) => change(index, { model: event.target.value })}
+              />
+              <select
+                aria-label={t("ui.profile.intent")}
+                value={candidate.intents?.[0] ?? ""}
+                onChange={(event) =>
+                  change(index, {
+                    intents: event.target.value ? [event.target.value as (typeof intents)[number]] : [],
+                  })
+                }
+              >
+                <option value="">{t("ui.usage.allIntents")}</option>
+                {intents.map((intent) => (
+                  <option key={intent} value={intent}>
+                    {intent}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label={t("ui.overview.effort")}
+                value={candidate.efforts?.[0] ?? ""}
+                onChange={(event) =>
+                  change(index, {
+                    efforts: event.target.value ? [event.target.value as (typeof efforts)[number]] : [],
+                  })
+                }
+              >
+                <option value="">{t("ui.usage.allEfforts")}</option>
+                {efforts.map((effort) => (
+                  <option key={effort} value={effort}>
+                    {t(`effort.${effort}.label`)}
+                  </option>
+                ))}
+              </select>
+              <label className="mesh-switch">
+                <input
+                  type="checkbox"
+                  checked={candidate.enabled}
+                  onChange={(event) => change(index, { enabled: event.target.checked })}
+                />
+                <span>{t("ui.profile.enabled")}</span>
+              </label>
+              <div className="mesh-actions">
+                <button
+                  type="button"
+                  aria-label={t("ui.action.moveUp")}
+                  className="mesh-icon-button"
+                  disabled={index === 0}
+                  onClick={() => move(index, index - 1)}
+                >
+                  <ArrowUp size={15} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={t("ui.action.moveDown")}
+                  className="mesh-icon-button"
+                  disabled={index + 1 === profile.candidates.length}
+                  onClick={() => move(index, index + 1)}
+                >
+                  <ArrowDown size={15} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={t("ui.action.remove")}
+                  className="mesh-icon-button"
+                  onClick={() =>
+                    setProfile({
+                      ...profile,
+                      candidates: profile.candidates.filter((_, position) => position !== index),
+                    })
+                  }
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() =>
+              setProfile({
+                ...profile,
+                candidates: [
+                  ...profile.candidates,
+                  { credential: "", model: "", enabled: true, key: crypto.randomUUID() },
+                ],
+              })
+            }
+          >
+            {t("ui.profile.add")}
+          </button>
+        </div>
+      )}
+      <button
+        type="button"
+        className="mesh-primary"
+        disabled={!canSave}
+        onClick={() =>
+          void act(() =>
+            client.run("save_profile", {
+              id,
+              profile: {
+                ...profile,
+                candidates: profile.candidates.map(({ key: _, ...candidate }) => candidate),
+              },
+            }),
+          )
+        }
+      >
+        {t("ui.action.save")}
+      </button>
+    </section>
+  );
+}
+
+export function CatalogPage({ data, client, act }: PageProps) {
+  const { t } = useTranslation();
+  const [source, setSource] = useState<CatalogModel["source"]>("catalog");
+  const [term, setTerm] = useState("");
+  const [query, setQuery] = useState("");
+  const [commercial, setCommercial] = useState(false);
+  const [noTraining, setNoTraining] = useState(false);
+  const [models, setModels] = useState<CatalogModel[]>([]);
+  const [error, setError] = useState(false);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(false);
+    void client
+      .run("list_catalog", { source, search: query })
+      .then((newModels) => {
+        if (active) setModels(newModels);
+      })
+      .catch(() => {
+        if (active) setError(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [client, source, query]);
+  const visible = models.filter((model) => !commercial || model.commercialUse === true);
+  return (
+    <div className="mesh-stack">
+      <section className="mesh-panel">
+        <h2>{t("ui.nav.catalog")}</h2>
+        <form
+          className="mesh-toolbar"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setQuery(term);
+          }}
+        >
+          <select
+            aria-label={t("ui.catalog.source")}
+            value={source}
+            onChange={(event) => setSource(event.target.value as CatalogModel["source"])}
+          >
+            <option value="catalog">{t("ui.catalog.source")}</option>
+            <option value="hf">{t("ui.catalog.hf")}</option>
+            <option value="local">{t("ui.catalog.local")}</option>
+          </select>
+          <input
+            aria-label={t("ui.catalog.modelSearch")}
+            placeholder={t("ui.catalog.modelSearch")}
+            value={term}
+            onChange={(event) => setTerm(event.target.value)}
+          />
+          <button type="submit">{t("ui.action.apply")}</button>
+        </form>
+        <label className="mesh-switch">
+          <input
+            type="checkbox"
+            checked={commercial}
+            onChange={(event) => setCommercial(event.target.checked)}
+          />
+          <span>{t("ui.catalog.commercial")}</span>
+        </label>
+        {loading ? (
+          <p>{t("ui.common.loading")}</p>
+        ) : error ? (
+          <p>{t("ui.common.error")}</p>
+        ) : visible.length === 0 ? (
+          <p>{t("ui.catalog.empty")}</p>
+        ) : (
+          <ul className="mesh-record-list">
+            {visible.map((model) => (
+              <li key={model.id}>
+                <span>{model.name}</span>
+                <small>
+                  {model.license ?? t("ui.catalog.unknownLicense")}
+                  {model.commercialUse === false ? ` · ${t("ui.catalog.notCommercial")}` : ""}
+                </small>
+                {model.installed ? (
+                  <span className="mesh-chip">{t("ui.catalog.installed")}</span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void act(async () => {
+                        await client.run("install_model", {
+                          id: model.id,
+                          source,
+                          ...(model.detail && { detail: model.detail }),
+                        });
+                        setModels(await client.run("list_catalog", { source, search: query }));
+                      })
+                    }
+                  >
+                    {t("ui.action.download")}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section className="mesh-panel">
+        <h2>{t("ui.nav.providers")}</h2>
+        <label className="mesh-switch">
+          <input
+            type="checkbox"
+            checked={noTraining}
+            onChange={(event) => setNoTraining(event.target.checked)}
+          />
+          <span>{t("ui.catalog.noTraining")}</span>
+        </label>
+        <ul className="mesh-record-list">
+          {data.providers
+            .filter((provider) => !noTraining || provider.training === "no")
+            .map((provider) => (
+              <li key={provider.id}>
+                <span>{provider.label || provider.id}</span>
+                <small>
+                  {t(
+                    provider.training === "no"
+                      ? "ui.provider.trainingNo"
+                      : provider.training === "yes"
+                        ? "ui.provider.trainingYes"
+                        : provider.training === "depends"
+                          ? "ui.provider.depends"
+                          : "ui.common.unknown",
+                  )}
+                </small>
+                {provider.prototypeOnly && <small>{t("ui.provider.prototype")}</small>}
+                {provider.termsUrl?.startsWith("https://") && (
+                  <a href={provider.termsUrl} target="_blank" rel="noreferrer">
+                    {t("ui.catalog.terms")}
+                  </a>
+                )}
+              </li>
+            ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+export function HistoryPage({ data, client }: Omit<PageProps, "act">) {
+  const { t, i18n } = useTranslation();
+  const [report, setReport] = useState<UsageReport>();
+  const [period, setPeriod] = useState("30");
+  const [provider, setProvider] = useState("");
+  const [failure, setFailure] = useState(false);
+  useEffect(() => {
+    if (!data.inspector) return;
+    let active = true;
+    void client
+      .run("usage", undefined)
+      .then((usage) => {
+        if (active) setReport(usage);
+      })
+      .catch(() => {
+        if (active) setFailure(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [client, data.inspector]);
+  if (!data.inspector || failure) return <div className="mesh-panel">{t("ui.common.unavailable")}</div>;
+  if (!report) return <p>{t("ui.common.loading")}</p>;
+  const isPt = i18n.language === "pt";
+  const locale = isPt ? "pt-BR" : "en-US";
+  const multiplier = isPt && report.usdToBrl ? report.usdToBrl : 1;
+  const currency = Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: isPt && report.usdToBrl ? "BRL" : "USD",
+    maximumFractionDigits: 4,
+  });
+  const money = (micros?: number) =>
+    micros === undefined ? t("ui.common.unknown") : currency.format((micros * multiplier) / 1_000_000);
+  const rows = report.records.filter(
+    (row) => row.at >= Date.now() - Number(period) * 86_400_000 && (!provider || row.provider === provider),
+  );
+  const sum = (key: "costMicros" | "savedMicros") => rows.reduce((total, row) => total + (row[key] ?? 0), 0);
+  const total = Math.max(sum("costMicros"), sum("savedMicros"), 1);
+  return (
+    <section className="mesh-panel">
+      <div className="mesh-toolbar">
+        <label>
+          {t("ui.usage.period")}
+          <select value={period} onChange={(event) => setPeriod(event.target.value)}>
+            <option value="1">{t("ui.usage.lastDay")}</option>
+            <option value="30">{t("ui.usage.lastMonth")}</option>
+          </select>
+        </label>
+        <label>
+          {t("ui.overview.provider")}
+          <select value={provider} onChange={(event) => setProvider(event.target.value)}>
+            <option value="">{t("ui.usage.all")}</option>
+            {[...new Set(report.records.map((row) => row.provider))].map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="mesh-cost-chart">
+        {(["costMicros", "savedMicros"] as const).map((key) => (
+          <div key={key}>
+            <strong>{t(key === "costMicros" ? "ui.usage.cost" : "ui.usage.saved")}</strong>
+            <span>{money(sum(key))}</span>
+            <meter
+              min={0}
+              max={total}
+              value={sum(key)}
+              aria-label={t(key === "costMicros" ? "ui.usage.cost" : "ui.usage.saved")}
+            />
+          </div>
+        ))}
+      </div>
+      {rows.length === 0 ? (
+        <p>{t("ui.common.empty")}</p>
+      ) : (
+        <ul className="mesh-record-list">
+          {rows.map((row) => (
+            <li key={row.id}>
+              <details>
+                <summary>
+                  <time dateTime={new Date(row.at).toISOString()}>
+                    {new Date(row.at).toLocaleString(locale)}
+                  </time>
+                  <span>{row.provider}</span>
+                  <span>{row.realModel}</span>
+                  <span>{money(row.costMicros)}</span>
+                </summary>
+                <dl className="mesh-metrics">
+                  <div>
+                    <dt>{t("ui.overview.route")}</dt>
+                    <dd>{row.model}</dd>
+                  </div>
+                  <div>
+                    <dt>{t("ui.overview.effort")}</dt>
+                    <dd>{t(`effort.${row.effort}.label`)}</dd>
+                  </div>
+                  <div>
+                    <dt>{t("ui.overview.latency")}</dt>
+                    <dd>{`${String(row.latencyMs)} ms`}</dd>
+                  </div>
+                </dl>
+                {!!row.attempts?.length && (
+                  <ul>
+                    {row.attempts.map((attempt, index) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: Attempts form an immutable, ordered log with possible repeats.
+                      <li key={index}>
+                        {attempt.provider +
+                          " / " +
+                          attempt.model +
+                          " · " +
+                          attempt.outcome +
+                          " · " +
+                          attempt.latencyMs +
+                          " ms"}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </details>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+export function BudgetPage({ data, client, act }: PageProps) {
+  const { t, i18n } = useTranslation();
+  const [budget, setBudget] = useState<Budget>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!data.inspector) return;
+    let active = true;
+    void client
+      .run("budget", undefined)
+      .then((next) => {
+        if (active) setBudget(next);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [client, data.inspector]);
+  if (!data.inspector || failed) return <div className="mesh-panel">{t("ui.common.unavailable")}</div>;
+  if (!budget) return <p>{t("ui.common.loading")}</p>;
+  const formatted = Intl.NumberFormat(i18n.language === "pt" ? "pt-BR" : "en-US", {
+    style: "currency",
+    currency: "USD",
+  }).format(budget.usedMicros / 1_000_000);
+  return (
+    <section className="mesh-panel mesh-stack">
+      <strong>{t("ui.budget.used", { amount: formatted })}</strong>
+      <meter
+        aria-label={t("ui.budget.limit")}
+        min={0}
+        max={Math.max(budget.limitMicros, 1)}
+        value={Math.min(budget.usedMicros, budget.limitMicros)}
+      />
+      <form
+        className="mesh-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void act(() => client.run("save_budget", budget));
+        }}
+      >
+        <label>
+          {t("ui.budget.limit")}
+          <input
+            type="number"
+            min="0.01"
+            step="0.01"
+            required
+            value={budget.limitMicros / 1_000_000}
+            onChange={(event) =>
+              setBudget({ ...budget, limitMicros: Math.round(Number(event.target.value) * 1_000_000) })
+            }
+          />
+        </label>
+        <label>
+          {t("ui.budget.period")}
+          <select
+            value={budget.period}
+            onChange={(event) =>
+              setBudget({ ...budget, period: event.target.value === "day" ? "day" : "month" })
+            }
+          >
+            <option value="day">{t("ui.budget.daily")}</option>
+            <option value="month">{t("ui.budget.monthly")}</option>
+          </select>
+        </label>
+        <label>
+          {t("ui.budget.action")}
+          <select
+            value={budget.action}
+            onChange={(event) =>
+              setBudget({ ...budget, action: event.target.value === "stop" ? "stop" : "downgrade" })
+            }
+          >
+            <option value="stop">{t("ui.budget.stop")}</option>
+            <option value="downgrade">{t("ui.budget.downgrade")}</option>
+          </select>
+        </label>
+        <button type="submit" className="mesh-primary">
+          {t("ui.action.save")}
+        </button>
+      </form>
+    </section>
+  );
+}
+
+export function ConnectPage({ data, client, act }: PageProps) {
+  const { t } = useTranslation();
+  const [key, setKey] = useState("");
+  const [selected, setSelected] = useState("openai");
+  const [copied, setCopied] = useState(false);
+  const base = `http://127.0.0.1:${data.port}`;
+  const token = key || "<OPENMESH_LOCAL_KEY>";
+  const snippets: Record<string, string> = {
+    openai:
+      'from openai import OpenAI\n\nclient = OpenAI(base_url="' +
+      base +
+      '/v1", api_key="' +
+      token +
+      '")\nclient.chat.completions.create(model="modal-m1.0-pro", messages=[{"role": "user", "content": "Hello"}])',
+    anthropic:
+      'from anthropic import Anthropic\n\nclient = Anthropic(base_url="' +
+      base +
+      '", auth_token="' +
+      token +
+      '")\nclient.messages.create(model="titan-t1-ultra", max_tokens=256, messages=[{"role": "user", "content": "Hello"}])',
+    claude:
+      "export ANTHROPIC_BASE_URL=" +
+      base +
+      '\nexport ANTHROPIC_AUTH_TOKEN="' +
+      token +
+      '"\nexport ANTHROPIC_MODEL=titan-t1-ultra\nexport ANTHROPIC_DEFAULT_HAIKU_MODEL=modal-m1.0-pro\nclaude',
+    cursor: `Base URL: ${base}/v1\nAPI key: ${token}\nModel: modal-m1.0-pro`,
+    editorContinue:
+      "models:\n  - name: Modal M1.0 Pro\n    provider: openai\n    model: modal-m1.0-pro\n    apiBase: " +
+      base +
+      "/v1\n    apiKey: " +
+      token,
+    curl:
+      "curl " +
+      base +
+      '/v1/chat/completions -H "Authorization: Bearer ' +
+      token +
+      '" -H "Content-Type: application/json" -d \'{"model":"modal-m1.0-pro","messages":[{"role":"user","content":"Hello"}]}\'',
+  };
+  const copy = (text: string) => {
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => setCopied(true))
+      .catch(() => setCopied(false));
+  };
+  return (
+    <div className="mesh-stack">
+      <section className="mesh-panel">
+        <div className="mesh-section-title">
+          <h2>{t(`ui.connect.${data.hasLocalKey ? "keyActive" : "keyNone"}`)}</h2>
+          <Link2 size={20} aria-hidden="true" />
+        </div>
+        {!key && (
+          <div className="mesh-actions">
+            <button
+              type="button"
+              className="mesh-primary"
+              onClick={() =>
+                void act(async () => {
+                  const result = await client.run("generate_local_key", undefined);
+                  setKey(result.key);
+                })
+              }
+            >
+              {t("ui.action.generate")}
+            </button>
+            {data.hasLocalKey && (
+              <button type="button" onClick={() => void act(() => client.run("revoke_local_key", undefined))}>
+                {t("ui.action.revoke")}
+              </button>
+            )}
+          </div>
+        )}
+        {!!key && (
+          <div className="mesh-key">
+            <p>{t("ui.connect.keyOnce")}</p>
+            <code>{key}</code>
+            <div className="mesh-actions">
+              <button type="button" onClick={() => copy(key)}>
+                {t("ui.action.copy")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setKey("");
+                  setCopied(false);
+                }}
+              >
+                {t("ui.action.dismiss")}
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+      <section className="mesh-panel mesh-stack">
+        <p>{t("ui.connect.instructions")}</p>
+        <dl className="mesh-metrics">
+          <div>
+            <dt>{t("ui.connect.openaiUrl")}</dt>
+            <dd>
+              <code>{`${base}/v1`}</code>
+            </dd>
+          </div>
+          <div>
+            <dt>{t("ui.connect.anthropicUrl")}</dt>
+            <dd>
+              <code>{base}</code>
+            </dd>
+          </div>
+        </dl>
+        <label>
+          {t("ui.connect.client")}
+          <select
+            value={selected}
+            onChange={(event) => {
+              setSelected(event.target.value);
+              setCopied(false);
+            }}
+          >
+            {Object.keys(snippets).map((name) => (
+              <option key={name} value={name}>
+                {t(`ui.connect.${name}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <pre className="mesh-code">
+          <code>{snippets[selected]}</code>
+        </pre>
+        <button type="button" onClick={() => copy(snippets[selected] ?? "")}>
+          <Copy size={17} aria-hidden="true" />
+          {t(copied ? "ui.connect.copied" : "ui.action.copy")}
+        </button>
+      </section>
+    </div>
+  );
+}
+
+export function SettingsPage({ data, client, act }: PageProps) {
+  const { t } = useTranslation();
+  const [port, setPort] = useState(data.port);
+  const [license, setLicense] = useState("");
+  const action = data.online ? "restart" : "start";
+  return (
+    <div className="mesh-stack">
+      <section className="mesh-panel">
+        <h2>{t("ui.overview.endpoint")}</h2>
+        <form
+          className="mesh-toolbar"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void act(() => client.run("server_control", { action, port }));
+          }}
+        >
+          <label>
+            {t("ui.overview.port")}
+            <input
+              type="number"
+              min="1"
+              max="65535"
+              required
+              value={port}
+              onChange={(event) => setPort(Number(event.target.value))}
+            />
+          </label>
+          <button type="submit" className="mesh-primary">
+            {t(`ui.action.${action}`)}
+          </button>
+          {data.online && (
+            <button
+              type="button"
+              onClick={() =>
+                void act(() => client.run("server_control", { action: "stop", port: data.port }))
+              }
+            >
+              {t("ui.action.stop")}
+            </button>
+          )}
+        </form>
+      </section>
+      <section className="mesh-panel">
+        <h2>{t("ui.license.activation")}</h2>
+        <p>{t(`ui.license.${data.license}`)}</p>
+        {data.license !== "unavailable" && (
+          <form
+            className="mesh-toolbar"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void act(async () => {
+                await client.run("activate_license", { license });
+                setLicense("");
+              });
+            }}
+          >
+            <label>
+              {t("ui.license.code")}
+              <input
+                type="password"
+                required
+                value={license}
+                onChange={(event) => setLicense(event.target.value)}
+              />
+            </label>
+            <button type="submit">{t("ui.action.activate")}</button>
+          </form>
+        )}
+      </section>
+    </div>
+  );
+}
