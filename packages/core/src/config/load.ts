@@ -73,16 +73,28 @@ function formatIssues(error: z.ZodError): { path: string; message: string }[] {
   }));
 }
 
-/** Environment overrides for the most common settings. */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Environment overrides for the most common settings. Values with the wrong shape (a non-object
+ * root, `server: "localhost"`...) are left untouched so the schema reports them instead of them
+ * being silently replaced by defaults.
+ */
 function applyEnvOverrides(raw: unknown, env: Record<string, string>): unknown {
-  const base = (raw && typeof raw === "object" ? { ...(raw as Record<string, unknown>) } : {}) as Record<
-    string,
-    unknown
-  >;
-  const server = { ...((base.server as Record<string, unknown> | undefined) ?? {}) };
-  if (env.OPENMESH_HOST) server.host = env.OPENMESH_HOST;
-  if (env.OPENMESH_PORT) server.port = Number(env.OPENMESH_PORT);
-  base.server = server;
+  // An empty YAML file parses to null: treat it like an empty config.
+  const root = raw === null || raw === undefined ? {} : raw;
+  if (!isPlainObject(root)) return root;
+  const base: Record<string, unknown> = { ...root };
+  if (env.OPENMESH_HOST || env.OPENMESH_PORT) {
+    if (base.server === undefined || isPlainObject(base.server)) {
+      const server: Record<string, unknown> = { ...(base.server ?? {}) };
+      if (env.OPENMESH_HOST) server.host = env.OPENMESH_HOST;
+      if (env.OPENMESH_PORT) server.port = Number(env.OPENMESH_PORT);
+      base.server = server;
+    }
+  }
   if (env.OPENMESH_LOCALE) base.locale = env.OPENMESH_LOCALE;
   return base;
 }

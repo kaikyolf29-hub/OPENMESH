@@ -106,6 +106,28 @@ describe("loadConfig", () => {
     }
   });
 
+  it.each([
+    ["a non-object root", "false", "<root>"],
+    ["an array root", "[]", "<root>"],
+    ["a non-object server", '{"server":"localhost"}', "server"],
+  ])("rejects %s instead of falling back to defaults", (_label, content, path) => {
+    const d = dir({ "openmesh.config.json": content });
+    for (const env of [{}, { OPENMESH_PORT: "3000" }]) {
+      try {
+        loadConfig({ cwd: d, env });
+        expect.unreachable();
+      } catch (err) {
+        expect(err).toBeInstanceOf(ConfigError);
+        expect((err as ConfigError).issues.map((i) => i.path)).toContain(path);
+      }
+    }
+  });
+
+  it("treats an empty YAML file as an empty config", () => {
+    const { config } = loadConfig({ cwd: dir({ "openmesh.config.yaml": "" }), env: {} });
+    expect(config.credentials).toEqual([]);
+  });
+
   it("fails clearly for a missing explicit file or unsupported format", () => {
     const d = dir({ "openmesh.config.toml": "" });
     expect(() => loadConfig({ cwd: d, path: "nope.json", env: {} })).toThrow(/Config file not found/);
