@@ -18,15 +18,13 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 function parsePath(key: string): string[] {
   const invalid = () => new CliError("cli.error.invalidKey", { key });
-  // Accept the official virtual ID as written (legacy IDs too) in addition to a quoted bracket key.
+  // Accept the official virtual ID as written (legacy IDs contain a dot) in addition to a quoted bracket key.
   const written = [...VIRTUAL_MODEL_IDS, ...Object.keys(LEGACY_VIRTUAL_MODEL_IDS)].find(
     (id) => key === `profiles.${id}` || key.startsWith(`profiles.${id}.`),
   );
-  const profile = written ? canonicalVirtualModelId(written) : undefined;
-  const path =
-    written && profile
-      ? `profiles[${JSON.stringify(profile)}]${key.slice("profiles.".length + written.length)}`
-      : key;
+  const path = written
+    ? `profiles[${JSON.stringify(written)}]${key.slice("profiles.".length + written.length)}`
+    : key;
   const parts: string[] = [];
   let offset = 0;
   for (const token of path.matchAll(/(?:^|\.)([\w$-]+)|\[("(?:[^"\\]|\\.)*")\]/g)) {
@@ -42,6 +40,9 @@ function parsePath(key: string): string[] {
     offset += token[0].length;
   }
   if (parts.length === 0 || offset !== path.length) throw invalid();
+  // Profiles saved under a legacy id are loaded under the current one, whatever spelling the key used.
+  const profile = parts[0] === "profiles" && parts[1] ? canonicalVirtualModelId(parts[1]) : undefined;
+  if (profile) parts[1] = profile;
   return parts;
 }
 
