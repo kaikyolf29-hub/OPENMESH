@@ -382,5 +382,53 @@
       "description": "Media, video and 3D generation.",
       "name": "Mesh S1"
     }
+  },
+  "web": {
+    "account": {
+      "buy": "Buy Pro",
+      "desktopHint": "Edit these in OpenMesh Desktop. Provider keys stay on your computer and are never sent here.",
+      "licenseHint": "Sign in with this account in OpenMesh Desktop (Settings) and Pro turns on by itself. You can also paste this code there.",
+      "limits": "Spending limits: {count}",
+      "name": "Name",
+      "noTraining": "Only providers that do not train on your data",
+      "paid": "Payment received. Your license appears here in a few seconds.",
+      "pro": "OpenMesh Pro",
+      "profile": "{mode}, {effort}, {count} models",
+      "signUp": "Create account",
+      "syncEmpty": "Nothing synced yet. Sign in on OpenMesh Desktop to share your routing profiles and spending limits.",
+      "synced": "Synced settings",
+      "title": "Your account",
+      "toSignIn": "Already have an account? Sign in",
+      "toSignUp": "No account yet? Create one"
+    },
+    "error": {
+      "alreadyPro": "This account already has Pro.",
+      "checkoutUnavailable": "Purchases open soon.",
+      "credentials": "Wrong e-mail or password.",
+      "exists": "An account with this e-mail already exists. Sign in instead.",
+      "generic": "Something went wrong. Try again in a moment."
+    },
+    "footer": "OpenMesh. Your keys stay on your machine.",
+    "hero": {
+      "download": "Download for Windows and Linux",
+      "getPro": "Get Pro",
+      "subtitle": "OpenMesh puts free cloud models, your local engine and your paid keys behind one OpenAI- and Anthropic-compatible API. It switches providers on its own when one fails, and never spends past your limit.",
+      "title": "One API for every AI model you use"
+    },
+    "nav": {
+      "account": "Account"
+    },
+    "plan": {
+      "core": {
+        "body": "Command line and local server with automatic fallback, virtual model names and the free and local line.",
+        "price": "Free and open source",
+        "title": "Core"
+      },
+      "pro": {
+        "body": "The Desktop app with the embedded local engine, spending cap, stateful failover, history and costs, plus this account to keep your settings in sync.",
+        "price": "One-time payment, lifetime license",
+        "title": "Pro"
+      }
+    }
   }
 }

@@ -2,18 +2,26 @@
   "name": "@openmesh/web",
   "version": "0.0.0",
   "private": true,
-  "description": "OpenMesh website and web dashboard",
+  "description": "OpenMesh website: landing, account and Pro checkout (served by the cloud Worker)",
   "license": "UNLICENSED",
   "type": "module",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    }
-  },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "vite build",
+    "dev": "vite",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@openmesh/i18n": "workspace:*",
+    "@openmesh/ui": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-i18next": "^18.0.3"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.1"
   }
 }
