@@ -271,6 +271,51 @@ describe("MessagesBlockBuilder", () => {
     });
   });
 
+  it("keeps parallel tool calls whole when the provider interleaves their fragments", () => {
+    const b = new MessagesBlockBuilder();
+    const events = [
+      ...b.push({ type: "tool_call", index: 0, id: "call_a", name: "read", argumentsDelta: '{"path":' }),
+      ...b.push({ type: "tool_call", index: 1, id: "call_b", name: "grep", argumentsDelta: '{"q":' }),
+      ...b.push({ type: "tool_call", index: 0, argumentsDelta: '"a.txt"}' }),
+      ...b.push({ type: "tool_call", index: 1, argumentsDelta: '"x"}' }),
+      ...b.push({ type: "done", finishReason: "tool_calls" }),
+      ...b.close(),
+    ];
+    expect(b.blocks).toEqual([
+      { type: "tool_use", id: "call_a", name: "read", input: { path: "a.txt" } },
+      { type: "tool_use", id: "call_b", name: "grep", input: { q: "x" } },
+    ]);
+    // The first call streams live; the second is sent whole once the first is closed.
+    expect(events.map((e) => `${e.event}:${(e.data as { index?: number }).index ?? ""}`)).toEqual([
+      "content_block_start:0",
+      "content_block_delta:0",
+      "content_block_delta:0",
+      "content_block_stop:0",
+      "content_block_start:1",
+      "content_block_delta:1",
+      "content_block_stop:1",
+    ]);
+    expect(events[5]?.data).toMatchObject({ delta: { partial_json: '{"q":"x"}' } });
+  });
+
+  it("waits for the tool name before opening a tool block", () => {
+    const b = new MessagesBlockBuilder();
+    const early = b.push({ type: "tool_call", index: 0, id: "call_1", argumentsDelta: "" });
+    expect(early).toEqual([]);
+    const opened = [
+      ...b.push({ type: "tool_call", index: 0, name: "write", argumentsDelta: '{"a":1}' }),
+      ...b.push({ type: "text", text: "done" }),
+      ...b.close(),
+    ];
+    expect(opened[0]?.data).toMatchObject({
+      content_block: { type: "tool_use", id: "call_1", name: "write" },
+    });
+    expect(b.blocks).toEqual([
+      { type: "tool_use", id: "call_1", name: "write", input: { a: 1 } },
+      { type: "text", text: "done" },
+    ]);
+  });
+
   it("gives tool calls without an id a fresh toolu_ id", () => {
     const b = new MessagesBlockBuilder();
     b.push({ type: "tool_call", index: 0, name: "f", argumentsDelta: "" });

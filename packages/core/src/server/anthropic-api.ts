@@ -369,16 +369,29 @@ function parseInput(json: string): unknown {
   }
 }
 
+/** A tool call of the current tool phase that is not streamed live yet. */
+interface PendingTool {
+  id: string | undefined;
+  name: string;
+  json: string;
+}
+
 /**
  * Turns normalized chunks into Messages API content blocks. It emits the streaming events
  * (`content_block_start` / `_delta` / `_stop`) and also keeps the finished blocks for the
- * non-streaming response. Blocks never interleave: a change of kind closes the open block.
+ * non-streaming response.
+ *
+ * Messages API blocks never interleave, but providers may interleave the fragments of parallel
+ * tool calls (indices 0, 1, 0, 1...). So one tool call streams live at a time; fragments of the
+ * others are accumulated per index and each is sent whole when the tool phase ends (the next
+ * text or thinking chunk, or `close()`). A call opens only once its name is known.
  */
 export class MessagesBlockBuilder {
   readonly blocks: ContentBlockOut[] = [];
   finishReason: FinishReason = "stop";
   usage: TokenUsage | undefined;
   private open: { kind: "text" | "thinking" } | { kind: "tool"; toolIndex: number; json: string } | undefined;
+  private readonly pending = new Map<number, PendingTool>();
 
   /** Events to stream for one chunk (usage and done only update state). */
   push(chunk: NormalizedChunk): MessagesSseEvent[] {
@@ -386,30 +399,25 @@ export class MessagesBlockBuilder {
     switch (chunk.type) {
       case "text":
         if (chunk.text === "") break;
-        if (this.open?.kind !== "text") this.start(events, { type: "text", text: "" });
+        if (this.open?.kind !== "text") {
+          this.endBlocks(events);
+          this.start(events, { type: "text", text: "" });
+        }
         (this.blocks.at(-1) as { text: string }).text += chunk.text;
         events.push(this.delta({ type: "text_delta", text: chunk.text }));
         break;
       case "reasoning":
         if (chunk.text === "") break;
-        if (this.open?.kind !== "thinking")
+        if (this.open?.kind !== "thinking") {
+          this.endBlocks(events);
           this.start(events, { type: "thinking", thinking: "", signature: "" });
+        }
         (this.blocks.at(-1) as { thinking: string }).thinking += chunk.text;
         events.push(this.delta({ type: "thinking_delta", thinking: chunk.text }));
         break;
-      case "tool_call": {
-        const open = this.open;
-        if (!(open?.kind === "tool" && open.toolIndex === chunk.index)) {
-          const id = chunk.id ?? `toolu_${randomUUID().replace(/-/g, "")}`;
-          this.start(events, { type: "tool_use", id, name: chunk.name ?? "", input: {} }, chunk.index);
-        }
-        const current = this.open as { kind: "tool"; json: string };
-        if (chunk.argumentsDelta) {
-          current.json += chunk.argumentsDelta;
-          events.push(this.delta({ type: "input_json_delta", partial_json: chunk.argumentsDelta }));
-        }
+      case "tool_call":
+        this.pushTool(events, chunk);
         break;
-      }
       case "usage":
         this.usage = chunk.usage;
         break;
@@ -420,11 +428,54 @@ export class MessagesBlockBuilder {
     return events;
   }
 
-  /** Closes the open block, if any. */
+  /** Closes the open block and sends any tool call still waiting. */
   close(): MessagesSseEvent[] {
     const events: MessagesSseEvent[] = [];
-    this.closeOpen(events);
+    this.endBlocks(events);
     return events;
+  }
+
+  private pushTool(events: MessagesSseEvent[], chunk: Extract<NormalizedChunk, { type: "tool_call" }>): void {
+    const open = this.open;
+    if (open?.kind === "tool" && open.toolIndex === chunk.index) {
+      if (chunk.argumentsDelta) {
+        open.json += chunk.argumentsDelta;
+        events.push(this.delta({ type: "input_json_delta", partial_json: chunk.argumentsDelta }));
+      }
+      return;
+    }
+    // A tool call ends a text or thinking block.
+    if (open && open.kind !== "tool") this.closeOpen(events);
+    let tool = this.pending.get(chunk.index);
+    if (!tool) {
+      tool = { id: undefined, name: "", json: "" };
+      this.pending.set(chunk.index, tool);
+    }
+    if (chunk.id && !tool.id) tool.id = chunk.id;
+    if (chunk.name && !tool.name) tool.name = chunk.name;
+    tool.json += chunk.argumentsDelta;
+    // Go live when nothing else is open; otherwise wait for the end of the tool phase.
+    if (this.open === undefined && tool.name) {
+      this.pending.delete(chunk.index);
+      this.startTool(events, tool, chunk.index);
+    }
+  }
+
+  private startTool(events: MessagesSseEvent[], tool: PendingTool, toolIndex: number): void {
+    const id = tool.id ?? `toolu_${randomUUID().replace(/-/g, "")}`;
+    this.start(events, { type: "tool_use", id, name: tool.name, input: {} }, toolIndex);
+    (this.open as { json: string }).json = tool.json;
+    if (tool.json) events.push(this.delta({ type: "input_json_delta", partial_json: tool.json }));
+  }
+
+  /** Closes the open block, then sends the tool calls that waited, each as one whole block. */
+  private endBlocks(events: MessagesSseEvent[]): void {
+    this.closeOpen(events);
+    for (const [toolIndex, tool] of this.pending) {
+      this.startTool(events, tool, toolIndex);
+      this.closeOpen(events);
+    }
+    this.pending.clear();
   }
 
   private get index(): number {
@@ -435,8 +486,8 @@ export class MessagesBlockBuilder {
     return { event: "content_block_delta", data: { type: "content_block_delta", index: this.index, delta } };
   }
 
+  /** Opens a block. The caller has closed the previous one. */
   private start(events: MessagesSseEvent[], content: ContentBlockOut, toolIndex?: number): void {
-    this.closeOpen(events);
     this.blocks.push(content);
     this.open =
       content.type === "tool_use"
