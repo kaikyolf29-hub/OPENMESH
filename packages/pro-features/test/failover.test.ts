@@ -140,6 +140,71 @@ describe("stateful failover (F2-05)", () => {
     pro.close();
   });
 
+  it("a budget downgrade during a switch continues the stream on Mesh Go", async () => {
+    const tiered = makeConfig({
+      credentials: [
+        { id: "oa", provider: "openai", tier: "paid" },
+        { id: "an", provider: "anthropic", tier: "paid" },
+        { id: "gq", provider: "groq", tier: "free" },
+      ],
+      profiles: {
+        "mesh-pro": {
+          mode: "priority",
+          candidates: [
+            { credential: "oa", model: "gpt-6.2-sol" },
+            { credential: "an", model: "claude-sonnet-5-5" },
+          ],
+        },
+        "mesh-go": { mode: "priority", candidates: [{ credential: "gq", model: "gpt-oss-120b" }] },
+      },
+    });
+    const anthropic = mockAdapter("anthropic", {
+      "claude-sonnet-5-5": [{ chunks: [{ type: "text", text: "never" }] }],
+    });
+    const groq = mockAdapter("groq", { "gpt-oss-120b": [{ chunks: [{ type: "text", text: "rest" }] }] });
+    const { pro, router, events } = await activePro(tiered, [
+      mockAdapter("openai", {
+        "gpt-6.2-sol": [
+          {
+            chunks: [
+              { type: "text", text: "start " },
+              { type: "text", text: "x" },
+            ],
+            failAfter: 1,
+          },
+        ],
+      }),
+      anthropic,
+      groq,
+    ]);
+    // Enough for the first paid attempt (about 7,000 micros), not for a second one.
+    await pro.inspector.setBudgets([
+      {
+        id: "cap",
+        scope: "global",
+        period: "day",
+        limitMicros: 8_000,
+        currency: "USD",
+        action: "downgrade",
+        alertThresholds: [100],
+        enabled: true,
+      },
+    ]);
+    const out = await collect(
+      router.route({
+        virtualModel: "mesh-pro",
+        request: { messages: [{ role: "user", content: "x".repeat(1000) }], maxTokens: 500 },
+        effort: "balanced",
+      }),
+    );
+    const text = out.map((e) => (e.type === "chunk" && e.chunk.type === "text" ? e.chunk.text : "")).join("");
+    expect(text).toBe("start rest");
+    expect(anthropic.calls).toHaveLength(0);
+    expect(groq.calls).toHaveLength(1);
+    expect(events).toContainEqual(expect.objectContaining({ type: "budget.action", action: "downgraded" }));
+    pro.close();
+  });
+
   it("fails cleanly when no other candidate is left", async () => {
     const solo = makeConfig({
       credentials: [{ id: "oa", provider: "openai", tier: "paid" }],

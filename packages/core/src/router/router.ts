@@ -17,6 +17,7 @@ import type {
   ProviderAdapter,
   ProviderFailure,
   RequestRecord,
+  ResumePlan,
   RouterHooks,
   TokenUsage,
   ToolCall,
@@ -521,6 +522,8 @@ export class Router {
     /** True after a stateful-failover switch: the new credential still needs its circuit slot. */
     let resumed = false;
     let attemptNo = args.ctx.attempt;
+    /** Context for failover plans; a budget downgrade during a switch moves it to the cheaper model. */
+    let resumeCtx = args.ctx;
     /**
      * A replacement provider numbers its tool calls from 0 again. Its indices are shifted past the
      * calls already streamed so the client and the accumulator never merge two different calls.
@@ -689,35 +692,44 @@ export class Router {
         if (cancelled || !streamed || !this.hooks.onStreamFailure) {
           return { ok: false, failure, streamed, cancelled };
         }
-        // Mid-stream failure: ask the Pro stateful failover for a plan.
-        const plan = await this.hooks
-          .onStreamFailure({
-            ...args.ctx,
-            // Request-wide numbering: a resumed attempt that fails again reports its own number.
-            attempt: attemptNo,
-            candidate,
-            request,
-            failure,
-            partialText: state.text,
-            partialToolCalls: state.tools.list() as ToolCall[],
-          })
-          .catch(() => undefined);
-        const nextAdapter = plan && this.options.adapters.get(plan.candidate.provider);
-        const nextCred = plan && this.credentials.get(plan.candidate.credentialId);
-        if (!plan || !nextAdapter || !nextCred) return { ok: false, failure, streamed, cancelled };
-        // The replacement goes through the same spending preflight as any other attempt.
-        attemptNo += 1;
-        if (this.hooks.beforeAttempt) {
-          const decision = await this.hooks
-            .beforeAttempt({
-              ...args.ctx,
-              candidate: plan.candidate,
-              request: plan.request,
+        // Mid-stream failure: ask the Pro stateful failover for a plan. The replacement goes
+        // through the same spending preflight as any other attempt; a budget downgrade asks once
+        // more for a plan on the cheaper virtual model, so the stream goes on there.
+        let nextAdapter: ProviderAdapter | undefined;
+        let nextCred: Credential | undefined;
+        let plan: ResumePlan | undefined;
+        for (let downgraded = false; ; downgraded = true) {
+          plan = await this.hooks
+            .onStreamFailure({
+              ...resumeCtx,
+              // Request-wide numbering: a resumed attempt that fails again reports its own number.
               attempt: attemptNo,
+              candidate,
+              request,
+              failure,
+              partialText: state.text,
+              partialToolCalls: state.tools.list() as ToolCall[],
             })
             .catch(() => undefined);
-          if (decision !== "proceed") return { ok: false, failure, streamed, cancelled };
+          nextAdapter = plan && this.options.adapters.get(plan.candidate.provider);
+          nextCred = plan && this.credentials.get(plan.candidate.credentialId);
+          if (!plan || !nextAdapter || !nextCred) return { ok: false, failure, streamed, cancelled };
+          const decision = this.hooks.beforeAttempt
+            ? await this.hooks
+                .beforeAttempt({
+                  ...resumeCtx,
+                  candidate: plan.candidate,
+                  request: plan.request,
+                  attempt: attemptNo + 1,
+                })
+                .catch(() => undefined)
+            : "proceed";
+          if (decision === "proceed") break;
+          if (downgraded || !decision || !("downgradeTo" in decision))
+            return { ok: false, failure, streamed, cancelled };
+          resumeCtx = { ...resumeCtx, virtualModel: decision.downgradeTo };
         }
+        attemptNo += 1;
         adapter = nextAdapter;
         credential = nextCred;
         candidate = plan.candidate;
