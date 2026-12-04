@@ -1,4 +1,55 @@
 {
+  "cli": {
+    "about": "OpenMesh connects AI clients to cloud providers and local engines through one OpenAI-compatible API.",
+    "config": {
+      "description": "Read or change the project configuration.",
+      "get": "Print a configuration value.",
+      "key": "Configuration key, for example server.port.",
+      "lang": "Set the CLI language to en or pt.",
+      "saved": "Saved {key}.",
+      "set": "Set a configuration value.",
+      "value": "Plain text or a JSON value."
+    },
+    "description": "Run and manage the local OpenMesh AI router.",
+    "error": {
+      "apiKeyMissing": "Set {env} to use the configured server API key.",
+      "configInvalid": "Could not read the OpenMesh configuration. Check the JSON or YAML file.",
+      "configInvalidField": "Invalid configuration value at {path}.",
+      "failed": "OpenMesh could not complete the command.",
+      "invalidKey": "Unknown configuration key: {key}.",
+      "invalidLanguage": "Choose either en or pt.",
+      "portInUse": "The configured server port is already in use.",
+      "remoteHostNeedsKey": "Set server.apiKeyEnv before binding outside the loopback interface.",
+      "serverUnavailable": "Could not connect to OpenMesh at {url}. Is om serve running?",
+      "usage": "Invalid command or arguments. Run om --help for usage."
+    },
+    "help": {
+      "about": "Show information about OpenMesh.",
+      "arguments": "Arguments:",
+      "commands": "Commands:",
+      "option": "Show command help.",
+      "options": "Options:",
+      "usage": "Usage:"
+    },
+    "logs": {
+      "description": "Show recent local server logs.",
+      "empty": "No local server logs yet."
+    },
+    "models": {
+      "description": "List OpenMesh virtual models.",
+      "entry": "{id} — {name} ({description})"
+    },
+    "serve": {
+      "description": "Start the local OpenAI-compatible server.",
+      "listening": "OpenMesh is listening at {url}/v1."
+    },
+    "status": {
+      "description": "Show server status and the last real model used.",
+      "lastModel": "Last response: {provider} / {model}",
+      "noModel": "No completed request recorded.",
+      "server": "Server status"
+    }
+  },
   "config": {
     "duplicateCredential": "duplicate credential id \"{id}\"",
     "fileNotFound": "Config file not found: {path}",
@@ -51,6 +102,218 @@
       "promptTooLongCompact": "prompt is too long (capability_rejected: prompt_too_long). The conversation is too long for the models behind {model}. Shorten it or start a new one.",
       "streamInterrupted": "The provider stopped in the middle of the answer and no other provider could continue it.",
       "unauthorized": "Missing or invalid API key. Send it as \"Authorization: Bearer <key>\" or \"x-api-key: <key>\"."
+    }
+  },
+  "ui": {
+    "action": {
+      "activate": "Activate license",
+      "add": "Add provider",
+      "addProvider": "Add provider",
+      "apply": "Apply",
+      "copy": "Copy",
+      "dismiss": "Hide key",
+      "download": "Download",
+      "generate": "Generate local key",
+      "import": "Import",
+      "moveDown": "Move down",
+      "moveUp": "Move up",
+      "prepare": "Prepare local engine",
+      "refresh": "Refresh",
+      "remove": "Remove",
+      "restart": "Restart server",
+      "revoke": "Revoke key",
+      "save": "Save changes",
+      "start": "Start server",
+      "stop": "Stop server"
+    },
+    "app": {
+      "dark": "Dark",
+      "en": "English",
+      "language": "Language",
+      "light": "Light",
+      "preview": "Preview with sample data",
+      "pt": "Português",
+      "quit": "Quit OpenMesh",
+      "show": "Show OpenMesh",
+      "theme": "Theme",
+      "title": "OpenMesh"
+    },
+    "budget": {
+      "action": "When the limit is reached",
+      "daily": "Daily",
+      "downgrade": "Switch to Modal M1.0 Pro",
+      "limit": "Limit in USD",
+      "monthly": "Monthly",
+      "period": "Period",
+      "stop": "Stop paid requests",
+      "threshold": "You have used at least {threshold}% of this limit.",
+      "used": "{amount} used"
+    },
+    "catalog": {
+      "commercial": "Commercial use only",
+      "downloadRequested": "Download requested",
+      "empty": "No models match these filters.",
+      "hf": "Hugging Face",
+      "installed": "Installed",
+      "local": "On this computer",
+      "modelSearch": "Search models or paste a Hugging Face repository URL",
+      "noTraining": "Only providers that do not train on my data",
+      "notCommercial": "Noncommercial use",
+      "selectFile": "View files",
+      "source": "Ignis catalog",
+      "terms": "Provider terms",
+      "unknownLicense": "License unavailable"
+    },
+    "common": {
+      "cancelled": "Cancelled",
+      "empty": "Nothing to display yet.",
+      "error": "The operation failed. Check the local service and try again.",
+      "loading": "Loading…",
+      "offline": "Offline",
+      "online": "Online",
+      "paidUnavailable": "Paid requests require the spending-cap service.",
+      "saved": "Changes saved",
+      "status": "Status",
+      "unavailable": "Requires the Pro Inspector service.",
+      "unknown": "Unknown"
+    },
+    "connect": {
+      "anthropic": "Anthropic SDK",
+      "anthropicUrl": "Anthropic base URL",
+      "claude": "Claude Code",
+      "client": "Client",
+      "copied": "Copied",
+      "curl": "curl",
+      "cursor": "Cursor",
+      "cursorConfig": "Base URL: {url}\nAPI key: {key}\nModel: {model}",
+      "editorContinue": "Continue",
+      "instructions": "Set the base URL, use the local key, and choose an OpenMesh model.",
+      "keyActive": "A local key is active",
+      "keyNone": "Local key not configured",
+      "keyOnce": "Copy this key before leaving. OpenMesh shows it once.",
+      "openai": "OpenAI SDK",
+      "openaiUrl": "OpenAI base URL",
+      "samplePrompt": "Hello"
+    },
+    "engine": {
+      "cpu": "CPU",
+      "gpu": "GPU",
+      "idle": "Waiting for a local request",
+      "loading": "Loading model",
+      "memory": "RAM",
+      "model": "Loaded model",
+      "paused": "Paused",
+      "preparing": "Preparing local engine",
+      "readingSpeed": "Prompt processing",
+      "ready": "Ready",
+      "runtime": "Engine",
+      "speed": "Generation",
+      "stopped": "Stopped",
+      "title": "Local engine",
+      "vram": "VRAM"
+    },
+    "error": {
+      "credentialEndpoint": "Enter a new key when changing the provider or endpoint.",
+      "engine": "Start the local engine and try again.",
+      "invalid": "Check the fields and choose a valid routing option.",
+      "settings": "The local settings could not be saved.",
+      "update": "OpenMesh could not verify or install the update.",
+      "vault": "OpenMesh could not access the system vault."
+    },
+    "intent": {
+      "3d": "3D",
+      "audio": "Audio",
+      "chat": "Chat",
+      "code": "Code",
+      "image": "Image",
+      "longContext": "Long context",
+      "reasoning": "Reasoning",
+      "video": "Video",
+      "vision": "Vision"
+    },
+    "license": {
+      "activation": "License activation",
+      "active": "Pro license active",
+      "code": "License code",
+      "inactive": "No active license",
+      "unavailable": "License activation is unavailable until the Pro service is connected."
+    },
+    "nav": {
+      "budget": "Spending cap",
+      "catalog": "Catalog",
+      "connect": "Connect",
+      "history": "History",
+      "overview": "Overview",
+      "providers": "Providers",
+      "settings": "Settings"
+    },
+    "overview": {
+      "activeRoute": "Last request",
+      "effort": "Effort",
+      "endpoint": "Local server",
+      "health": "Provider availability",
+      "inspect": "Transparent Mode",
+      "latency": "Latency",
+      "port": "Port",
+      "provider": "Real provider",
+      "realModel": "Real model",
+      "route": "Virtual model",
+      "unified": "Unified Mode"
+    },
+    "profile": {
+      "add": "Add model",
+      "auto": "Automatic",
+      "candidate": "Upstream model ID",
+      "direct": "Direct",
+      "enabled": "Enabled",
+      "intent": "Intent",
+      "mode": "Routing mode",
+      "priority": "Priority order",
+      "selectProvider": "Select a provider",
+      "title": "Routing profiles"
+    },
+    "provider": {
+      "available": "Available",
+      "baseUrl": "Base URL",
+      "depends": "Depends on model",
+      "free": "Free",
+      "id": "ID",
+      "key": "API key",
+      "keySaved": "Key stored in the system vault",
+      "label": "Name",
+      "limited": "Rate limited",
+      "local": "Local",
+      "paid": "Paid",
+      "preset": "Adapter",
+      "prototype": "Evaluation or prototyping only",
+      "requests": "{count} requests left",
+      "tier": "Tier",
+      "trainingNo": "Does not train on prompts",
+      "trainingYes": "May train on prompts",
+      "workersFree": "Use an account on Cloudflare Workers Free and the account-specific Workers AI URL."
+    },
+    "update": {
+      "available": "Version {version} is available.",
+      "check": "Check for updates",
+      "checkDescription": "Check for a signed OpenMesh update.",
+      "current": "You are running the latest version.",
+      "install": "Install and restart",
+      "title": "Updates"
+    },
+    "usage": {
+      "all": "All providers",
+      "allEfforts": "All effort levels",
+      "allIntents": "All intents",
+      "attempts": "Attempts",
+      "blocked": "Blocked",
+      "cost": "Spend",
+      "failed": "Failed",
+      "lastDay": "Last 24 hours",
+      "lastMonth": "Last 30 days",
+      "ok": "Completed",
+      "period": "Date range",
+      "saved": "Estimated savings",
+      "time": "Time"
     }
   },
   "virtualModel": {

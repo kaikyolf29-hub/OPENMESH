@@ -1,0 +1,221 @@
+import { once } from "node:events";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { loadConfig } from "@openmesh/core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { runCli } from "../src/index.js";
+import { startCliServer } from "../src/runtime.js";
+
+let cwd: string;
+beforeEach(async () => {
+  cwd = await mkdtemp(join(tmpdir(), "openmesh-cli-"));
+});
+afterEach(async () => {
+  await rm(cwd, { recursive: true, force: true });
+});
+
+async function cli(argv: string[], env: NodeJS.ProcessEnv = {}) {
+  let out = "";
+  let err = "";
+  const status = await runCli(argv, {
+    cwd,
+    env,
+    out: (text) => {
+      out += text;
+    },
+    err: (text) => {
+      err += text;
+    },
+  });
+  return { status, out, err };
+}
+
+describe("OpenMesh CLI", () => {
+  it("defaults to English and remembers Portuguese across CLI invocations", async () => {
+    expect(await cli(["--help"])).toMatchObject({ status: 0, out: expect.stringContaining("Usage:") });
+    expect(await cli(["config", "--lang", "pt"])).toMatchObject({ status: 0 });
+    expect(await cli(["--help"])).toMatchObject({ status: 0, out: expect.stringContaining("Uso:") });
+    expect(await cli(["config", "get", "--help"])).toMatchObject({
+      status: 0,
+      out: expect.stringContaining("Argumentos:"),
+    });
+    expect(await cli(["--about"])).toMatchObject({
+      status: 0,
+      out: expect.stringContaining("conecta clientes de IA"),
+    });
+    expect(await cli(["models"])).toMatchObject({
+      status: 0,
+      out: expect.stringContaining("Modal M1.0 Pro"),
+    });
+  });
+
+  it("changes valid JSON values, refuses invalid keys, and does not persist environment overrides", async () => {
+    expect(await cli(["config", "set", "server.port", "11482"], { OPENMESH_HOST: "override" })).toMatchObject(
+      { status: 0 },
+    );
+    expect(await cli(["config", "get", "server.port"])).toMatchObject({ status: 0, out: "11482\n" });
+    const source = join(cwd, "openmesh.config.json");
+    const initial = await readFile(source, "utf8");
+    expect(JSON.parse(initial)).toEqual({ server: { port: 11482 } });
+    for (const key of ["server.noSuchOption", "__proto__.host", "credentials.9007199254740991.id"]) {
+      expect(await cli(["config", "set", key, "bad"])).toMatchObject({ status: 1 });
+    }
+    expect(await cli(["config", "set", "server.port", "-1"])).toMatchObject({ status: 1 });
+    expect(await readFile(source, "utf8")).toBe(initial);
+  });
+
+  it("keeps comments when adjusting a YAML config", async () => {
+    const source = join(cwd, "openmesh.config.yaml");
+    await writeFile(
+      source,
+      "# Project settings\nlocale: en\nserver:\n  # Keep this comment\n  port: 11471\n",
+    );
+    expect(await cli(["config", "set", "server.port", "11488"])).toMatchObject({ status: 0 });
+    expect(await readFile(source, "utf8")).toContain("# Keep this comment");
+    expect(await cli(["config", "get", "server.port"])).toMatchObject({ status: 0, out: "11488\n" });
+  });
+
+  it("reads and writes profile IDs and quoted keys that contain a dot", async () => {
+    expect(await cli(["config", "set", "profiles.modal-m1.0-pro.defaultEffort", "deep"])).toMatchObject({
+      status: 0,
+    });
+    expect(await cli(["config", "get", 'profiles["modal-m1.0-pro"].defaultEffort'])).toMatchObject({
+      status: 0,
+      out: '"deep"\n',
+    });
+    const alias = 'server.modelAliases["claude-custom.1"]';
+    expect(await cli(["config", "set", alias, "modal-m1.0-pro"])).toMatchObject({ status: 0 });
+    expect(await cli(["config", "get", alias])).toMatchObject({
+      status: 0,
+      out: '"modal-m1.0-pro"\n',
+    });
+    expect(await cli(["config", "set", 'server["__proto__"].host', "bad"])).toMatchObject({ status: 1 });
+  });
+
+  it("routes Modal to a custom provider, shows the real model and keeps the API key out of logs", async () => {
+    const upstream = createServer((request, response) => {
+      expect(request.url).toBe("/v1/chat/completions");
+      expect(request.headers.authorization).toBe("Bearer test-proxy-key");
+      response.writeHead(200, { "Content-Type": "text/event-stream" });
+      response.end(
+        'data: {"choices":[{"delta":{"content":"hello"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      );
+    });
+    upstream.listen(0, "127.0.0.1");
+    await once(upstream, "listening");
+    const address = upstream.address();
+    if (!address || typeof address === "string") throw new Error("Missing mock server address");
+    const env = { PROXY_KEY: "test-proxy-key" };
+    let server: Awaited<ReturnType<typeof startCliServer>> | undefined;
+    try {
+      await writeFile(
+        join(cwd, "openmesh.config.json"),
+        JSON.stringify({
+          server: { port: 0 },
+          credentials: [
+            {
+              id: "proxy",
+              provider: "openai-compatible",
+              tier: "free",
+              apiKeyEnv: "PROXY_KEY",
+              baseUrl: `http://127.0.0.1:${address.port}/v1`,
+            },
+          ],
+          profiles: { "modal-m1.0-pro": { candidates: [{ credential: "proxy", model: "proxy-model" }] } },
+        }),
+      );
+      server = await startCliServer(cwd, loadConfig({ cwd, env }), () => {});
+      const reply = await fetch(`${server.url}/v1/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          model: "modal-m1.0-pro",
+          messages: [{ role: "user", content: "hello" }],
+        }),
+        signal: AbortSignal.timeout(5000),
+      });
+      expect(reply.status).toBe(200);
+      expect(reply.headers.get("X-OpenMesh-Provider")).toBe("openai-compatible");
+      expect(reply.headers.get("X-OpenMesh-Model")).toBe("proxy-model");
+      expect(await reply.json()).toMatchObject({ model: "modal-m1.0-pro" });
+      const status = await cli(["status"], { ...env, OPENMESH_PORT: String(server.port) });
+      expect(status).toMatchObject({
+        status: 0,
+        out: expect.stringContaining("Last response: openai-compatible / proxy-model"),
+      });
+      const logs = await cli(["logs"], env);
+      expect(logs).toMatchObject({ status: 0, out: expect.stringContaining("OpenMesh server listening") });
+      expect(logs.out).not.toContain(env.PROXY_KEY);
+    } finally {
+      await server?.close();
+      upstream.closeAllConnections();
+      upstream.close();
+      await once(upstream, "close");
+    }
+  });
+
+  it("reports the loaded Ignis model when the route uses its default alias", async () => {
+    const upstream = createServer(async (request, response) => {
+      response.setHeader("Content-Type", "application/json");
+      if (request.url === "/v1/models") {
+        response.end(
+          JSON.stringify({
+            data: [{ id: "cold" }, { id: "warm", ignis: { carregado: true, contexto_carregado: 4096 } }],
+          }),
+        );
+        return;
+      }
+      request.setEncoding("utf8");
+      let body = "";
+      for await (const part of request) body += part;
+      expect(JSON.parse(body)).toMatchObject({ model: "warm" });
+      response.end('{"choices":[{"message":{"content":"hello"},"finish_reason":"stop"}]}');
+    });
+    upstream.listen(0, "127.0.0.1");
+    await once(upstream, "listening");
+    const address = upstream.address();
+    if (!address || typeof address === "string") throw new Error("Missing mock Ignis address");
+    let server: Awaited<ReturnType<typeof startCliServer>> | undefined;
+    try {
+      await writeFile(
+        join(cwd, "openmesh.config.json"),
+        JSON.stringify({
+          server: { port: 0 },
+          credentials: [
+            {
+              id: "ignis",
+              provider: "ignis",
+              tier: "local",
+              baseUrl: `http://127.0.0.1:${address.port}`,
+            },
+          ],
+          profiles: { "modal-m1.0-pro": { candidates: [{ credential: "ignis", model: "default" }] } },
+        }),
+      );
+      server = await startCliServer(cwd, loadConfig({ cwd, env: {} }), () => {});
+      const reply = await fetch(`${server.url}/v1/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          model: "modal-m1.0-pro",
+          messages: [{ role: "user", content: "hello" }],
+        }),
+        signal: AbortSignal.timeout(5000),
+      });
+      expect(reply.headers.get("X-OpenMesh-Provider")).toBe("ignis");
+      expect(reply.headers.get("X-OpenMesh-Model")).toBe("warm");
+      expect(await reply.json()).toMatchObject({ model: "modal-m1.0-pro" });
+      expect(await cli(["status"], { OPENMESH_PORT: String(server.port) })).toMatchObject({
+        status: 0,
+        out: expect.stringContaining("Last response: ignis / warm"),
+      });
+    } finally {
+      await server?.close();
+      upstream.closeAllConnections();
+      upstream.close();
+      await once(upstream, "close");
+    }
+  });
+});

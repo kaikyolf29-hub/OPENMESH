@@ -1,0 +1,5 @@
+/.ignis-download/
+/src-tauri/binaries/
+/src-tauri/gen/
+/src-tauri/target/
+/src-tauri/.release-config.json

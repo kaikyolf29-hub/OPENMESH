@@ -4,15 +4,26 @@
   "description": "OpenMesh CLI: openmesh / om (Core, open source)",
   "license": "UNLICENSED",
   "type": "module",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    }
+  "engines": {
+    "node": ">=22.12.0"
   },
+  "bin": {
+    "openmesh": "dist/bin.mjs",
+    "om": "dist/bin.mjs"
+  },
+  "files": [
+    "dist/bin.mjs"
+  ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "esbuild src/bin.ts --bundle --platform=node --target=node22 --format=esm \"--banner:js=import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --outfile=dist/bin.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@openmesh/core": "workspace:*",
+    "@openmesh/i18n": "workspace:*",
+    "commander": "^15.1.0",
+    "esbuild": "^0.28.2",
+    "yaml": "^2.9.1"
   }
 }

@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/openmesh-core", "binaries/openmesh-ignis"],
+    "targets": ["deb", "appimage"]
+  }
+}

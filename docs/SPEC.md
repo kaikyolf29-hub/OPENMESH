@@ -168,7 +168,8 @@ O nome do modelo na resposta ao cliente **nunca muda** durante um fallback.
 
 ### 6.1 Ignis como provedor
 
-Fonte: `CONTRATO_VALKODE.md` (API versão 1) e `ESTADO.md` do repositório do Ignis, versão 0.3.1.
+Fonte: [contrato da API v1 do Ignis 0.5.0](https://github.com/kaikydev1-jpg/Ignis/blob/v0.5.0/CONTRATO_VALKODE.md).
+O Desktop fixa a release `v0.5.0` no Windows e no Linux x64.
 
 - **O que é:** app de bandeja (Tauri 2 + Rust) para Windows e Linux que detecta a placa,
   baixa só o motor llama.cpp certo para ela, mede qual é o mais rápido, cai para o próximo se
@@ -177,7 +178,9 @@ Fonte: `CONTRATO_VALKODE.md` (API versão 1) e `ESTADO.md` do repositório do Ig
   baixados pelo Ollama, Hugging Face ou LM Studio. Ainda **não tem versão para macOS**.
 - **Endereço:** `http://127.0.0.1:11470` (porta configurável, lida em `"porta"` do
   `config.json` do Ignis: `~/.config/ignis/`, `~/.var/app/io.github.kaikydev1jpg.Ignis/config/ignis/`
-  no Flatpak, `%APPDATA%\ignis\` no Windows). Só aceita `Host` local; sem chave (qualquer valor serve).
+  no Flatpak, `%APPDATA%\ignis\` no Windows). A instalação independente é local e funciona sem chave.
+  O Desktop inicia `ignis-cli servir --embutido --pasta <dir> --porta 0 --pai <pid>`, usa a porta da linha `pronto`
+  e autentica as chamadas com o token efêmero `IGNIS_TOKEN`. Fechar a entrada padrão encerra o motor.
 - **Saúde e compatibilidade:** `GET /motor/versao` → `nome: "Ignis"`, `api: 1`, versão do
   llama.cpp e motor em uso. `api` diferente de 1 = incompatível. Sem resposta = Ignis fechado.
 - **Chat:** `POST /v1/chat/completions` no formato OpenAI, com streaming SSE, `tools`,

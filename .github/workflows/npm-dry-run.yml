@@ -1,0 +1,37 @@
+name: npm package dry run
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/npm-dry-run.yml"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "packages/cli/**"
+      - "packages/core/**"
+      - "packages/i18n/**"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Package CLI
+        working-directory: packages/cli
+        run: |
+          npm publish --dry-run
+          archive="$(npm pack --pack-destination "$RUNNER_TEMP" --silent)"
+          cd "$RUNNER_TEMP"
+          npm exec --yes --package="./$archive" -- om --help
+          npm exec --yes --package="./$archive" -- openmesh --about
