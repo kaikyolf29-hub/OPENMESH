@@ -7,6 +7,7 @@ import {
   type ContentPart,
   canonicalVirtualModelId,
   type InspectorEvent,
+  type MediaJobRequest,
   type NormalizedChatRequest,
   VIRTUAL_MODEL_IDS,
 } from "@openmesh/core";
@@ -16,7 +17,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 import { ProError } from "./errors.js";
 import type { FxCache } from "./fx.js";
-import type { PriceBook } from "./pricing.js";
+import { mediaCost, type PriceBook } from "./pricing.js";
 
 const { budgets, budgetReservations, budgetEvents, requests, requestAttempts } = sqliteSchema;
 
@@ -385,7 +386,11 @@ export class BudgetEngine {
 
   /** `beforeAttempt` hook. Free and local candidates cost nothing and always proceed. */
   preflight(ctx: AttemptContext): Promise<BeforeAttemptDecision> {
-    if (ctx.candidate.tier !== "paid" || !("messages" in ctx.request)) return Promise.resolve("proceed");
+    if (ctx.candidate.tier !== "paid") return Promise.resolve("proceed");
+    if ("kind" in ctx.request) {
+      const media = ctx.request;
+      return this.lock.run(() => this.mediaPreflight(ctx, media));
+    }
     const request = ctx.request;
     const { candidate } = ctx;
     return this.lock.run(async () => {
@@ -397,40 +402,12 @@ export class BudgetEngine {
       const inputTokens = estimateInputTokens(request) + (ctx.restoredInputBytes ?? 0);
       const inputCost = Math.ceil((inputTokens * price.inputMicros) / 1_000_000);
       const maxOutput = request.maxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
-      // Kept even without a rule, so a rule added while this request runs still sees it.
-      const track = (micros: number, reserved: boolean) => {
-        const byAttempt = this.estimates.get(ctx.requestId) ?? new Map<number, InFlight>();
-        const prev = byAttempt.get(ctx.attempt)?.micros ?? 0;
-        byAttempt.set(ctx.attempt, {
-          micros: prev + micros,
-          reserved,
-          provider: candidate.provider,
-          virtualModel: ctx.virtualModel,
-        });
-        this.estimates.set(ctx.requestId, byAttempt);
-      };
       if (rules.length === 0) {
-        track(inputCost + Math.ceil((maxOutput * price.outputMicros) / 1_000_000), false);
+        // Kept even without a rule, so a rule added while this request runs still sees it.
+        this.track(ctx, inputCost + Math.ceil((maxOutput * price.outputMicros) / 1_000_000), false);
         return "proceed";
       }
-      const rate = this.rate();
-      // Room left under the tightest rule, in USD micros.
-      let room = Number.POSITIVE_INFINITY;
-      let tightest: BudgetRule | undefined;
-      for (const rule of rules) {
-        const start = periodStart(rule.period, now);
-        // Day and month rules count every open request (this one's earlier attempts included);
-        // a per-request rule counts only this request's own attempts.
-        const used =
-          start === undefined
-            ? await this.reserved(rule.id, ctx.requestId)
-            : (await this.spent(rule, start)) + (await this.reserved(rule.id));
-        const left = this.limitUsd(rule, rate) - used;
-        if (left < room) {
-          room = left;
-          tightest = rule;
-        }
-      }
+      const { room, tightest } = await this.room(rules, ctx, now);
       const affordable =
         room - inputCost < 0
           ? 0
@@ -443,36 +420,96 @@ export class BudgetEngine {
       // router sends this same request object to the provider.
       request.maxTokens = Math.min(maxOutput, affordable);
       const estimate = inputCost + Math.ceil((request.maxTokens * price.outputMicros) / 1_000_000);
-      track(estimate, true);
-      for (const rule of rules) {
-        const [existing] = await this.options.db
-          .select()
-          .from(budgetReservations)
-          .where(
-            and(
-              eq(budgetReservations.budgetId, rule.id),
-              eq(budgetReservations.requestId, ctx.requestId),
-              eq(budgetReservations.status, "open"),
-            ),
-          );
-        if (existing) {
-          await this.options.db
-            .update(budgetReservations)
-            .set({ reservedMicros: existing.reservedMicros + estimate })
-            .where(eq(budgetReservations.id, existing.id));
-        } else {
-          await this.options.db.insert(budgetReservations).values({
-            id: randomUUID(),
-            budgetId: rule.id,
-            requestId: ctx.requestId,
-            reservedMicros: estimate,
-            status: "open",
-            createdAt: now,
-          });
-        }
-      }
+      await this.reserve(rules, ctx, estimate, now);
       return "proceed";
     });
+  }
+
+  /**
+   * A video or 3D job (Kanata 3.1) costs what the price book says for its seconds or asset. An
+   * unpriced model cannot be checked, so a rule that covers it refuses the job.
+   */
+  private async mediaPreflight(
+    ctx: AttemptContext,
+    request: MediaJobRequest,
+  ): Promise<BeforeAttemptDecision> {
+    const { candidate } = ctx;
+    const rules = this.rules.filter((r) => this.applies(r, candidate.provider, ctx.virtualModel));
+    const now = this.now();
+    const estimate = mediaCost(this.options.prices, candidate.provider, candidate.model, request, now);
+    if (rules.length === 0) {
+      this.track(ctx, estimate ?? 0, false);
+      return "proceed";
+    }
+    const { room, tightest } = await this.room(rules, ctx, now);
+    if (tightest && (estimate === undefined || estimate > room)) return this.refuse(tightest, ctx, now);
+    await this.reserve(rules, ctx, estimate ?? 0, now);
+    return "proceed";
+  }
+
+  private track(ctx: AttemptContext, micros: number, reserved: boolean) {
+    const byAttempt = this.estimates.get(ctx.requestId) ?? new Map<number, InFlight>();
+    const prev = byAttempt.get(ctx.attempt)?.micros ?? 0;
+    byAttempt.set(ctx.attempt, {
+      micros: prev + micros,
+      reserved,
+      provider: ctx.candidate.provider,
+      virtualModel: ctx.virtualModel,
+    });
+    this.estimates.set(ctx.requestId, byAttempt);
+  }
+
+  /** Room left under the tightest rule, in USD micros. */
+  private async room(rules: BudgetRule[], ctx: AttemptContext, now: number) {
+    const rate = this.rate();
+    let room = Number.POSITIVE_INFINITY;
+    let tightest: BudgetRule | undefined;
+    for (const rule of rules) {
+      const start = periodStart(rule.period, now);
+      // Day and month rules count every open request (this one's earlier attempts included);
+      // a per-request rule counts only this request's own attempts.
+      const used =
+        start === undefined
+          ? await this.reserved(rule.id, ctx.requestId)
+          : (await this.spent(rule, start)) + (await this.reserved(rule.id));
+      const left = this.limitUsd(rule, rate) - used;
+      if (left < room) {
+        room = left;
+        tightest = rule;
+      }
+    }
+    return { room, tightest };
+  }
+
+  private async reserve(rules: BudgetRule[], ctx: AttemptContext, estimate: number, now: number) {
+    this.track(ctx, estimate, true);
+    for (const rule of rules) {
+      const [existing] = await this.options.db
+        .select()
+        .from(budgetReservations)
+        .where(
+          and(
+            eq(budgetReservations.budgetId, rule.id),
+            eq(budgetReservations.requestId, ctx.requestId),
+            eq(budgetReservations.status, "open"),
+          ),
+        );
+      if (existing) {
+        await this.options.db
+          .update(budgetReservations)
+          .set({ reservedMicros: existing.reservedMicros + estimate })
+          .where(eq(budgetReservations.id, existing.id));
+      } else {
+        await this.options.db.insert(budgetReservations).values({
+          id: randomUUID(),
+          budgetId: rule.id,
+          requestId: ctx.requestId,
+          reservedMicros: estimate,
+          status: "open",
+          createdAt: now,
+        });
+      }
+    }
   }
 
   private async refuse(rule: BudgetRule, ctx: AttemptContext, now: number): Promise<BeforeAttemptDecision> {

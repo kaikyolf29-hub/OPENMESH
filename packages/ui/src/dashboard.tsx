@@ -1,8 +1,20 @@
-import { Blocks, Cable, Database, History, PanelTop, Settings2, Shield, SunMoon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Blocks,
+  Cable,
+  Clapperboard,
+  Database,
+  History,
+  PanelTop,
+  Settings2,
+  Shield,
+  SunMoon,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { syncAccount, syncingClient } from "./account-sync.js";
 import type { DesktopClient, EngineMetrics, Locale, ModelId, Snapshot } from "./desktop-client.js";
 import { BudgetPage, CatalogPage, ConnectPage, HistoryPage, ProvidersPage, SettingsPage } from "./screens.js";
+import { StudioPage } from "./studio.js";
 
 const navigation = [
   { id: "overview", icon: PanelTop },
@@ -10,6 +22,7 @@ const navigation = [
   { id: "catalog", icon: Database },
   { id: "history", icon: History },
   { id: "budget", icon: Shield },
+  { id: "studio", icon: Clapperboard },
   { id: "connect", icon: Cable },
   { id: "settings", icon: Settings2 },
 ] as const;
@@ -41,7 +54,7 @@ const prefersDark = () => {
   return !globalThis.matchMedia?.("(prefers-color-scheme: light)").matches;
 };
 
-export function Dashboard({ client }: { client: DesktopClient }) {
+export function Dashboard({ client: native }: { client: DesktopClient }) {
   const { t, i18n } = useTranslation();
   const [view, setView] = useState<View>("overview");
   const [dark, setDark] = useState(prefersDark);
@@ -50,7 +63,15 @@ export function Dashboard({ client }: { client: DesktopClient }) {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(false);
+  const signedIn = useRef(false);
+  signedIn.current = data?.signedIn === true;
+  // Saved profiles, limits and privacy go to the OpenMesh account when signed in.
+  const client = useMemo(() => syncingClient(native, () => signedIn.current), [native]);
   const refresh = useCallback(async () => setData(await client.run("snapshot", undefined)), [client]);
+
+  useEffect(() => {
+    if (data?.signedIn) void syncAccount(native).then(refresh, () => undefined);
+  }, [data?.signedIn, native, refresh]);
 
   useEffect(() => {
     let active = true;
@@ -101,16 +122,23 @@ export function Dashboard({ client }: { client: DesktopClient }) {
       setError(
         typeof reason === "string" &&
           [
+            "accountCredentials",
+            "accountUnavailable",
+            "accountUnreachable",
             "activationLimit",
+            "budgetBlocked",
             "credentialEndpoint",
             "engine",
             "invalid",
             "licenseInvalid",
             "licenseRevoked",
             "licenseUnreachable",
+            "mediaFailed",
+            "mediaUnavailable",
             "proRequired",
             "proUnavailable",
             "settings",
+            "signedOut",
             "update",
             "vault",
           ].includes(reason)
@@ -146,6 +174,7 @@ export function Dashboard({ client }: { client: DesktopClient }) {
     ),
     history: data && <HistoryPage data={data} client={client} />,
     budget: data && <BudgetPage data={data} client={client} act={act} />,
+    studio: data && <StudioPage data={data} client={client} act={act} />,
     connect: data && <ConnectPage data={data} client={client} act={act} />,
     settings: data && <SettingsPage data={data} client={client} act={act} />,
   };

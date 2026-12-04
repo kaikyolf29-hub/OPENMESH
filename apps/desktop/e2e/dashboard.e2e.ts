@@ -3,7 +3,16 @@ import { expect, type Page, test } from "@playwright/test";
 
 type Catalog = Record<string, string>;
 const LOCALES = ["en", "pt"] as const;
-const VIEWS = ["overview", "providers", "catalog", "history", "budget", "connect", "settings"] as const;
+const VIEWS = [
+  "overview",
+  "providers",
+  "catalog",
+  "history",
+  "budget",
+  "studio",
+  "connect",
+  "settings",
+] as const;
 
 function flatten(tree: Record<string, unknown>, prefix = "", out: Catalog = {}): Catalog {
   for (const [key, value] of Object.entries(tree)) {
@@ -94,4 +103,32 @@ test("creates and edits spending limits and shows the 80% alert", async ({ page 
   await expect(page.getByText(en["ui.common.saved"] as string)).toBeVisible();
   await expect(second.getByRole("spinbutton", { name: en["ui.budget.limit"] as string })).toHaveValue("2.5");
   await expect(page.locator("section.mesh-panel")).toHaveCount(2);
+});
+
+test("makes a video in the Studio and shows it when done", async ({ page }) => {
+  const en = catalogs.en;
+  await open(page, "en");
+  await page.locator(".mesh-nav button", { hasText: en["ui.nav.providers"] as string }).click();
+  await page.locator("input[name=id]").fill("fal-main");
+  await page.locator("input[name=label]").fill("fal");
+  await page.locator("select[name=provider]").selectOption("fal");
+  await page.locator("input[name=secret]").fill("fal-preview-key");
+  await page.locator("form.mesh-form button.mesh-primary").click();
+  await expect(page.getByRole("button", { name: "fal", exact: true })).toBeVisible();
+  await page.locator(".mesh-nav button", { hasText: en["ui.nav.studio"] as string }).click();
+  await page.locator("textarea").fill("a red fox running in the snow");
+  await page.getByRole("button", { name: en["ui.studio.generate"] as string }).click();
+  await expect(page.getByText(en["ui.studio.status.succeeded"] as string)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("video")).toHaveAttribute("src", /fal\.media/);
+});
+
+test("signs in to the OpenMesh account and brings the Pro license", async ({ page }) => {
+  const en = catalogs.en;
+  await open(page, "en");
+  await page.locator(".mesh-nav button", { hasText: en["ui.nav.settings"] as string }).click();
+  await page.locator("input[type=email]").fill("ana@example.com");
+  await page.locator("input[autocomplete=current-password]").fill("correct horse");
+  await page.getByRole("button", { name: en["ui.account.signIn"] as string }).click();
+  await expect(page.getByText("Signed in as preview@openmesh.dev")).toBeVisible();
+  await expect(page.getByText(en["ui.license.active"] as string)).toBeVisible();
 });

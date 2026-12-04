@@ -3,7 +3,13 @@ import { createInstance } from "i18next";
 import { initReactI18next } from "react-i18next";
 
 export { Dashboard } from "./dashboard.js";
-export { type DesktopClient, type DesktopCommands, inspectorCall } from "./desktop-client.js";
+export {
+  type BudgetRule,
+  type DesktopClient,
+  type DesktopCommands,
+  inspectorCall,
+  type RouteProfile,
+} from "./desktop-client.js";
 export { previewClient as createPreviewClient } from "./preview-client.js";
 
 export async function initializeDashboardLanguage(locale: Locale) {

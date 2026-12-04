@@ -6,15 +6,18 @@ import { ConfigError, loadConfig, type OpenMeshConfig, toCredential } from "../c
 import type {
   Credential,
   InspectorEvent,
+  MediaProviderAdapter,
   ProInspector,
   ProviderAdapter,
   RouterHooks,
 } from "../contracts/index.js";
 import { createLogger, type Logger, registerSecret } from "../logging/index.js";
+import { FalAdapter } from "../providers/fal/index.js";
 import { type AdapterFactoryOptions, createAdapters } from "../providers/registry.js";
 import { Router, type RouterOptions } from "../router/index.js";
 import { createApp } from "./app.js";
 import { InspectorHub } from "./inspector.js";
+import { MediaJobs } from "./media.js";
 
 /**
  * What the Pro package plugs into the server: router hooks, the Inspector calls, and a callback
@@ -38,6 +41,8 @@ export interface StartServerOptions {
   port?: number;
   /** Extra or replacement adapters (e.g. mocks in tests, or providers registered elsewhere). */
   adapters?: ProviderAdapter[];
+  /** Extra or replacement media adapters (fal.ai is built in). */
+  mediaAdapters?: MediaProviderAdapter[];
   /** Passed to the built-in adapter factories. */
   adapterOptions?: Omit<AdapterFactoryOptions, "onResponse">;
   hooks?: RouterHooks;
@@ -119,8 +124,19 @@ export async function startServer(options: StartServerOptions = {}): Promise<Run
     ...(hooks ? { hooks } : {}),
   });
   options.pro?.attach?.({ router, config, publish: (event) => hub.publish(event) });
+  const media = new MediaJobs({
+    adapters: new Map(
+      [
+        new FalAdapter(options.adapterOptions?.fetch ? { fetch: options.adapterOptions.fetch } : {}),
+        ...(options.mediaAdapters ?? []),
+      ].map((a) => [a.id, a]),
+    ),
+    credentials: [...credentials.values()],
+    ...(hooks ? { hooks } : {}),
+  });
   const app = createApp({
     router,
+    media,
     logger,
     hub,
     ...(options.pro ? { pro: options.pro.inspector } : {}),

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod catalog;
+mod cloud;
 mod desktop;
 mod engine;
 mod process;
@@ -171,6 +172,86 @@ async fn revoke_local_key(app: AppHandle) -> AppResult<()> {
     with_desktop(app, Desktop::revoke_key).await
 }
 
+#[derive(Deserialize)]
+struct MediaInput {
+    id: Option<String>,
+    job: Option<Value>,
+}
+
+#[tauri::command]
+async fn media_job(app: AppHandle, input: MediaInput) -> AppResult<Value> {
+    let target = with_desktop(app, Desktop::inspector_target).await?;
+    async_runtime::spawn_blocking(move || target.media(input.id.as_deref(), input.job.as_ref()))
+        .await
+        .map_err(|_| "service")?
+}
+
+#[derive(Deserialize)]
+struct SignInInput {
+    email: String,
+    password: String,
+}
+
+#[tauri::command]
+async fn account_sign_in(app: AppHandle, input: SignInInput) -> AppResult<()> {
+    let cloud = with_desktop(app.clone(), |desktop| desktop.cloud()).await?;
+    let token = async_runtime::spawn_blocking(move || cloud.sign_in(&input.email, &input.password))
+        .await
+        .map_err(|_| "service")??;
+    with_desktop(app, move |desktop| desktop.set_account_token(Some(&token))).await
+}
+
+#[tauri::command]
+async fn account_sign_out(app: AppHandle) -> AppResult<()> {
+    if let Ok(cloud) = with_desktop(app.clone(), |desktop| desktop.cloud()).await {
+        let _ = async_runtime::spawn_blocking(move || cloud.sign_out()).await;
+    }
+    with_desktop(app, |desktop| desktop.set_account_token(None)).await
+}
+
+async fn cloud_call(
+    app: AppHandle,
+    method: &'static str,
+    name: &'static str,
+    body: Option<Value>,
+) -> AppResult<Value> {
+    let cloud = with_desktop(app.clone(), |desktop| desktop.cloud()).await?;
+    let result = async_runtime::spawn_blocking(move || cloud.call(method, name, body.as_ref()))
+        .await
+        .map_err(|_| "service")?;
+    if result == Err("signedOut") {
+        // The session expired or was revoked: forget it so the dashboard shows the sign-in form.
+        let _ = with_desktop(app, |desktop| desktop.set_account_token(None)).await;
+    }
+    result
+}
+
+#[tauri::command]
+async fn account(app: AppHandle) -> AppResult<Value> {
+    cloud_call(app, "GET", "account", None).await
+}
+
+#[derive(Deserialize)]
+struct AccountSyncInput {
+    data: Option<Value>,
+}
+
+#[tauri::command]
+async fn account_sync(app: AppHandle, input: AccountSyncInput) -> AppResult<Value> {
+    match input.data {
+        Some(data) => {
+            cloud_call(
+                app,
+                "PUT",
+                "sync",
+                Some(serde_json::json!({ "data": data })),
+            )
+            .await
+        }
+        None => cloud_call(app, "GET", "sync", None).await,
+    }
+}
+
 fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -321,6 +402,11 @@ fn main() {
             revoke_local_key,
             inspector,
             set_privacy,
+            account_sign_in,
+            account_sign_out,
+            account,
+            account_sync,
+            media_job,
             updates::check_update,
             updates::install_update
         ])

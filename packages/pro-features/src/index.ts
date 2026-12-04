@@ -85,8 +85,15 @@ export function requestCosts(
     // Never billed: an attempt stopped before the call (queue timeout, credential unavailable) or
     // one the provider refused outright (auth, quota, bad request); those fail before generating.
     const billable = a.reachedProvider !== false && !REFUSED.has(a.outcome);
-    if (paid && !a.usage && billable) costs.unmetered.push(i);
-    const cost = paid && a.usage ? prices.tokenCost(a.provider, a.model, a.usage, record.createdAt) : 0;
+    // Media jobs report no tokens: the server puts the job's price on the attempt instead.
+    const priced = paid && !a.usage && a.costMicros !== undefined;
+    if (paid && !a.usage && billable && !priced) costs.unmetered.push(i);
+    const cost =
+      paid && a.usage
+        ? prices.tokenCost(a.provider, a.model, a.usage, record.createdAt)
+        : priced
+          ? (a.costMicros ?? 0)
+          : 0;
     costs.attempts.push(cost);
     costs.costMicros += cost;
     if (!paid && a.outcome === "ok" && a.usage)

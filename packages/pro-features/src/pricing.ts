@@ -1,4 +1,10 @@
-import type { PriceEntry, PriceUnit, TokenUsage } from "@openmesh/core";
+import {
+  type MediaJobRequest,
+  type PriceEntry,
+  type PriceUnit,
+  requestedVideoSeconds,
+  type TokenUsage,
+} from "@openmesh/core";
 
 const usd = (dollars: number): number => Math.round(dollars * 1_000_000);
 
@@ -96,7 +102,45 @@ export const PRICE_SEED: readonly PriceEntry[] = [
     effectiveFrom: "2026-12-04",
     sourceUrl: "https://platform.tripo3d.ai/docs/billing",
   },
+  // fal.ai, the Kanata 3.1 default: upper bounds (Kling with audio; Tripo with HD texture,
+  // detailed geometry and quads), so the cap never under-reserves.
+  {
+    provider: "fal",
+    model: "fal-ai/kling-video/v2.6/pro/text-to-video",
+    unit: "video_second",
+    priceMicros: usd(0.14),
+    effectiveFrom: "2026-12-04",
+    sourceUrl: "https://fal.ai/models/fal-ai/kling-video/v2.6/pro/text-to-video",
+  },
+  {
+    provider: "fal",
+    model: "tripo3d/h3.1/text-to-3d",
+    unit: "asset_3d",
+    priceMicros: usd(0.55),
+    effectiveFrom: "2026-12-04",
+    sourceUrl: "https://fal.ai/models/tripo3d/h3.1/text-to-3d",
+  },
 ];
+
+/** What a media job costs at most, from the price book. Undefined when the model is unpriced. */
+export function mediaCost(
+  prices: PriceBook,
+  provider: string,
+  model: string,
+  request: MediaJobRequest,
+  at: number,
+): number | undefined {
+  switch (request.kind) {
+    case "video":
+      return prices.unitCost(provider, model, "video_second", requestedVideoSeconds(request), at);
+    case "3d":
+      return prices.unitCost(provider, model, "asset_3d", 1, at);
+    case "image":
+      return prices.unitCost(provider, model, "image", Number(request.params?.num_images ?? 1) || 1, at);
+    default:
+      return undefined;
+  }
+}
 
 /**
  * Price used for a paid model missing from the table, so the spending cap never treats an unknown

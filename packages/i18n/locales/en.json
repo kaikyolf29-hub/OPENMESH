@@ -108,6 +108,10 @@
       "invalidBody": "Invalid request body: the field \"{path}\" is missing or has the wrong type or value.",
       "invalidJson": "The request body is not valid JSON.",
       "invalidQuery": "Invalid query parameter \"{param}\".",
+      "mediaFailed": "The video or 3D provider could not finish this job. Try again or change the prompt.",
+      "mediaModel": "{model} does not make media. Use kanata-3.1 for video and 3D.",
+      "mediaNotFound": "Media job not found. Jobs are kept until the server restarts.",
+      "mediaUnavailable": "No video or 3D provider is set up. Add a fal.ai key to use Kanata 3.1.",
       "missingApiKey": "The server API key is not set: define the environment variable {env}.",
       "modelNotChat": "{model} generates media and does not answer chat completions. Use the media jobs API.",
       "modelNotFound": "The model \"{model}\" does not exist. Use one of: {models}.",
@@ -120,6 +124,18 @@
     }
   },
   "ui": {
+    "account": {
+      "create": "No account yet? Create one at {url}",
+      "description": "Sign in to bring your Pro license and keep routing profiles and spending limits the same on the web and on every computer. Provider keys never leave this device.",
+      "email": "E-mail",
+      "password": "Password",
+      "proFromAccount": "Your Pro license comes from this account. Routing profiles and spending limits sync automatically.",
+      "signIn": "Sign in",
+      "signOut": "Sign out",
+      "signedInAs": "Signed in as {email}",
+      "syncNow": "Sync now",
+      "title": "OpenMesh account"
+    },
     "action": {
       "activate": "Activate license",
       "add": "Add provider",
@@ -240,16 +256,23 @@
       "vram": "VRAM"
     },
     "error": {
+      "accountCredentials": "Wrong e-mail or password.",
+      "accountUnavailable": "The OpenMesh account is not available in this build.",
+      "accountUnreachable": "The OpenMesh account could not be reached. Check your connection and try again.",
       "activationLimit": "This license has no free activations left.",
+      "budgetBlocked": "The spending cap blocked this job. Raise the limit or wait for the next period.",
       "credentialEndpoint": "Enter a new key when changing the provider or endpoint.",
       "engine": "Start the local engine and try again.",
       "invalid": "Check the fields and choose a valid routing option.",
       "licenseInvalid": "The license code was not accepted.",
       "licenseRevoked": "This license was revoked.",
       "licenseUnreachable": "The license server could not be reached. Check your connection and try again.",
+      "mediaFailed": "The video or 3D provider could not take this job. Check the fal.ai key and try again.",
+      "mediaUnavailable": "No video or 3D provider is set up. Add a fal.ai key in Providers.",
       "proRequired": "Activate a Pro license to use this.",
       "proUnavailable": "Pro features are not available in this build.",
       "settings": "The local settings could not be saved.",
+      "signedOut": "Your session ended. Sign in again.",
       "update": "OpenMesh could not verify or install the update.",
       "vault": "OpenMesh could not access the system vault."
     },
@@ -282,7 +305,8 @@
       "history": "History",
       "overview": "Overview",
       "providers": "Providers",
-      "settings": "Settings"
+      "settings": "Settings",
+      "studio": "Studio"
     },
     "overview": {
       "activeRoute": "Last request",
@@ -329,6 +353,24 @@
       "trainingYes": "May train on prompts",
       "workersFree": "Use an account on Cloudflare Workers Free and the account-specific Workers AI URL."
     },
+    "studio": {
+      "copyLink": "Copy link",
+      "description": "Describe a video or a 3D model. Kanata 3.1 makes it through your fal.ai key, under your spending cap.",
+      "empty": "Your videos and 3D models appear here.",
+      "generate": "Generate",
+      "kind": "Type",
+      "model3d": "3D model",
+      "needsKey": "Add a fal.ai key in Providers (tier Paid) to make videos and 3D models.",
+      "prompt": "Prompt",
+      "status": {
+        "cancelled": "Cancelled",
+        "failed": "The provider could not make this. Try another prompt.",
+        "queued": "Waiting in the queue…",
+        "running": "Generating…",
+        "succeeded": "Done"
+      },
+      "video": "Video"
+    },
     "update": {
       "available": "Version {version} is available.",
       "check": "Check for updates",
@@ -365,6 +407,54 @@
     "pro": {
       "description": "Frontier models from your own paid keys, protected by the spending cap.",
       "name": "Mesh Pro"
+    }
+  },
+  "web": {
+    "account": {
+      "buy": "Buy Pro",
+      "desktopHint": "Edit these in OpenMesh Desktop. Provider keys stay on your computer and are never sent here.",
+      "licenseHint": "Sign in with this account in OpenMesh Desktop (Settings) and Pro turns on by itself. You can also paste this code there.",
+      "limits": "Spending limits: {count}",
+      "name": "Name",
+      "noTraining": "Only providers that do not train on your data",
+      "paid": "Payment received. Your license appears here in a few seconds.",
+      "pro": "OpenMesh Pro",
+      "profile": "{mode}, {effort}, {count} models",
+      "signUp": "Create account",
+      "syncEmpty": "Nothing synced yet. Sign in on OpenMesh Desktop to share your routing profiles and spending limits.",
+      "synced": "Synced settings",
+      "title": "Your account",
+      "toSignIn": "Already have an account? Sign in",
+      "toSignUp": "No account yet? Create one"
+    },
+    "error": {
+      "alreadyPro": "This account already has Pro.",
+      "checkoutUnavailable": "Purchases open soon.",
+      "credentials": "Wrong e-mail or password.",
+      "exists": "An account with this e-mail already exists. Sign in instead.",
+      "generic": "Something went wrong. Try again in a moment."
+    },
+    "footer": "OpenMesh. Your keys stay on your machine.",
+    "hero": {
+      "download": "Download for Windows and Linux",
+      "getPro": "Get Pro",
+      "subtitle": "OpenMesh puts free cloud models, your local engine and your paid keys behind one OpenAI- and Anthropic-compatible API. It switches providers on its own when one fails, and never spends past your limit.",
+      "title": "One API for every AI model you use"
+    },
+    "nav": {
+      "account": "Account"
+    },
+    "plan": {
+      "core": {
+        "body": "Command line and local server with automatic fallback, virtual model names and the free and local line.",
+        "price": "Free and open source",
+        "title": "Core"
+      },
+      "pro": {
+        "body": "The Desktop app with the embedded local engine, spending cap, stateful failover, history and costs, plus this account to keep your settings in sync.",
+        "price": "One-time payment, lifetime license",
+        "title": "Pro"
+      }
     }
   }
 }

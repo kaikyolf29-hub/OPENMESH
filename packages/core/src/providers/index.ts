@@ -1,6 +1,7 @@
 export * from "./additional-free.js";
 export * from "./anthropic/index.js";
 export * from "./catalog.js";
+export * from "./fal/index.js";
 export * from "./gemini/index.js";
 export * from "./ignis/index.js";
 export * from "./ollama/index.js";

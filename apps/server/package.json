@@ -2,7 +2,7 @@
   "name": "@openmesh/server",
   "version": "0.0.0",
   "private": true,
-  "description": "OpenMesh cloud server: auth, vault, om- keys, gateway, licenses",
+  "description": "OpenMesh cloud: accounts, sync, Stripe checkout and licenses on Cloudflare Workers",
   "license": "UNLICENSED",
   "type": "module",
   "exports": {
@@ -16,17 +16,22 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "license:keygen": "node scripts/license-keygen.mjs",
-    "license:dev": "node scripts/license-dev-server.mjs"
+    "license:dev": "node scripts/license-dev-server.mjs",
+    "dev": "wrangler dev",
+    "deploy": "node scripts/deploy-cloud.mjs"
   },
   "dependencies": {
     "@openmesh/db": "workspace:*",
     "@openmesh/pro-features": "workspace:*",
+    "better-auth": "^1.7.29",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
-    "@hono/node-server": "^2.1.11"
+    "@hono/node-server": "^2.1.11",
+    "miniflare": "^4.20260730.0",
+    "wrangler": "^4.171.0"
   }
 }

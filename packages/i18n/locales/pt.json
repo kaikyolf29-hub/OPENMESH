@@ -108,6 +108,10 @@
       "invalidBody": "Corpo do pedido inválido: o campo \"{path}\" está faltando ou tem tipo ou valor errado.",
       "invalidJson": "O corpo do pedido não é um JSON válido.",
       "invalidQuery": "Parâmetro de consulta inválido: \"{param}\".",
+      "mediaFailed": "O provedor de vídeo ou 3D não conseguiu terminar este pedido. Tente de novo ou mude o prompt.",
+      "mediaModel": "{model} não gera mídia. Use kanata-3.1 para vídeo e 3D.",
+      "mediaNotFound": "Pedido de mídia não encontrado. Os pedidos ficam guardados até o servidor reiniciar.",
+      "mediaUnavailable": "Nenhum provedor de vídeo ou 3D configurado. Adicione uma chave da fal.ai para usar o Kanata 3.1.",
       "missingApiKey": "A chave de API do servidor não está definida: defina a variável de ambiente {env}.",
       "modelNotChat": "O {model} gera mídia e não responde chat completions. Use a API de jobs de mídia.",
       "modelNotFound": "O modelo \"{model}\" não existe. Use um destes: {models}.",
@@ -120,6 +124,18 @@
     }
   },
   "ui": {
+    "account": {
+      "create": "Ainda não tem conta? Crie em {url}",
+      "description": "Entre para trazer sua licença Pro e manter os perfis de roteamento e os limites de gasto iguais na web e em todos os computadores. As chaves dos provedores nunca saem deste aparelho.",
+      "email": "E-mail",
+      "password": "Senha",
+      "proFromAccount": "Sua licença Pro vem desta conta. Perfis de roteamento e limites de gasto sincronizam sozinhos.",
+      "signIn": "Entrar",
+      "signOut": "Sair",
+      "signedInAs": "Conectado como {email}",
+      "syncNow": "Sincronizar agora",
+      "title": "Conta OpenMesh"
+    },
     "action": {
       "activate": "Ativar licença",
       "add": "Adicionar provedor",
@@ -240,16 +256,23 @@
       "vram": "VRAM"
     },
     "error": {
+      "accountCredentials": "E-mail ou senha incorretos.",
+      "accountUnavailable": "A conta OpenMesh não está disponível nesta versão.",
+      "accountUnreachable": "Não foi possível falar com a conta OpenMesh. Verifique a conexão e tente de novo.",
       "activationLimit": "Esta licença não tem mais ativações livres.",
+      "budgetBlocked": "A Trava de Gastos bloqueou este pedido. Aumente o limite ou espere o próximo período.",
       "credentialEndpoint": "Informe uma nova chave ao trocar o provedor ou o endereço.",
       "engine": "Inicie o motor local e tente novamente.",
       "invalid": "Confira os campos e escolha uma opção de roteamento válida.",
       "licenseInvalid": "O código de licença não foi aceito.",
       "licenseRevoked": "Esta licença foi revogada.",
       "licenseUnreachable": "Não foi possível falar com o servidor de licenças. Confira a conexão e tente de novo.",
+      "mediaFailed": "O provedor de vídeo ou 3D não aceitou este pedido. Confira a chave da fal.ai e tente de novo.",
+      "mediaUnavailable": "Nenhum provedor de vídeo ou 3D configurado. Adicione uma chave da fal.ai em Provedores.",
       "proRequired": "Ative uma licença Pro para usar isto.",
       "proUnavailable": "Os recursos Pro não estão disponíveis nesta versão.",
       "settings": "Não foi possível salvar as configurações locais.",
+      "signedOut": "Sua sessão terminou. Entre de novo.",
       "update": "O OpenMesh não conseguiu verificar ou instalar a atualização.",
       "vault": "O OpenMesh não conseguiu acessar o cofre do sistema."
     },
@@ -282,7 +305,8 @@
       "history": "Histórico",
       "overview": "Visão geral",
       "providers": "Provedores",
-      "settings": "Configurações"
+      "settings": "Configurações",
+      "studio": "Estúdio"
     },
     "overview": {
       "activeRoute": "Última requisição",
@@ -329,6 +353,24 @@
       "trainingYes": "Pode treinar com seus prompts",
       "workersFree": "Use uma conta no plano Cloudflare Workers Free e a URL do Workers AI da sua conta."
     },
+    "studio": {
+      "copyLink": "Copiar link",
+      "description": "Descreva um vídeo ou um modelo 3D. O Kanata 3.1 faz pela sua chave da fal.ai, dentro da sua Trava de Gastos.",
+      "empty": "Seus vídeos e modelos 3D aparecem aqui.",
+      "generate": "Gerar",
+      "kind": "Tipo",
+      "model3d": "Modelo 3D",
+      "needsKey": "Adicione uma chave da fal.ai em Provedores (nível Pago) para fazer vídeos e modelos 3D.",
+      "prompt": "Prompt",
+      "status": {
+        "cancelled": "Cancelado",
+        "failed": "O provedor não conseguiu fazer isso. Tente outro prompt.",
+        "queued": "Na fila…",
+        "running": "Gerando…",
+        "succeeded": "Pronto"
+      },
+      "video": "Vídeo"
+    },
     "update": {
       "available": "A versão {version} está disponível.",
       "check": "Buscar atualizações",
@@ -365,6 +407,54 @@
     "pro": {
       "description": "Modelos de ponta com as suas chaves pagas, protegidos pela Trava de Gastos.",
       "name": "Mesh Pro"
+    }
+  },
+  "web": {
+    "account": {
+      "buy": "Comprar o Pro",
+      "desktopHint": "Edite isso no OpenMesh Desktop. As chaves dos provedores ficam no seu computador e nunca são enviadas para cá.",
+      "licenseHint": "Entre com esta conta no OpenMesh Desktop (Configurações) e o Pro liga sozinho. Você também pode colar este código lá.",
+      "limits": "Limites de gasto: {count}",
+      "name": "Nome",
+      "noTraining": "Só provedores que não treinam com seus dados",
+      "paid": "Pagamento recebido. Sua licença aparece aqui em alguns segundos.",
+      "pro": "OpenMesh Pro",
+      "profile": "{mode}, {effort}, {count} modelos",
+      "signUp": "Criar conta",
+      "syncEmpty": "Nada sincronizado ainda. Entre no OpenMesh Desktop para compartilhar seus perfis de roteamento e limites de gasto.",
+      "synced": "Configurações sincronizadas",
+      "title": "Sua conta",
+      "toSignIn": "Já tem conta? Entre",
+      "toSignUp": "Ainda não tem conta? Crie uma"
+    },
+    "error": {
+      "alreadyPro": "Esta conta já tem o Pro.",
+      "checkoutUnavailable": "As vendas abrem em breve.",
+      "credentials": "E-mail ou senha incorretos.",
+      "exists": "Já existe uma conta com este e-mail. Entre nela.",
+      "generic": "Algo deu errado. Tente de novo em instantes."
+    },
+    "footer": "OpenMesh. Suas chaves ficam na sua máquina.",
+    "hero": {
+      "download": "Baixar para Windows e Linux",
+      "getPro": "Quero o Pro",
+      "subtitle": "O OpenMesh junta modelos grátis na nuvem, o seu motor local e as suas chaves pagas atrás de uma única API compatível com OpenAI e Anthropic. Ele troca de provedor sozinho quando um falha e nunca gasta além do seu limite.",
+      "title": "Uma API para todos os modelos de IA que você usa"
+    },
+    "nav": {
+      "account": "Conta"
+    },
+    "plan": {
+      "core": {
+        "body": "Linha de comando e servidor local com troca automática de provedor, nomes virtuais e a linha grátis e local.",
+        "price": "Grátis e de código aberto",
+        "title": "Core"
+      },
+      "pro": {
+        "body": "O app Desktop com o motor local embutido, Trava de Gastos, Stateful Failover, histórico e custos, mais esta conta para manter suas configurações sincronizadas.",
+        "price": "Pagamento único, licença vitalícia",
+        "title": "Pro"
+      }
     }
   }
 }

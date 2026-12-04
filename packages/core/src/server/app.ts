@@ -10,6 +10,7 @@ import { type Router, RouterError } from "../router/index.js";
 import { getVirtualModel, VIRTUAL_MODELS } from "../virtual-models/index.js";
 import { messagesErrorBody } from "./anthropic-api.js";
 import { InspectorHub, registerInspectorRoutes } from "./inspector.js";
+import type { MediaJobs } from "./media.js";
 import { registerMessagesRoutes } from "./messages-route.js";
 import {
   type ChunkContext,
@@ -38,6 +39,8 @@ export interface AppOptions {
   pro?: ProInspector;
   /** Gap between health checks on `/openmesh/events` streams. */
   statusIntervalMs?: number;
+  /** Kanata 3.1 media jobs. Without it `/v1/media/jobs` answers 404. */
+  media?: MediaJobs;
 }
 
 type ErrorType =
@@ -240,6 +243,24 @@ export function createApp(options: AppOptions): Hono {
     ...(options.pro ? { pro: options.pro } : {}),
     ...(options.statusIntervalMs !== undefined ? { statusIntervalMs: options.statusIntervalMs } : {}),
   });
+
+  const { media } = options;
+  if (media) {
+    app.post("/v1/media/jobs", async (c) => {
+      const body = await c.req.json().catch(() => undefined);
+      if (body === undefined)
+        return c.json(
+          errorBody("server.error.invalidJson", {}, "invalid_request_error", "invalid_json"),
+          400,
+        );
+      const result = await media.create(body);
+      return c.json(result.body, result.status);
+    });
+    app.get("/v1/media/jobs/:id", async (c) => {
+      const result = await media.get(c.req.param("id"));
+      return c.json(result.body, result.status);
+    });
+  }
 
   app.post("/v1/chat/completions", async (c) => {
     let raw: unknown;
