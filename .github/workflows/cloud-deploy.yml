@@ -1,0 +1,52 @@
+name: Cloud deploy
+
+# Site + API on Cloudflare Workers (apps/web, apps/server). Needs the repository secret
+# CLOUDFLARE_API_TOKEN ("Edit Cloudflare Workers" template plus D1 edit); STRIPE_SECRET_KEY turns on
+# Pro checkout. Optional repository variable CUSTOM_DOMAIN. See apps/server/scripts/deploy-cloud.mjs.
+on:
+  push:
+    branches: [main]
+    paths:
+      [
+        "apps/server/**",
+        "apps/web/**",
+        "packages/ui/**",
+        "packages/i18n/**",
+        ".github/workflows/cloud-deploy.yml",
+      ]
+  workflow_dispatch:
+
+concurrency:
+  group: cloud-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+      CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
+    steps:
+      - name: Skip without a Cloudflare token
+        if: env.CLOUDFLARE_API_TOKEN == ''
+        run: echo "::notice::Add the CLOUDFLARE_API_TOKEN repository secret to deploy the cloud."
+      - uses: actions/checkout@v5
+        if: env.CLOUDFLARE_API_TOKEN != ''
+      - uses: actions/setup-node@v5
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - if: env.CLOUDFLARE_API_TOKEN != ''
+        run: corepack enable
+      - if: env.CLOUDFLARE_API_TOKEN != ''
+        run: pnpm install --frozen-lockfile
+      - if: env.CLOUDFLARE_API_TOKEN != ''
+        run: pnpm turbo run build --filter @openmesh/web
+      - if: env.CLOUDFLARE_API_TOKEN != ''
+        working-directory: apps/server
+        run: node scripts/deploy-cloud.mjs

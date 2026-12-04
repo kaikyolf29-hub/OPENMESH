@@ -1,0 +1,145 @@
+// Deploys the OpenMesh cloud (site + API) to Cloudflare and creates whatever it is missing, so a
+// fresh account only needs CLOUDFLARE_API_TOKEN (and STRIPE_SECRET_KEY to sell Pro):
+// - the workers.dev subdomain, D1 migrations and the Worker itself;
+// - BETTER_AUTH_SECRET and the Ed25519 license key, generated once and kept only in Cloudflare;
+// - the Stripe price (US$ 39, lifetime) and the webhook to /v1/stripe/webhook.
+// Optional env: CUSTOM_DOMAIN (a zone in the same Cloudflare account), CLOUDFLARE_ACCOUNT_ID.
+// Run from apps/server after building apps/web: `pnpm deploy` (CI: .github/workflows/cloud-deploy.yml).
+// Docs (checked 2026-12-04): https://developers.cloudflare.com/api/resources/workers/subresources/subdomains/
+// https://docs.stripe.com/api/prices/create https://docs.stripe.com/api/webhook_endpoints/create
+import { execFileSync } from "node:child_process";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const env = process.env;
+const log = (line) => process.stdout.write(`${line}\n`);
+const token = env.CLOUDFLARE_API_TOKEN;
+if (!token) throw new Error("CLOUDFLARE_API_TOKEN is not set");
+
+async function cf(path, init = {}) {
+  const res = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
+    ...init,
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+  });
+  const body = await res.json();
+  return { ok: res.ok && body.success, result: body.result, errors: body.errors };
+}
+
+const accountId = env.CLOUDFLARE_ACCOUNT_ID || (await cf("/accounts")).result?.[0]?.id;
+if (!accountId) throw new Error("The Cloudflare token cannot see any account");
+const wranglerEnv = { ...env, CLOUDFLARE_ACCOUNT_ID: accountId };
+const wrangler = (args, options = {}) =>
+  execFileSync("pnpm", ["exec", "wrangler", ...args], { env: wranglerEnv, stdio: "inherit", ...options });
+
+let origin;
+if (env.CUSTOM_DOMAIN) origin = `https://${env.CUSTOM_DOMAIN}`;
+else {
+  let sub = await cf(`/accounts/${accountId}/workers/subdomain`);
+  if (!sub.ok) {
+    sub = await cf(`/accounts/${accountId}/workers/subdomain`, {
+      method: "PUT",
+      body: JSON.stringify({ subdomain: `openmesh-${accountId.slice(0, 8)}` }),
+    });
+    if (!sub.ok) throw new Error(`workers.dev subdomain: ${JSON.stringify(sub.errors)}`);
+  }
+  origin = `https://openmesh.${sub.result.subdomain}.workers.dev`;
+}
+log(`Deploying to ${origin}`);
+
+wrangler(["d1", "migrations", "apply", "openmesh", "--remote"]);
+wrangler([
+  "deploy",
+  "--var",
+  `PUBLIC_URL:${origin}`,
+  ...(env.CUSTOM_DOMAIN ? ["--domain", env.CUSTOM_DOMAIN] : []),
+]);
+
+const existing = new Set(
+  JSON.parse(
+    execFileSync("pnpm", ["exec", "wrangler", "secret", "list", "--format", "json"], { env: wranglerEnv }),
+  ).map((s) => s.name),
+);
+const secrets = {};
+if (!existing.has("BETTER_AUTH_SECRET")) secrets.BETTER_AUTH_SECRET = randomBytes(32).toString("base64url");
+if (!existing.has("LICENSE_PRIVATE_KEY")) {
+  // Never replaced once set: every license token issued so far is signed with it.
+  const { privateKey } = generateKeyPairSync("ed25519");
+  secrets.LICENSE_PRIVATE_KEY = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+}
+
+if (env.STRIPE_SECRET_KEY) {
+  const stripe = async (path, params) => {
+    const res = await fetch(`https://api.stripe.com/v1${path}`, {
+      method: params ? "POST" : "GET",
+      headers: {
+        authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      ...(params && { body: new URLSearchParams(params) }),
+    });
+    const body = await res.json();
+    if (!res.ok) throw new Error(`Stripe ${path}: ${body.error?.message ?? res.status}`);
+    return body;
+  };
+  secrets.STRIPE_SECRET_KEY = env.STRIPE_SECRET_KEY;
+  const lookup = "openmesh_pro_lifetime";
+  const found = await stripe(`/prices?active=true&lookup_keys[]=${lookup}`);
+  const price =
+    found.data[0] ??
+    (await stripe("/prices", {
+      currency: "usd",
+      unit_amount: "3900",
+      lookup_key: lookup,
+      "product_data[name]": "OpenMesh Pro (lifetime)",
+    }));
+  secrets.STRIPE_PRICE_ID = price.id;
+  if (!existing.has("STRIPE_WEBHOOK_SECRET")) {
+    // A signing secret is only shown at creation, so an old endpoint for this URL is replaced.
+    const url = `${origin}/v1/stripe/webhook`;
+    const endpoints = await stripe("/webhook_endpoints?limit=100");
+    for (const old of endpoints.data.filter((e) => e.url === url)) {
+      await fetch(`https://api.stripe.com/v1/webhook_endpoints/${old.id}`, {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${env.STRIPE_SECRET_KEY}` },
+      });
+    }
+    const hook = await stripe("/webhook_endpoints", {
+      url,
+      "enabled_events[0]": "checkout.session.completed",
+      "enabled_events[1]": "checkout.session.async_payment_succeeded",
+    });
+    secrets.STRIPE_WEBHOOK_SECRET = hook.secret;
+  }
+}
+
+if (Object.keys(secrets).length) {
+  const dir = mkdtempSync(join(tmpdir(), "openmesh-"));
+  const file = join(dir, "secrets.json");
+  try {
+    writeFileSync(file, JSON.stringify(secrets), { mode: 0o600 });
+    wrangler(["secret", "bulk", file]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  log(`Set secrets: ${Object.keys(secrets).join(", ")}`);
+}
+
+// New secrets roll out as a new version: wait for it before reading the public key.
+let publicKey = "";
+for (let i = 0; i < 20 && !publicKey.includes("PUBLIC KEY"); i++) {
+  if (i) await new Promise((done) => setTimeout(done, 3000));
+  publicKey = await fetch(`${origin}/v1/licenses/public-key`)
+    .then((res) => res.text())
+    .catch(() => "");
+}
+const summary = [
+  `Site and API: ${origin}`,
+  "Desktop build values (public):",
+  `OPENMESH_LICENSE_SERVER=${origin}`,
+  "OPENMESH_LICENSE_PUBLIC_KEY:",
+  publicKey,
+].join("\n");
+log(summary);
+if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `\`\`\`\n${summary}\n\`\`\`\n`);

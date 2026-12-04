@@ -31,8 +31,8 @@ async function setup() {
     DB: db,
     PUBLIC_URL: ORIGIN,
     BETTER_AUTH_SECRET: "test-secret-0123456789abcdef0123456789abcdef",
+    // No LICENSE_PUBLIC_KEY: production derives it from the private key.
     LICENSE_PRIVATE_KEY: PRIVATE_PEM,
-    LICENSE_PUBLIC_KEY: PUBLIC_PEM,
     STRIPE_SECRET_KEY: "sk_test_x",
     STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
     STRIPE_PRICE_ID: "price_pro",
@@ -173,6 +173,8 @@ describe("cloud worker (Stage 3)", { timeout: 30_000 }, () => {
     const { license } = (await (await call("/v1/account", { headers: user })).json()) as {
       license: { key: string };
     };
+    // The key the Desktop is built with is the one the server signs with.
+    expect(await (await call("/v1/licenses/public-key")).text()).toBe(PUBLIC_PEM);
     const stored = await db
       .prepare("select license_key_hash from licenses")
       .first<{ license_key_hash: string }>();

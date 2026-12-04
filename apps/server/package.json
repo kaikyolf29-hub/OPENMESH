@@ -2,7 +2,7 @@
   "name": "@openmesh/server",
   "version": "0.0.0",
   "private": true,
-  "description": "OpenMesh cloud server: auth, vault, om- keys, gateway, licenses",
+  "description": "OpenMesh cloud: accounts, sync, Stripe checkout and licenses on Cloudflare Workers",
   "license": "UNLICENSED",
   "type": "module",
   "exports": {
@@ -18,7 +18,7 @@
     "license:keygen": "node scripts/license-keygen.mjs",
     "license:dev": "node scripts/license-dev-server.mjs",
     "dev": "wrangler dev",
-    "deploy": "wrangler d1 migrations apply openmesh --remote && wrangler deploy"
+    "deploy": "node scripts/deploy-cloud.mjs"
   },
   "dependencies": {
     "@openmesh/db": "workspace:*",

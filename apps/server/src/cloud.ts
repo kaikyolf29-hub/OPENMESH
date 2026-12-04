@@ -1,3 +1,4 @@
+import { createPublicKey } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { bearer } from "better-auth/plugins";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -14,7 +15,8 @@ export interface CloudEnv {
   PUBLIC_URL: string;
   BETTER_AUTH_SECRET: string;
   LICENSE_PRIVATE_KEY: string;
-  LICENSE_PUBLIC_KEY: string;
+  /** Optional: derived from the private key when unset. */
+  LICENSE_PUBLIC_KEY?: string;
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   STRIPE_PRICE_ID?: string;
@@ -41,11 +43,16 @@ const auth = (env: CloudEnv) => {
   return value;
 };
 
+/** The Ed25519 public key (PEM) that the Desktop checks license tokens with. */
+const publicKeyOf = (env: CloudEnv) =>
+  env.LICENSE_PUBLIC_KEY ||
+  createPublicKey(env.LICENSE_PRIVATE_KEY).export({ type: "spki", format: "pem" }).toString();
+
 const licensesFor = (env: CloudEnv) =>
   new D1LicenseService({
     db: env.DB,
     privateKey: env.LICENSE_PRIVATE_KEY,
-    publicKey: env.LICENSE_PUBLIC_KEY,
+    publicKey: publicKeyOf(env),
     keySecret: env.LICENSE_PRIVATE_KEY,
   });
 
@@ -152,6 +159,7 @@ export function createCloudApp(options: { fetch?: typeof fetch; now?: () => numb
     return c.json({ received: true });
   });
 
+  app.get("/v1/licenses/public-key", (c) => c.text(publicKeyOf(c.env)));
   app.route(
     "/",
     new Hono<{ Bindings: CloudEnv }>().all("/v1/licenses/*", (c) =>

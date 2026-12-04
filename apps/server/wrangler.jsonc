@@ -14,15 +14,13 @@
     {
       "binding": "DB",
       "database_name": "openmesh",
-      "database_id": "REPLACE_WITH_D1_ID",
+      "database_id": "c09c3a79-5a46-40de-9fd0-3b7a40a88089",
       "migrations_dir": "migrations"
     }
   ],
-  // Secrets (wrangler secret put): BETTER_AUTH_SECRET, LICENSE_PRIVATE_KEY, STRIPE_SECRET_KEY,
-  // STRIPE_WEBHOOK_SECRET. LICENSE_PUBLIC_KEY, PUBLIC_URL and STRIPE_PRICE_ID are vars below.
+  // Secrets: BETTER_AUTH_SECRET, LICENSE_PRIVATE_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and
+  // STRIPE_PRICE_ID. scripts/deploy-cloud.mjs creates the missing ones and sets PUBLIC_URL.
   "vars": {
-    "PUBLIC_URL": "https://openmesh.workers.dev",
-    "LICENSE_PUBLIC_KEY": "",
-    "STRIPE_PRICE_ID": ""
+    "PUBLIC_URL": "http://localhost:8787"
   }
 }
