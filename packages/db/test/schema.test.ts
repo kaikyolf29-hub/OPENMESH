@@ -130,7 +130,8 @@ describe("SQLite batch", () => {
   });
 });
 
-describe("Postgres migrations", () => {
+// Booting PGlite (WASM) takes over 5 s on a busy CI runner, like the license service tests.
+describe("Postgres migrations", { timeout: 30_000 }, () => {
   it("run on PGlite (Postgres in WASM)", async () => {
     const client = new PGlite();
     try {
