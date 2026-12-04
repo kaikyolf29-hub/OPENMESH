@@ -3,6 +3,7 @@
     "duplicateCredential": "id de credencial repetido \"{id}\"",
     "fileNotFound": "Arquivo de configuração não encontrado: {path}",
     "invalid": "Configuração inválida:",
+    "invalidAliasTarget": "precisa ser um modelo virtual ({models}), com :esforço opcional no fim",
     "invalidField": "{path}: {message}",
     "lockedModelRequired": "obrigatório quando o modo é \"direct\"",
     "missingSecret": "A credencial \"{id}\" precisa da variável de ambiente {env}, que não está definida.",
@@ -46,8 +47,10 @@
       "modelNotFound": "O modelo \"{model}\" não existe. Use um destes: {models}.",
       "noCandidates": "Nenhum provedor disponível para o {model}: nenhum está configurado, ou todos estão pausados por erros ou sem cota.",
       "notFound": "Rota não encontrada.",
+      "promptTooLong": "A conversa ficou longa demais para os modelos por trás de {model}. Encurte a conversa ou comece outra.",
+      "promptTooLongCompact": "prompt is too long (capability_rejected: prompt_too_long). A conversa ficou longa demais para os modelos por trás de {model}. Encurte a conversa ou comece outra.",
       "streamInterrupted": "O provedor parou no meio da resposta e nenhum outro provedor conseguiu continuar.",
-      "unauthorized": "Chave de API ausente ou inválida. Envie como \"Authorization: Bearer <chave>\"."
+      "unauthorized": "Chave de API ausente ou inválida. Envie como \"Authorization: Bearer <chave>\" ou \"x-api-key: <chave>\"."
     }
   },
   "virtualModel": {

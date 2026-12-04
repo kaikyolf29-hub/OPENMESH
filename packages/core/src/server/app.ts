@@ -1,14 +1,15 @@
-import { timingSafeEqual } from "node:crypto";
 import { type MessageKey, type MessageParams, t } from "@openmesh/i18n";
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { FinishReason, TokenUsage } from "../contracts/index.js";
 import { EFFORTS } from "../contracts/index.js";
 import { resolveEffort } from "../effort/index.js";
 import { type Logger, silentLogger } from "../logging/index.js";
 import { ToolCallAccumulator } from "../providers/shared/openai-wire.js";
-import { type Router, RouterError, type RouterEvent } from "../router/index.js";
-import { getVirtualModel, parseModelId, VIRTUAL_MODELS } from "../virtual-models/index.js";
+import { type Router, RouterError } from "../router/index.js";
+import { getVirtualModel, VIRTUAL_MODELS } from "../virtual-models/index.js";
+import { messagesErrorBody } from "./anthropic-api.js";
+import { registerMessagesRoutes } from "./messages-route.js";
 import {
   type ChunkContext,
   chatCompletionBodySchema,
@@ -18,6 +19,7 @@ import {
   wireChunk,
   wireCompletion,
 } from "./openai-api.js";
+import { beginRoute, hasValidKey, isPromptTooLong, resolveRequestedModel } from "./routing.js";
 
 export interface AppOptions {
   router: Router;
@@ -27,6 +29,8 @@ export interface AppOptions {
   /** Reported by /openmesh/status. */
   version?: string;
   now?: () => number;
+  /** Gap between SSE `ping` events on `/v1/messages` streams. */
+  pingIntervalMs?: number;
 }
 
 type ErrorType =
@@ -52,11 +56,11 @@ function errorBody(
 
 /** Created timestamp for /v1/models entries: the OpenMesh 1.0 line-up date, fixed so lists are stable. */
 const MODELS_CREATED = 1764547200;
+const MODELS_CREATED_AT = new Date(MODELS_CREATED * 1000).toISOString();
 
-function safeEqual(a: string, b: string): boolean {
-  const ab = Buffer.from(a);
-  const bb = Buffer.from(b);
-  return ab.length === bb.length && timingSafeEqual(ab, bb);
+/** Anthropic-format routes answer errors in the Anthropic shape. */
+function isMessagesPath(path: string): boolean {
+  return path === "/v1/messages" || path.startsWith("/v1/messages/");
 }
 
 function routerErrorResponse(err: RouterError): {
@@ -72,6 +76,17 @@ function routerErrorResponse(err: RouterError): {
         body: errorBody(err.messageKey, err.params, "insufficient_quota", "budget_blocked"),
       };
     case "bad_request":
+      if (isPromptTooLong(last)) {
+        return {
+          status: 400,
+          body: errorBody(
+            "server.error.promptTooLong",
+            err.params,
+            "invalid_request_error",
+            "context_length_exceeded",
+          ),
+        };
+      }
       return {
         status: 400,
         body: errorBody(err.messageKey, err.params, "invalid_request_error", "upstream_rejected"),
@@ -102,8 +117,9 @@ function routerErrorResponse(err: RouterError): {
 }
 
 /**
- * The OpenAI-compatible HTTP API (docs/SPEC.md section 9). The same Hono app runs locally
- * (`om serve`) and, later, in the cloud.
+ * The HTTP API (docs/SPEC.md section 9): OpenAI-compatible (`/v1/chat/completions`) and
+ * Anthropic-compatible (`/v1/messages`). The same Hono app runs locally (`om serve`) and, later,
+ * in the cloud.
  */
 export function createApp(options: AppOptions): Hono {
   const { router } = options;
@@ -115,33 +131,32 @@ export function createApp(options: AppOptions): Hono {
 
   app.onError((err, c) => {
     logger.error("unhandled server error", { err, path: c.req.path });
+    if (isMessagesPath(c.req.path)) {
+      return c.json(messagesErrorBody("api_error", t("server.error.internal")), 500);
+    }
     return c.json(errorBody("server.error.internal", {}, "server_error", "internal_error"), 500);
   });
-  app.notFound((c) => c.json(errorBody("server.error.notFound", {}, "not_found_error", "not_found"), 404));
+  app.notFound((c) => {
+    if (isMessagesPath(c.req.path)) {
+      return c.json(messagesErrorBody("not_found_error", t("server.error.notFound")), 404);
+    }
+    return c.json(errorBody("server.error.notFound", {}, "not_found_error", "not_found"), 404);
+  });
 
   if (options.apiKey) {
     const expected = options.apiKey;
-    app.use("/v1/*", async (c, next) => {
-      const header = c.req.header("authorization") ?? "";
-      const token = header.replace(/^Bearer\s+/i, "");
-      if (!token || !safeEqual(token, expected)) {
-        return c.json(
-          errorBody("server.error.unauthorized", {}, "authentication_error", "invalid_api_key"),
-          401,
-        );
+    const requireKey: MiddlewareHandler = async (c, next) => {
+      if (hasValidKey(c, expected)) return next();
+      if (isMessagesPath(c.req.path)) {
+        return c.json(messagesErrorBody("authentication_error", t("server.error.unauthorized")), 401);
       }
-      await next();
-    });
-    app.use("/openmesh/*", async (c, next) => {
-      const token = (c.req.header("authorization") ?? "").replace(/^Bearer\s+/i, "");
-      if (!token || !safeEqual(token, expected)) {
-        return c.json(
-          errorBody("server.error.unauthorized", {}, "authentication_error", "invalid_api_key"),
-          401,
-        );
-      }
-      await next();
-    });
+      return c.json(
+        errorBody("server.error.unauthorized", {}, "authentication_error", "invalid_api_key"),
+        401,
+      );
+    };
+    app.use("/v1/*", requireKey);
+    app.use("/openmesh/*", requireKey);
   }
 
   const modelEntries = () => {
@@ -155,29 +170,41 @@ export function createApp(options: AppOptions): Hono {
         efforts: [...EFFORTS],
         default_effort: config.profiles[vm.id]?.defaultEffort ?? vm.defaultEffort,
       };
-      entries.push({
-        id: vm.id,
+      // Fields from both list formats: OpenAI (object, created, owned_by) and Anthropic
+      // (type, display_name, created_at), so either SDK can read the list.
+      const entry = (id: string, displayName: string, openmesh: Record<string, unknown>) => ({
+        id,
         object: "model",
         created: MODELS_CREATED,
         owned_by: "openmesh",
-        openmesh: meta,
+        type: "model",
+        display_name: displayName,
+        created_at: MODELS_CREATED_AT,
+        openmesh,
       });
+      entries.push(entry(vm.id, meta.name, meta));
       if (config.server.exposeEffortVariants && vm.kind === "chat") {
         for (const effort of EFFORTS) {
-          entries.push({
-            id: `${vm.id}:${effort}`,
-            object: "model",
-            created: MODELS_CREATED,
-            owned_by: "openmesh",
-            openmesh: { ...meta, effort },
-          });
+          entries.push(
+            entry(`${vm.id}:${effort}`, `${meta.name} (${t(`effort.${effort}.label`)})`, { ...meta, effort }),
+          );
         }
       }
     }
     return entries;
   };
 
-  app.get("/v1/models", (c) => c.json({ object: "list", data: modelEntries() }));
+  app.get("/v1/models", (c) => {
+    const data = modelEntries();
+    return c.json({
+      object: "list",
+      data,
+      // Anthropic pagination fields; the whole list always fits in one page.
+      has_more: false,
+      first_id: data[0]?.id ?? null,
+      last_id: data.at(-1)?.id ?? null,
+    });
+  });
   app.get("/v1/models/:id", (c) => {
     const id = c.req.param("id");
     const entry = modelEntries().find((m) => m.id === id);
@@ -228,7 +255,7 @@ export function createApp(options: AppOptions): Hono {
       );
     }
     const body = parsed.data;
-    const modelId = parseModelId(body.model);
+    const modelId = resolveRequestedModel(body.model, config.server.modelAliases);
     if (!modelId) {
       return c.json(
         errorBody(
@@ -262,31 +289,14 @@ export function createApp(options: AppOptions): Hono {
       profileDefault: config.profiles[virtual.id]?.defaultEffort ?? virtual.defaultEffort,
     });
 
-    const abort = new AbortController();
-    const clientSignal = c.req.raw.signal;
-    const onAbort = (): void => abort.abort(clientSignal.reason);
-    if (clientSignal.aborted) abort.abort(clientSignal.reason);
-    else clientSignal.addEventListener("abort", onAbort, { once: true });
-
-    const events = router.route({
-      virtualModel: virtual.id,
-      request: toRouteRequest(body),
-      effort: effort.effort,
-      client:
-        c.req.header("x-openmesh-client") === "cli"
-          ? "cli"
-          : c.req.header("x-openmesh-client") === "app"
-            ? "app"
-            : "api",
-      signal: abort.signal,
-    });
-
-    // Wait for the first event so headers can name the real model (docs/SPEC.md section 8).
-    let first: IteratorResult<RouterEvent>;
+    let route: Awaited<ReturnType<typeof beginRoute>>;
     try {
-      first = await events.next();
+      route = await beginRoute(router, c, {
+        virtualModel: virtual.id,
+        request: toRouteRequest(body),
+        effort: effort.effort,
+      });
     } catch (err) {
-      clientSignal.removeEventListener("abort", onAbort);
       if (err instanceof RouterError) {
         const res = routerErrorResponse(err);
         if (res.retryAfterMs !== undefined)
@@ -295,12 +305,11 @@ export function createApp(options: AppOptions): Hono {
       }
       throw err;
     }
-    const start = !first.done && first.value.type === "start" ? first.value : undefined;
-    const requestId = start?.requestId ?? crypto.randomUUID();
+    const { events, start, requestId, abort, release } = route;
     const ctx: ChunkContext = {
       id: `chatcmpl-${requestId}`,
       created: Math.floor(now() / 1000),
-      model: body.model,
+      model: modelId.responseName,
     };
     const headers = (ch: Context): void => {
       ch.header("x-openmesh-request-id", requestId);
@@ -338,7 +347,7 @@ export function createApp(options: AppOptions): Hono {
         }
         throw err;
       } finally {
-        clientSignal.removeEventListener("abort", onAbort);
+        release();
       }
       const result: Parameters<typeof wireCompletion>[1] = {
         text,
@@ -377,7 +386,7 @@ export function createApp(options: AppOptions): Hono {
                 write({ ...wireChunk(ctx, {}), choices: [], usage: usageToWire(usage) });
               write("[DONE]");
               controller.close();
-              clientSignal.removeEventListener("abort", onAbort);
+              release();
               return;
             }
             const ev = next.value;
@@ -414,12 +423,12 @@ export function createApp(options: AppOptions): Hono {
           send(controller, routerErrorResponse(routerErr).body);
           send(controller, "[DONE]");
           controller.close();
-          clientSignal.removeEventListener("abort", onAbort);
+          release();
         }
       },
       async cancel() {
         abort.abort();
-        clientSignal.removeEventListener("abort", onAbort);
+        release();
         await events.return(undefined).catch(() => undefined);
       },
     });
@@ -434,6 +443,12 @@ export function createApp(options: AppOptions): Hono {
         "x-accel-buffering": "no",
       },
     });
+  });
+
+  registerMessagesRoutes(app, {
+    router,
+    logger,
+    ...(options.pingIntervalMs !== undefined ? { pingIntervalMs: options.pingIntervalMs } : {}),
   });
 
   return app;

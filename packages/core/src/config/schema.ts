@@ -68,6 +68,15 @@ export const configSchema = z
         exposeEffortVariants: z.boolean().default(false),
         /** Send X-OpenMesh-Provider / X-OpenMesh-Model headers with the real model used. */
         exposeRealModelHeaders: z.boolean().default(true),
+        /**
+         * Other model names clients may send, mapped to a virtual model (optionally `:effort`).
+         * `*` matches anything; the first matching entry wins. The defaults let Claude Code work
+         * with its built-in model names: Haiku-class background calls go to the free line, the rest
+         * to the paid one. Clients can always send the virtual id directly.
+         */
+        modelAliases: z
+          .record(z.string().min(1), z.string())
+          .default({ "claude-*haiku*": "modal-m1.0-pro", "claude-*": "titan-t1-ultra" }),
       })
       .prefault({}),
     credentials: z.array(credentialSchema).default([]),
@@ -80,6 +89,20 @@ export const configSchema = z
       .prefault({}),
   })
   .superRefine((cfg, ctx) => {
+    for (const [alias, target] of Object.entries(cfg.server.modelAliases)) {
+      const [base, suffix, ...rest] = target.split(":");
+      const ok =
+        rest.length === 0 &&
+        (VIRTUAL_MODEL_IDS as readonly string[]).includes(base ?? "") &&
+        (suffix === undefined || (EFFORTS as readonly string[]).includes(suffix));
+      if (!ok) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["server", "modelAliases", alias],
+          message: t("config.invalidAliasTarget", { models: VIRTUAL_MODEL_IDS.join(", ") }),
+        });
+      }
+    }
     const ids = new Set<string>();
     cfg.credentials.forEach((c, i) => {
       if (ids.has(c.id)) {
