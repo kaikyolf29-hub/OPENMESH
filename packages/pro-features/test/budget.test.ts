@@ -1,6 +1,7 @@
-import type { BudgetRule, RouterEvent } from "@openmesh/core";
+import type { BudgetRule, RequestRecord, RouterEvent } from "@openmesh/core";
 import { sqliteSchema } from "@openmesh/db";
 import { describe, expect, it } from "vitest";
+import { DEFAULT_REFERENCE_MODEL, PRICE_SEED, PriceBook, requestCosts } from "../src/index.js";
 import { activePro, collect, makeConfig, mockAdapter, textChunks } from "./helpers.js";
 
 const config = makeConfig({
@@ -96,6 +97,65 @@ describe("spending cap (F2-04)", () => {
       params: { path: "0.scopeRef" },
     });
     expect((await pro.inspector.budgets()).map((b) => b.id)).toEqual(["cap"]);
+    pro.close();
+  });
+});
+
+describe("cost accounting (review fixes)", () => {
+  it("counts an attempt as paid when a paid credential could have served it", () => {
+    const mixed = makeConfig({
+      credentials: [
+        { id: "free-first", provider: "openai", tier: "free" },
+        { id: "paid", provider: "openai", tier: "paid" },
+      ],
+      profiles: {
+        "mesh-go": { mode: "priority", candidates: [{ credential: "free-first", model: "gpt-6-luna" }] },
+        "mesh-pro": { mode: "priority", candidates: [{ credential: "paid", model: "gpt-6.2-sol" }] },
+      },
+    });
+    const usage = { inputTokens: 1000, outputTokens: 500 };
+    const record = (model: string): RequestRecord => ({
+      requestId: "r",
+      createdAt: Date.UTC(2026, 11, 10),
+      client: "api",
+      virtualModel: "mesh-pro",
+      effort: "balanced",
+      intent: "chat",
+      status: "ok",
+      attempts: [{ seq: 1, provider: "openai", model, outcome: "ok", latencyMs: 1, usage }],
+      latencyMs: 1,
+    });
+    const prices = new PriceBook(PRICE_SEED);
+    expect(requestCosts(record("gpt-6.2-sol"), mixed, prices, DEFAULT_REFERENCE_MODEL)).toMatchObject({
+      costMicros: 7000,
+      savedMicros: 0,
+    });
+    expect(requestCosts(record("gpt-6-luna"), mixed, prices, DEFAULT_REFERENCE_MODEL)).toMatchObject({
+      costMicros: 0,
+      savedMicros: 7000,
+    });
+  });
+
+  it("a paid stream cut before its usage keeps its reservation as spend", async () => {
+    const cut = mockAdapter("openai", {
+      "gpt-6.2-sol": [
+        {
+          chunks: [
+            { type: "text", text: "half an" },
+            { type: "text", text: " answer" },
+          ],
+          failAfter: 1,
+        },
+      ],
+    });
+    const { pro, router } = await activePro(config, [cut]);
+    await pro.inspector.setBudgets([rule({})]);
+    await expect(send(router)).rejects.toThrow();
+    const [row] = await pro.database.db.select().from(sqliteSchema.requests);
+    // Reserved: ~1,016 input tokens at $2/1M plus 500 output tokens at $10/1M.
+    expect(row?.costMicros).toBeGreaterThanOrEqual(7000);
+    const [state] = await pro.inspector.budgets();
+    expect(state).toMatchObject({ spentMicros: row?.costMicros, reservedMicros: 0 });
     pro.close();
   });
 });

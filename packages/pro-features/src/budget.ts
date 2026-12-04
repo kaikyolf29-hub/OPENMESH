@@ -347,13 +347,18 @@ export class BudgetEngine {
   }
 
   /**
-   * Called by `afterRequest` once the request's real cost is in the history: closes its
-   * reservations and raises the alerts that the new spend crossed.
+   * Called by `afterRequest`: `settleHistory` writes the real cost (it gets the request's
+   * reservation, for attempts without usage), then this closes its reservations and raises the alerts that the new spend crossed.
    */
-  settle(requestId: string, settleHistory: () => Promise<void>): Promise<void> {
+  settle(requestId: string, settleHistory: (reservedMicros: number) => Promise<void>): Promise<void> {
     return this.lock.run(async () => {
-      await settleHistory();
       const { db } = this.options;
+      // Every rule holds the same estimate for a request, so the largest open one is the estimate.
+      const open = await db
+        .select({ amount: budgetReservations.reservedMicros })
+        .from(budgetReservations)
+        .where(and(eq(budgetReservations.requestId, requestId), eq(budgetReservations.status, "open")));
+      await settleHistory(Math.max(0, ...open.map((r) => r.amount)));
       await db
         .update(budgetReservations)
         .set({ status: "settled" })

@@ -40,9 +40,10 @@ describe("stateful failover (F2-05)", () => {
       "claude-sonnet-5-5": [
         {
           chunks: [
+            { type: "tool_call", index: 0, id: "toolu_8", name: "weather", argumentsDelta: '{"city":"Rio"}' },
             {
               type: "tool_call",
-              index: 0,
+              index: 1,
               id: "toolu_9",
               name: "weather",
               argumentsDelta: '{"city":"Lima"}',
@@ -58,18 +59,18 @@ describe("stateful failover (F2-05)", () => {
       router.route({ virtualModel: "mesh-pro", request: ask, effort: "balanced" }),
     );
 
-    // The client saw the text once, the whole first call, never the half second one, then the new call.
+    // The client saw the text once and only the replacement's calls: the cut-off ones never left the router.
     const chunks = events.flatMap((e): NormalizedChunk[] => (e.type === "chunk" ? [e.chunk] : []));
     expect(chunks.filter((c) => c.type === "text").map((c) => c.type === "text" && c.text)).toEqual([
       "Let me check. ",
     ]);
     const calls = chunks.flatMap((c) => (c.type === "tool_call" && c.id ? [[c.index, c.id]] : []));
     expect(calls).toEqual([
-      [0, "call_1"],
+      [0, "toolu_8"],
       [1, "toolu_9"],
     ]);
 
-    // The replacement model got the conversation so far and the note about the call already sent.
+    // The replacement model got the conversation so far and redoes the pending calls itself.
     const resumed = anthropic.calls[0];
     expect(resumed?.model).toBe("claude-sonnet-5-5");
     expect(resumed?.messages.slice(0, 2)).toEqual([
@@ -78,11 +79,8 @@ describe("stateful failover (F2-05)", () => {
     ]);
     expect(resumed?.messages[2]).toEqual({
       role: "user",
-      content: continuationNote("Let me check. ", [
-        { id: "call_1", name: "weather", arguments: '{"city":"Rio"}' },
-      ]),
+      content: continuationNote("Let me check. ", []),
     });
-    expect(resumed?.messages[2]?.content).toContain('weather({"city":"Rio"})');
 
     const [checkpoint] = await pro.database.db.select().from(sqliteSchema.failoverCheckpoints);
     expect(checkpoint).toMatchObject({

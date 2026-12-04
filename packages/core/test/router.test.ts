@@ -306,29 +306,37 @@ describe("router hooks", () => {
     expect(events.filter((e) => e.type === "start")).toHaveLength(1);
   });
 
-  it("keeps tool calls from the replacement provider apart from the ones already streamed", async () => {
-    const call = (id: string, args: string, index = 0) => ({
+  it("holds interleaved parallel tool calls until the attempt finishes", async () => {
+    const call = (id: string | undefined, args: string, index: number) => ({
       type: "tool_call" as const,
       index,
-      id,
-      name: "lookup",
+      ...(id ? { id, name: "lookup" } : {}),
       argumentsDelta: args,
     });
     const hooks: RouterHooks = {
-      onStreamFailure: async (ctx) => ({
-        candidate: { credentialId: "free", provider: "mock", model: "small", tier: "free" },
-        request: { ...(ctx.request as NormalizedChatRequest), model: "small" },
-      }),
+      onStreamFailure: async (ctx) => {
+        expect(ctx.partialToolCalls).toEqual([]);
+        return {
+          candidate: { credentialId: "free", provider: "mock", model: "small", tier: "free" },
+          request: { ...(ctx.request as NormalizedChatRequest), model: "small" },
+        };
+      },
     };
     const adapter = mockAdapter("mock", {
-      // call_a is complete once call_x starts; call_x is cut off mid-arguments.
+      // Deltas of two parallel calls arrive interleaved; the stream breaks before either is done.
       big: [
         {
-          chunks: [call("call_a", '{"a":1}'), call("call_x", '{"x":', 1), call("call_x", "}", 1)],
-          failAfter: 2,
+          chunks: [
+            { type: "text", text: "Looking up both. " },
+            call("call_a", '{"a":', 0),
+            call("call_x", '{"x":', 1),
+            call(undefined, "1}", 0),
+            call(undefined, "2}", 1),
+          ],
+          failAfter: 4,
         },
       ],
-      small: [{ chunks: [call("call_b", '{"b":2}')] }],
+      small: [{ chunks: [call("call_b", '{"b":2}', 0), { type: "done", finishReason: "tool_calls" }] }],
     });
     const router = routerWith(adapter, config, { hooks });
     const events = await collect(
@@ -337,10 +345,7 @@ describe("router hooks", () => {
     const calls = events.flatMap((e) =>
       e.type === "chunk" && e.chunk.type === "tool_call" ? [e.chunk] : [],
     );
-    expect(calls.map((c) => [c.index, c.id, c.argumentsDelta])).toEqual([
-      [0, "call_a", '{"a":1}'],
-      [1, "call_b", '{"b":2}'],
-    ]);
+    expect(calls.map((c) => [c.index, c.id, c.argumentsDelta])).toEqual([[0, "call_b", '{"b":2}']]);
   });
 
   it("never sends a half-written tool call when the stream fails mid-arguments", async () => {

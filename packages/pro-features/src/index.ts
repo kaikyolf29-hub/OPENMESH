@@ -47,18 +47,39 @@ export interface Pro extends ProPlugin {
   close(): void;
 }
 
+/** Costs of a request; `unmetered` lists paid attempts that reported no usage. */
+export interface ComputedCosts extends RequestCosts {
+  unmetered: number[];
+}
+
+/**
+ * Whether an attempt was billed. Attempt records name the provider and model, not the credential,
+ * so when credentials of different tiers could have served it, it counts as paid: a cap must never
+ * undercount, and savings are only claimed for answers that surely cost nothing.
+ */
+function isPaid(config: OpenMeshConfig | undefined, provider: string, model: string): boolean {
+  const creds = config?.credentials.filter((c) => c.provider === provider) ?? [];
+  const serving = new Set(
+    Object.values(config?.profiles ?? {}).flatMap((p) =>
+      (p?.candidates ?? []).filter((c) => c.model === model).map((c) => c.credential),
+    ),
+  );
+  const matching = creds.filter((c) => serving.has(c.id));
+  const pool = matching.length > 0 ? matching : creds;
+  return pool.length === 0 || pool.some((c) => c.tier === "paid");
+}
+
 /** Works out what each attempt cost and what free or local answers saved, in USD micros. */
 export function requestCosts(
   record: RequestRecord,
   config: OpenMeshConfig | undefined,
   prices: PriceBook,
   reference: ReferenceModel,
-): RequestCosts {
-  const tierOf = (provider: string) =>
-    config?.credentials.find((c) => c.provider === provider)?.tier ?? "paid";
-  const costs: RequestCosts = { attempts: [], costMicros: 0, savedMicros: 0 };
-  for (const a of record.attempts) {
-    const paid = tierOf(a.provider) === "paid";
+): ComputedCosts {
+  const costs: ComputedCosts = { attempts: [], costMicros: 0, savedMicros: 0, unmetered: [] };
+  for (const [i, a] of record.attempts.entries()) {
+    const paid = isPaid(config, a.provider, a.model);
+    if (paid && !a.usage) costs.unmetered.push(i);
     const cost = paid && a.usage ? prices.tokenCost(a.provider, a.model, a.usage, record.createdAt) : 0;
     costs.attempts.push(cost);
     costs.costMicros += cost;
@@ -109,9 +130,18 @@ export async function createPro(options: ProOptions): Promise<Pro> {
     async afterRequest(record) {
       if (!active()) return;
       const costs = requestCosts(record, config, prices, reference);
-      record.costMicros = costs.costMicros;
-      record.savedMicros = costs.savedMicros;
-      await budget.settle(record.requestId, () => history.record(record, costs));
+      await budget.settle(record.requestId, async (reservedMicros) => {
+        // A paid attempt without usage (stream cut, provider omitted it) may still be billed: it
+        // keeps what the cap reserved for it instead of counting as free.
+        const first = costs.unmetered[0];
+        if (first !== undefined && reservedMicros > costs.costMicros) {
+          costs.attempts[first] = (costs.attempts[first] ?? 0) + reservedMicros - costs.costMicros;
+          costs.costMicros = reservedMicros;
+        }
+        record.costMicros = costs.costMicros;
+        record.savedMicros = costs.savedMicros;
+        await history.record(record, costs);
+      });
     },
   };
 

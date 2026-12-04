@@ -528,8 +528,9 @@ export class Router {
     let toolIndexOffset = 0;
     let maxToolIndex = -1;
     /**
-     * With stateful failover on, tool calls are held back until complete (the next call, text or
-     * the end of the stream starts), so a failure never leaves a half-sent call at the client.
+     * With stateful failover on, tool calls are held back until the attempt finishes (its `done`
+     * chunk or the end of the stream), so a failure never leaves a half-sent call at the client.
+     * Providers may interleave the deltas of parallel calls, so an index change proves nothing.
      */
     const holdTools = this.hooks.onStreamFailure !== undefined;
     let heldTools: Extract<NormalizedChunk, { type: "tool_call" }>[] = [];
@@ -646,12 +647,11 @@ export class Router {
           if (chunk.type === "tool_call") {
             if (toolIndexOffset > 0) chunk = { ...chunk, index: chunk.index + toolIndexOffset };
             if (holdTools) {
-              if (heldTools.length > 0 && heldTools[0]?.index !== chunk.index) yield* releaseTools();
               heldTools.push(chunk);
               continue;
             }
             maxToolIndex = Math.max(maxToolIndex, chunk.index);
-          } else if (heldTools.length > 0) {
+          } else if (chunk.type === "done") {
             yield* releaseTools();
           }
           if (chunk.type === "text") state.text += chunk.text;
