@@ -118,7 +118,14 @@ export function parseConfigValue(raw: string): unknown {
 function migrateYamlDocument(yaml: ReturnType<typeof parseDocument>): void {
   const profiles = yaml.get("profiles", true);
   if (isMap(profiles)) {
-    for (const pair of [...profiles.items]) {
+    // Newer old ids first, so they win over older ones as in migrateLegacyConfig.
+    const legacyOrder = Object.keys(LEGACY_VIRTUAL_MODEL_IDS);
+    const order = (key: unknown) => {
+      const value = isScalar(key) ? key.value : key;
+      const index = typeof value === "string" ? legacyOrder.indexOf(value) : -1;
+      return index < 0 ? legacyOrder.length : index;
+    };
+    for (const pair of [...profiles.items].sort((a, b) => order(a.key) - order(b.key))) {
       const legacy = isScalar(pair.key) ? pair.key.value : pair.key;
       if (typeof legacy !== "string" || !Object.hasOwn(LEGACY_VIRTUAL_MODEL_IDS, legacy)) continue;
       const id = LEGACY_VIRTUAL_MODEL_IDS[legacy];

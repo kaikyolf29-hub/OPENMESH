@@ -49,7 +49,7 @@ São os únicos nomes que aparecem na UI, na CLI e em `/v1/models`. Use exatamen
 |---|---|---|---|---|
 | Gratuita & Local | **Mesh Go** | `mesh-go` | APIs gratuitas + Ignis | Não precisa (custo zero) |
 | Paga / Frontier | **Mesh Pro** | `mesh-pro` | Chaves pagas do usuário: OpenAI, Anthropic, Gemini | Trava de Gastos |
-| Multimídia, Vídeo & 3D | **Mesh S1** | `mesh-s1` | Meshy AI, Tripo 3D, Rodin, Luma, Higgsfield, Runway, Kling, Sora, Flux, ElevenLabs, Suno/Udio etc. | Trava de Gastos + custo por ativo |
+| Multimídia, Vídeo & 3D | **Kanata 3.1** | `kanata-3.1` | Meshy AI, Tripo 3D, Rodin, Luma, Higgsfield, Runway, Kling, Sora, Flux, ElevenLabs, Suno/Udio etc. | Trava de Gastos + custo por ativo |
 
 Comportamento por linha:
 
@@ -59,11 +59,11 @@ Comportamento por linha:
   especialidade (ex.: Claude para código, Gemini para contexto longo, GPT para raciocínio
   geral). Quando um provedor pago fica sem saldo ou cota no meio da tarefa, o histórico e o
   estado passam para o próximo provedor pago sem quebrar o fluxo (Stateful Failover, seção 6).
-- **Mesh S1** trabalha com **jobs assíncronos** (não streaming de tokens): recebe o
+- **Kanata 3.1** trabalha com **jobs assíncronos** (não streaming de tokens): recebe o
   pedido, aciona o provedor, acompanha a fila de renderização e devolve arquivo/URL. Com
   permissão do usuário, redireciona para um provedor equivalente (ex.: Meshy → Tripo) se o
   principal cair ou ficar sem crédito.
-- **Camada de texto do Mesh S1:** o Mesh S1 também tem um modelo de texto por trás. Ele
+- **Camada de texto do Kanata 3.1:** o Kanata 3.1 também tem um modelo de texto por trás. Ele
   entende o pedido em linguagem natural (de uma pessoa ou de outro modelo), decide o tipo de
   mídia (3D, vídeo, imagem, áudio), escreve o prompt no formato que o provedor de mídia rende
   melhor e preenche os parâmetros (duração, proporção, formato GLB etc.). **Só entra quando é
@@ -75,7 +75,7 @@ Comportamento por linha:
 
 O Ignis participa da linha gratuita e também serve de **fallback offline de emergência**
 para qualquer linha de texto quando a internet cai ou todas as APIs pagas ficam sem saldo.
-Ele também oferece voz (OmniVoice) e transcrição (Whisper) locais, que o Mesh S1 pode
+Ele também oferece voz (OmniVoice) e transcrição (Whisper) locais, que o Kanata 3.1 pode
 usar como provedor de áudio gratuito.
 
 ### 3.1 Catálogo aberto: a pessoa escolhe os modelos por trás
@@ -85,7 +85,7 @@ OpenMesh vem com provedores e modelos sugeridos, e a pessoa pode mudar tudo:
 
 - **Adicionar qualquer provedor de nuvem** colando o link/endpoint e a chave: qualquer API
   compatível com OpenAI, ou provedores conhecidos com adaptador próprio (Higgsfield, Meshy,
-  Tripo, Runway, Kling etc. no Mesh S1; OpenAI, Anthropic, Gemini no Mesh Pro;
+  Tripo, Runway, Kling etc. no Kanata 3.1; OpenAI, Anthropic, Gemini no Mesh Pro;
   NVIDIA NIM, Groq, GitHub Models etc. no Mesh Go).
 - **Escolher quais modelos reais entram em cada linha**, a ordem de prioridade e para qual
   intenção/esforço cada um serve. Também pode travar um modelo específico (modo direto).
@@ -112,7 +112,7 @@ modelos e quantas etapas/agentes são acionados.
 | 3 | `deep` | Deep | Profundo | Raciocínio pesado, arquitetura, revisão, subagentes |
 | 4 | `max` | Max | Max (mantido em inglês) | Potência máxima, encadeamento completo com os modelos mais fortes |
 
-Os níveis valem para as três linhas. No Mesh S1 eles mapeiam para níveis de qualidade
+Os níveis valem para as três linhas. No Kanata 3.1 eles mapeiam para níveis de qualidade
 e duração da geração.
 
 **Como o esforço chega pela API** (ordem de precedência, da maior para a menor):
@@ -256,7 +256,7 @@ Claude Code usam). A mesma chave serve nos dois, enviada como `Authorization: Be
 | `POST /v1/chat/completions` | Chat no formato OpenAI, com streaming SSE. Respostas sempre com `model` = ID virtual |
 | `POST /v1/messages` | Chat no formato Anthropic, com streaming SSE (`message_start`, `content_block_*`, `message_delta`, `message_stop` e `ping`), tool use, imagens e `thinking`. `output_config.effort` (low/medium/high/max) e `thinking: disabled` viram nível de esforço |
 | `POST /v1/messages/count_tokens` | Estimativa de tokens de entrada (formato Anthropic) |
-| `POST /v1/media/jobs` | (Extensão OpenMesh) Cria job multimídia no Mesh S1 |
+| `POST /v1/media/jobs` | (Extensão OpenMesh) Cria job multimídia no Kanata 3.1 |
 | `GET /v1/media/jobs/{id}` | Status e resultado do job |
 | `GET /openmesh/status` | Saúde, latência, cotas e circuitos por provedor (Inspetor) |
 | `GET /openmesh/providers` | Catálogo de provedores com a política de dados de cada um |
@@ -327,7 +327,7 @@ sincronizar perfis e travas entre os dois, ou manter tudo offline no Desktop.
 |---|---|---|
 | Código-fonte aberto (CLI / GitHub) | Sim | Núcleo auditável |
 | Roteamento básico BYOK | Sim, via arquivo/CLI | Sim, com interface visual |
-| Nomes virtuais (Mesh Go, Mesh Pro, Mesh S1) | Sim | Sim |
+| Nomes virtuais (Mesh Go, Mesh Pro, Kanata 3.1) | Sim | Sim |
 | Fallback básico + circuit breaker | Sim | Sim |
 | Ignis | Conexão com Ignis já instalado | Embutido e invisível, gerenciado pelo app |
 | Versão Web (site + chave na nuvem) | Não | Sim |
@@ -348,9 +348,9 @@ Licenças sugeridas: Core em MIT ou Apache-2.0. Ver [DECISIONS.md](./DECISIONS.m
 | Plataformas do Ignis | Inclui Apple Silicon | Windows e Linux hoje; macOS ainda não |
 | Nome do produto | Em aberto (NexaRouter, OmniCore, Kora...) | **OpenMesh**, CLI `openmesh` / `om` |
 | Linha paga | Apex P1 Ultra, Prime X1 Pro, Titan Core 1.0... | **Mesh Pro** |
-| Linha multimídia | Forma M1 Studio, Render V1 Ultra... | **Mesh S1** |
-| Nível 4 de esforço | Omni / Estúdio (multimodal) | **Max** (potência máxima). Multimodal virou a linha Mesh S1 |
+| Linha multimídia | Forma M1 Studio, Render V1 Ultra... | **Kanata 3.1** |
+| Nível 4 de esforço | Omni / Estúdio (multimodal) | **Max** (potência máxima). Multimodal virou a linha Kanata 3.1 |
 | Nomes PT dos níveis | Ágil, Padrão, Máximo... | Instant, Equilibrado, Profundo, Max |
-| Perfis virtuais | 1 (v2), 2 (v3) | **3** (Mesh Go, Mesh Pro, Mesh S1) |
+| Perfis virtuais | 1 (v2), 2 (v3) | **3** (Mesh Go, Mesh Pro, Kanata 3.1) |
 | Monetização | v1: só Desktop pago | v2: Web **e** Desktop no Pro, mesma licença |
 | Stateful Failover e histórico | Recurso geral (v3) | Exclusivos do Pro (negócios v2); Core tem fallback básico |

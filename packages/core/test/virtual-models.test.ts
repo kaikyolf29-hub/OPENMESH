@@ -11,7 +11,7 @@ import {
 
 describe("official names (docs/SPEC.md sections 3 and 4)", () => {
   it("has exactly the three virtual model ids", () => {
-    expect([...VIRTUAL_MODEL_IDS]).toEqual(["mesh-go", "mesh-pro", "mesh-s1"]);
+    expect([...VIRTUAL_MODEL_IDS]).toEqual(["mesh-go", "mesh-pro", "kanata-3.1"]);
     expect(VIRTUAL_MODELS.map((m) => m.id)).toEqual([...VIRTUAL_MODEL_IDS]);
   });
 
@@ -20,15 +20,15 @@ describe("official names (docs/SPEC.md sections 3 and 4)", () => {
     expect(names).toEqual([
       ["Mesh Go", "Mesh Go"],
       ["Mesh Pro", "Mesh Pro"],
-      ["Mesh S1", "Mesh S1"],
+      ["Kanata 3.1", "Kanata 3.1"],
     ]);
   });
 
   it("maps each model to its line", () => {
     expect(getVirtualModel("mesh-go").line).toBe("free");
     expect(getVirtualModel("mesh-pro").line).toBe("frontier");
-    expect(getVirtualModel("mesh-s1").line).toBe("studio");
-    expect(getVirtualModel("mesh-s1").kind).toBe("media");
+    expect(getVirtualModel("kanata-3.1").line).toBe("studio");
+    expect(getVirtualModel("kanata-3.1").kind).toBe("media");
   });
 
   it("has exactly the four effort levels in order", () => {
@@ -45,13 +45,14 @@ describe("parseModelId", () => {
 
   it("accepts an effort suffix", () => {
     expect(parseModelId("mesh-pro:max")).toEqual({ id: "mesh-pro", effort: "max" });
-    expect(parseModelId(" mesh-s1:instant ")).toEqual({ id: "mesh-s1", effort: "instant" });
+    expect(parseModelId(" kanata-3.1:instant ")).toEqual({ id: "kanata-3.1", effort: "instant" });
   });
 
   it("keeps the ids used before the rename working as aliases", () => {
     expect(parseModelId("modal-m1.0-pro")).toEqual({ id: "mesh-go" });
     expect(parseModelId("titan-t1-ultra:deep")).toEqual({ id: "mesh-pro", effort: "deep" });
-    expect(parseModelId("studio-v1-max")).toEqual({ id: "mesh-s1" });
+    expect(parseModelId("studio-v1-max")).toEqual({ id: "kanata-3.1" });
+    expect(parseModelId("mesh-s1:deep")).toEqual({ id: "kanata-3.1", effort: "deep" });
     expect(canonicalVirtualModelId("mesh-pro")).toBe("mesh-pro");
     expect(canonicalVirtualModelId("toString")).toBeUndefined();
     expect(canonicalVirtualModelId("__proto__")).toBeUndefined();

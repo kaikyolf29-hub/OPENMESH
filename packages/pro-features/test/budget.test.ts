@@ -48,6 +48,23 @@ const typed = (events: unknown[], type: string) =>
   events.filter((e) => (e as { type: string }).type === type);
 
 describe("spending cap (F2-04)", () => {
+  it("keeps rules saved under a renamed virtual model id on the same line", async () => {
+    const { pro } = await activePro(config, adapters());
+    const { scopeRef: _ref, ...saved } = rule({ id: "media", scope: "virtual_model" });
+    await pro.database.db.insert(sqliteSchema.budgets).values([
+      { ...saved, scopeRef: "mesh-s1" },
+      { ...saved, id: "provider", scope: "provider", scopeRef: "mesh-s1" },
+    ]);
+    await pro.budget.load();
+    const refs = (await pro.budget.states()).map((s) => [s.id, s.scopeRef]);
+    expect(refs).toEqual(
+      expect.arrayContaining([
+        ["media", "kanata-3.1"],
+        ["provider", "mesh-s1"],
+      ]),
+    );
+  });
+
   it("10 concurrent requests never go over the cap", async () => {
     const { pro, router } = await activePro(config, adapters());
     await pro.inspector.setBudgets([rule({})]);

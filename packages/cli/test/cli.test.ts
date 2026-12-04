@@ -108,6 +108,21 @@ describe("OpenMesh CLI", () => {
     });
   });
 
+  it("keeps the newer old media id when a YAML config has both", async () => {
+    const source = join(cwd, "openmesh.config.yaml");
+    await writeFile(
+      source,
+      "profiles:\n  studio-v1-max:\n    defaultEffort: deep\n  mesh-s1:\n    defaultEffort: max\n",
+    );
+    expect(await cli(["config", "set", "profiles.kanata-3.1.mode", "priority"])).toMatchObject({ status: 0 });
+    const written = await readFile(source, "utf8");
+    expect(written).not.toContain("studio-v1-max");
+    expect(written).not.toContain("mesh-s1");
+    expect(await cli(["config", "get", "profiles.kanata-3.1.defaultEffort"])).toMatchObject({
+      out: '"max"\n',
+    });
+  });
+
   it("keeps YAML anchors working when legacy profile keys are renamed", async () => {
     const source = join(cwd, "openmesh.config.yaml");
     await writeFile(
@@ -137,6 +152,15 @@ describe("OpenMesh CLI", () => {
     });
     expect(await cli(["config", "set", alias, "modal-m1.0-pro"])).toMatchObject({ status: 0 });
     expect(await cli(["config", "get", alias])).toMatchObject({ out: '"mesh-go"\n' });
+    expect(await cli(["config", "set", "profiles.kanata-3.1.defaultEffort", "max"])).toMatchObject({
+      status: 0,
+    });
+    expect(await cli(["config", "get", "profiles.mesh-s1.defaultEffort"])).toMatchObject({
+      status: 0,
+      out: '"max"\n',
+    });
+    expect(await cli(["config", "set", alias, "mesh-s1"])).toMatchObject({ status: 0 });
+    expect(await cli(["config", "get", alias])).toMatchObject({ out: '"kanata-3.1"\n' });
     expect(await cli(["config", "set", 'server["__proto__"].host', "bad"])).toMatchObject({ status: 1 });
   });
 
