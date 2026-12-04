@@ -33,6 +33,23 @@
     "en": "English",
     "pt": "Português (Brasil)"
   },
+  "server": {
+    "error": {
+      "allFailed": "Nenhum provedor conseguiu responder pelo {model} agora. Tente de novo em instantes.",
+      "badRequestUpstream": "Os provedores do {model} recusaram este pedido. Confira as mensagens, as ferramentas e os parâmetros.",
+      "cancelled": "O pedido foi cancelado.",
+      "internal": "Erro interno no servidor do OpenMesh.",
+      "invalidBody": "Corpo do pedido inválido: {message}",
+      "invalidJson": "O corpo do pedido não é um JSON válido.",
+      "missingApiKey": "A chave de API do servidor não está definida: defina a variável de ambiente {env}.",
+      "modelNotChat": "O {model} gera mídia e não responde chat completions. Use a API de jobs de mídia.",
+      "modelNotFound": "O modelo \"{model}\" não existe. Use um destes: {models}.",
+      "noCandidates": "Nenhum provedor disponível para o {model}: nenhum está configurado, ou todos estão pausados por erros ou sem cota.",
+      "notFound": "Rota não encontrada.",
+      "streamInterrupted": "O provedor parou no meio da resposta e nenhum outro provedor conseguiu continuar.",
+      "unauthorized": "Chave de API ausente ou inválida. Envie como \"Authorization: Bearer <chave>\"."
+    }
+  },
   "virtualModel": {
     "modal": {
       "description": "Grátis e local: APIs gratuitas da nuvem mais o motor local Ignis.",

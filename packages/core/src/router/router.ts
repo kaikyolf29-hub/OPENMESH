@@ -1,0 +1,535 @@
+import { randomUUID } from "node:crypto";
+import type { OpenMeshConfig } from "../config/index.js";
+import type {
+  AttemptContext,
+  AttemptRecord,
+  Candidate,
+  ChatMessage,
+  ClientKind,
+  Credential,
+  Effort,
+  FailureKind,
+  Intent,
+  NormalizedChatRequest,
+  NormalizedChunk,
+  ProviderAdapter,
+  ProviderFailure,
+  RequestRecord,
+  RouterHooks,
+  TokenUsage,
+  ToolCall,
+  VirtualModelId,
+} from "../contracts/index.js";
+import { HeuristicIntentClassifier, type IntentClassifier } from "../intent/index.js";
+import { type Logger, registerSecret, silentLogger } from "../logging/index.js";
+import { ToolCallAccumulator } from "../providers/shared/openai-wire.js";
+import {
+  type BackoffOptions,
+  CircuitBreaker,
+  type Clock,
+  ConcurrencyLimiter,
+  computeBackoff,
+  QuotaTracker,
+  systemClock,
+} from "../resilience/index.js";
+import { buildCandidates, type PlannedCandidate } from "./candidates.js";
+import { RouterError } from "./errors.js";
+
+/** A chat request as the router receives it: everything but the real model id. */
+export type RouteRequest = Omit<NormalizedChatRequest, "model">;
+
+export interface RouteInput {
+  virtualModel: VirtualModelId;
+  request: RouteRequest;
+  effort: Effort;
+  /** Skips classification when the caller already knows the intent. */
+  intent?: Intent;
+  client?: ClientKind;
+  signal?: AbortSignal;
+  requestId?: string;
+}
+
+export type RouterEvent =
+  /** Emitted once, right before the first chunk: which real model is answering. */
+  | { type: "start"; requestId: string; candidate: Candidate; effort: Effort; intent: Intent }
+  | { type: "chunk"; chunk: NormalizedChunk }
+  /** The stream moved to another candidate mid-way (Pro stateful failover). */
+  | { type: "switch"; candidate: Candidate }
+  | { type: "end"; record: RequestRecord };
+
+export interface RouterOptions {
+  config: OpenMeshConfig;
+  /** Adapters by id (`Credential.provider`). */
+  adapters: ReadonlyMap<string, ProviderAdapter>;
+  /** Runtime credentials by id (secrets resolved lazily). */
+  credentials: ReadonlyMap<string, Credential>;
+  hooks?: RouterHooks;
+  classifier?: IntentClassifier;
+  logger?: Logger;
+  clock?: Clock;
+  breaker?: CircuitBreaker;
+  quota?: QuotaTracker;
+  limiter?: ConcurrencyLimiter;
+  /** Max time to wait for the first chunk of an attempt. Default 60 s. */
+  firstChunkTimeoutMs?: number;
+  /** Extra tries on the same candidate after timeout/server errors. Default 1. */
+  sameCandidateRetries?: number;
+  backoff?: BackoffOptions;
+  /** Concurrent requests per credential. Default: 1 for local engines, 8 otherwise. */
+  concurrencyFor?: (credential: Credential) => number;
+}
+
+/** Failures worth one more try on the same candidate. */
+const RETRY_SAME: ReadonlySet<FailureKind> = new Set(["timeout", "server"]);
+
+class AttemptTimeout extends Error {
+  override readonly name = "TimeoutError";
+}
+
+/** Reasoning default by effort: instant answers directly, deep/max think. */
+function reasoningFor(effort: Effort): boolean | undefined {
+  if (effort === "instant") return false;
+  if (effort === "deep" || effort === "max") return true;
+  return undefined;
+}
+
+interface StreamState {
+  text: string;
+  tools: ToolCallAccumulator;
+  usage: TokenUsage | undefined;
+}
+
+/**
+ * The router: picks candidates for a virtual model, falls back before the first token, applies
+ * the circuit breaker / quota / concurrency limits, and calls the Pro hooks (no-ops in the Core).
+ * The `model` the client sees never changes; only the router knows which real model answered.
+ */
+export class Router {
+  readonly breaker: CircuitBreaker;
+  readonly quota: QuotaTracker;
+  readonly limiter: ConcurrencyLimiter;
+  private readonly hooks: RouterHooks;
+  private readonly classifier: IntentClassifier;
+  private readonly logger: Logger;
+  private readonly clock: Clock;
+  private readonly credentials: Map<string, Credential>;
+
+  constructor(private readonly options: RouterOptions) {
+    this.clock = options.clock ?? systemClock;
+    this.breaker = options.breaker ?? new CircuitBreaker({ clock: this.clock });
+    this.quota = options.quota ?? new QuotaTracker({ clock: this.clock });
+    const concurrencyFor = options.concurrencyFor ?? ((c: Credential) => (c.tier === "local" ? 1 : 8));
+    this.limiter =
+      options.limiter ??
+      new ConcurrencyLimiter((id) => {
+        const cred = options.credentials.get(id);
+        return cred ? concurrencyFor(cred) : 1;
+      });
+    this.hooks = options.hooks ?? {};
+    this.classifier = options.classifier ?? new HeuristicIntentClassifier();
+    this.logger = options.logger ?? silentLogger;
+    // Wrap secret getters so every resolved key is registered with the log redactor.
+    this.credentials = new Map(
+      [...options.credentials].map(([id, cred]) => {
+        const getSecret = cred.getSecret;
+        if (!getSecret) return [id, cred];
+        return [
+          id,
+          {
+            ...cred,
+            getSecret: async () => {
+              const secret = await getSecret();
+              registerSecret(secret);
+              return secret;
+            },
+          },
+        ];
+      }),
+    );
+  }
+
+  get config(): OpenMeshConfig {
+    return this.options.config;
+  }
+
+  /** Classifies the intent of a conversation with the configured classifier. */
+  async classify(messages: readonly ChatMessage[]): Promise<Intent> {
+    return this.classifier.classify(messages);
+  }
+
+  /** Feeds quota hints from a provider response (adapters call this through `onResponse`). */
+  observeResponse(credentialId: string, headers: Headers, provider?: string): void {
+    const cred = this.credentials.get(credentialId);
+    const adapter = this.options.adapters.get(provider ?? cred?.provider ?? "");
+    this.quota.update(credentialId, adapter?.readQuota?.(headers));
+  }
+
+  /** Health of every configured credential, for `/openmesh/status` and `om status`. */
+  status(): {
+    id: string;
+    provider: string;
+    tier: string;
+    circuit: ReturnType<CircuitBreaker["snapshot"]>;
+    quotaExhausted: boolean;
+  }[] {
+    return [...this.credentials.values()].map((c) => ({
+      id: c.id,
+      provider: c.provider,
+      tier: c.tier,
+      circuit: this.breaker.snapshot(c.id),
+      quotaExhausted: this.quota.isExhausted(c.id),
+    }));
+  }
+
+  /**
+   * Routes one chat request. Yields `start` before the first chunk, then chunks, then `end`.
+   * Throws RouterError when nothing could answer.
+   */
+  async *route(input: RouteInput): AsyncGenerator<RouterEvent> {
+    const requestId = input.requestId ?? randomUUID();
+    const startedAt = this.clock.now();
+    const intent = input.intent ?? (await this.classify(input.request.messages));
+    const attempts: AttemptRecord[] = [];
+    let virtualModel = input.virtualModel;
+    let budgetAction: RequestRecord["budgetAction"];
+
+    const finish = async (
+      status: RequestRecord["status"],
+      extra: Partial<RequestRecord> = {},
+    ): Promise<RequestRecord> => {
+      const record: RequestRecord = {
+        requestId,
+        createdAt: startedAt,
+        client: input.client ?? "api",
+        virtualModel: input.virtualModel,
+        effort: input.effort,
+        intent,
+        status,
+        attempts,
+        latencyMs: this.clock.now() - startedAt,
+        ...extra,
+      };
+      if (budgetAction) record.budgetAction = budgetAction;
+      try {
+        await this.hooks.afterRequest?.(record);
+      } catch (err) {
+        this.logger.warn("afterRequest hook failed", { requestId, err });
+      }
+      return record;
+    };
+
+    let candidates = buildCandidates(this.config, { virtualModel, effort: input.effort, intent });
+    let lastFailure: ProviderFailure | undefined;
+    let skippedUntil: number | undefined;
+    let attemptNo = 0;
+    let allBadRequest = true;
+
+    for (let ci = 0; ci < candidates.length; ci++) {
+      const candidate = candidates[ci] as PlannedCandidate;
+      const adapter = this.options.adapters.get(candidate.provider);
+      const credential = this.credentials.get(candidate.credentialId);
+      if (!adapter || !credential) {
+        this.logger.warn("candidate skipped: adapter or credential missing", {
+          requestId,
+          provider: candidate.provider,
+          credential: candidate.credentialId,
+        });
+        continue;
+      }
+
+      for (let retry = 0; retry <= (this.options.sameCandidateRetries ?? 1); retry++) {
+        if (input.signal?.aborted) {
+          await finish("cancelled");
+          throw new RouterError("cancelled", "server.error.cancelled");
+        }
+        if (!this.breaker.isAvailable(credential.id) || this.quota.isExhausted(credential.id)) {
+          const until = this.breaker.openUntil(credential.id) ?? this.quota.availableAt(credential.id);
+          if (until !== undefined)
+            skippedUntil = skippedUntil === undefined ? until : Math.min(skippedUntil, until);
+          this.logger.debug("candidate skipped: circuit open or no quota", {
+            requestId,
+            credential: credential.id,
+          });
+          break;
+        }
+
+        attemptNo++;
+        const request: NormalizedChatRequest = { ...input.request, model: candidate.model };
+        if (request.reasoning === undefined) {
+          const reasoning = reasoningFor(input.effort);
+          if (reasoning !== undefined) request.reasoning = reasoning;
+        }
+        const ctx: AttemptContext = {
+          requestId,
+          virtualModel,
+          effort: input.effort,
+          intent,
+          candidate,
+          request,
+          attempt: attemptNo,
+        };
+
+        // Spending cap (Pro). The Core has no hook, so this is "proceed".
+        const decision = this.hooks.beforeAttempt ? await this.hooks.beforeAttempt(ctx) : "proceed";
+        if (decision !== "proceed") {
+          if ("block" in decision) {
+            budgetAction = "blocked";
+            await finish("blocked");
+            throw new RouterError(
+              "blocked",
+              decision.block.reasonKey as RouterError["messageKey"],
+              decision.block.params ?? {},
+            );
+          }
+          if (decision.downgradeTo !== virtualModel && budgetAction !== "downgraded") {
+            budgetAction = "downgraded";
+            virtualModel = decision.downgradeTo;
+            candidates = [
+              ...candidates.slice(0, ci),
+              ...buildCandidates(this.config, { virtualModel, effort: input.effort, intent }),
+            ];
+            ci -= 1;
+            break;
+          }
+          // Downgrading twice is not allowed: skip this candidate.
+          break;
+        }
+
+        if (!this.breaker.tryAcquire(credential.id)) break;
+        const attemptStart = this.clock.now();
+        const result = yield* this.runAttempt({
+          adapter,
+          credential,
+          candidate,
+          request,
+          ctx,
+          input,
+          requestId,
+          intent,
+        });
+
+        if (result.ok) {
+          attempts.push(...result.attempts);
+          const final = result.finalCandidate;
+          const record = await finish("ok", {
+            finalProvider: final.provider,
+            finalModel: final.model,
+            ...(result.usage ? { usage: result.usage } : {}),
+          });
+          yield { type: "end", record };
+          return;
+        }
+
+        const failure = result.failure;
+        attempts.push(...result.attempts);
+        if (result.cancelled) {
+          await finish("cancelled");
+          throw new RouterError("cancelled", "server.error.cancelled");
+        }
+        if (result.streamed) {
+          await finish("failed");
+          throw new RouterError(
+            "stream_interrupted",
+            "server.error.streamInterrupted",
+            {},
+            { lastFailure: failure },
+          );
+        }
+        lastFailure = failure;
+        if (failure.kind !== "bad_request") allBadRequest = false;
+        this.logger.info("attempt failed, trying next", {
+          requestId,
+          provider: candidate.provider,
+          model: candidate.model,
+          kind: failure.kind,
+          status: failure.httpStatus,
+          latencyMs: this.clock.now() - attemptStart,
+        });
+
+        if (RETRY_SAME.has(failure.kind) && retry < (this.options.sameCandidateRetries ?? 1)) {
+          const delay = failure.retryAfterMs ?? computeBackoff(retry + 1, this.options.backoff);
+          try {
+            await this.clock.sleep(delay, input.signal);
+          } catch {
+            await finish("cancelled");
+            throw new RouterError("cancelled", "server.error.cancelled");
+          }
+          continue;
+        }
+        break;
+      }
+    }
+
+    await finish("failed");
+    if (attemptNo === 0) {
+      const extra: { retryAfterMs?: number } = {};
+      if (skippedUntil !== undefined) extra.retryAfterMs = Math.max(0, skippedUntil - this.clock.now());
+      throw new RouterError(
+        "no_candidates",
+        "server.error.noCandidates",
+        { model: input.virtualModel },
+        extra,
+      );
+    }
+    if (allBadRequest && lastFailure) {
+      throw new RouterError(
+        "bad_request",
+        "server.error.badRequestUpstream",
+        { model: input.virtualModel },
+        { lastFailure },
+      );
+    }
+    const extra: { lastFailure?: ProviderFailure; retryAfterMs?: number } = {};
+    if (lastFailure) extra.lastFailure = lastFailure;
+    if (lastFailure?.retryAfterMs !== undefined) extra.retryAfterMs = lastFailure.retryAfterMs;
+    throw new RouterError("all_failed", "server.error.allFailed", { model: input.virtualModel }, extra);
+  }
+
+  private classifyFailure(
+    adapter: ProviderAdapter,
+    err: unknown,
+    timedOut: boolean,
+    cancelled: boolean,
+  ): ProviderFailure {
+    if (cancelled) return { kind: "cancelled" };
+    if (timedOut) return { kind: "timeout" };
+    if (err instanceof Error && err.name === "ConfigError") return { kind: "auth", code: "missing_secret" };
+    try {
+      return adapter.classifyError(err);
+    } catch {
+      return { kind: "server" };
+    }
+  }
+
+  private recordFailure(credentialId: string, failure: ProviderFailure): void {
+    this.breaker.recordFailure(credentialId, failure);
+    if (failure.kind === "rate_limit" && failure.retryAfterMs !== undefined) {
+      this.quota.markExhausted(credentialId, this.clock.now() + failure.retryAfterMs);
+    }
+  }
+
+  /**
+   * Runs one candidate. Before the first chunk a failure is returned so the caller can fall back.
+   * After it, chunks are yielded straight to the client; a failure then goes to the Pro
+   * `onStreamFailure` hook, which may resume on another candidate.
+   */
+  private async *runAttempt(args: {
+    adapter: ProviderAdapter;
+    credential: Credential;
+    candidate: PlannedCandidate;
+    request: NormalizedChatRequest;
+    ctx: AttemptContext;
+    input: RouteInput;
+    requestId: string;
+    intent: Intent;
+  }): AsyncGenerator<
+    RouterEvent,
+    | { ok: true; attempts: AttemptRecord[]; usage: TokenUsage | undefined; finalCandidate: Candidate }
+    | {
+        ok: false;
+        attempts: AttemptRecord[];
+        failure: ProviderFailure;
+        streamed: boolean;
+        cancelled: boolean;
+      }
+  > {
+    const attempts: AttemptRecord[] = [];
+    const state: StreamState = { text: "", tools: new ToolCallAccumulator(), usage: undefined };
+    let { adapter, credential, candidate, request } = args;
+    let streamed = false;
+
+    while (true) {
+      const started = this.clock.now();
+      const controller = new AbortController();
+      const onClientAbort = (): void => controller.abort(args.input.signal?.reason);
+      args.input.signal?.addEventListener("abort", onClientAbort, { once: true });
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort(new AttemptTimeout("first chunk timeout"));
+      }, this.options.firstChunkTimeoutMs ?? 60_000);
+
+      let release: (() => void) | undefined;
+      let iterator: AsyncIterator<NormalizedChunk> | undefined;
+      let gotFirst = false;
+      const record = (outcome: AttemptRecord["outcome"], failure?: ProviderFailure): void => {
+        const rec: AttemptRecord = {
+          seq: args.ctx.attempt + attempts.length,
+          provider: candidate.provider,
+          model: candidate.model,
+          outcome,
+          latencyMs: this.clock.now() - started,
+        };
+        if (failure?.httpStatus !== undefined) rec.httpStatus = failure.httpStatus;
+        if (outcome === "ok" && state.usage) rec.usage = state.usage;
+        attempts.push(rec);
+      };
+
+      try {
+        release = await this.limiter.acquire(credential.id, controller.signal);
+        iterator = adapter.chat(request, credential, controller.signal)[Symbol.asyncIterator]();
+        while (true) {
+          const next = await iterator.next();
+          if (!gotFirst) {
+            gotFirst = true;
+            clearTimeout(timer);
+            if (!streamed) {
+              yield {
+                type: "start",
+                requestId: args.requestId,
+                candidate,
+                effort: args.ctx.effort,
+                intent: args.intent,
+              };
+            }
+          }
+          if (next.done) break;
+          const chunk = next.value;
+          if (chunk.type === "text") state.text += chunk.text;
+          else if (chunk.type === "tool_call") state.tools.push(chunk);
+          else if (chunk.type === "usage") state.usage = chunk.usage;
+          streamed = true;
+          yield { type: "chunk", chunk };
+        }
+        this.breaker.recordSuccess(credential.id);
+        record("ok");
+        return { ok: true, attempts, usage: state.usage, finalCandidate: candidate };
+      } catch (err) {
+        const cancelled = args.input.signal?.aborted === true;
+        const failure = this.classifyFailure(adapter, err, timedOut && !gotFirst, cancelled);
+        if (cancelled || failure.kind === "cancelled") this.breaker.release(credential.id);
+        else this.recordFailure(credential.id, failure);
+        record(failure.kind, failure);
+        if (cancelled || !streamed || !this.hooks.onStreamFailure) {
+          return { ok: false, attempts, failure, streamed, cancelled };
+        }
+        // Mid-stream failure: ask the Pro stateful failover for a plan.
+        const plan = await this.hooks
+          .onStreamFailure({
+            ...args.ctx,
+            candidate,
+            request,
+            failure,
+            partialText: state.text,
+            partialToolCalls: state.tools.list() as ToolCall[],
+          })
+          .catch(() => undefined);
+        const nextAdapter = plan && this.options.adapters.get(plan.candidate.provider);
+        const nextCred = plan && this.credentials.get(plan.candidate.credentialId);
+        if (!plan || !nextAdapter || !nextCred) return { ok: false, attempts, failure, streamed, cancelled };
+        adapter = nextAdapter;
+        credential = nextCred;
+        candidate = plan.candidate;
+        request = plan.request;
+        yield { type: "switch", candidate };
+      } finally {
+        clearTimeout(timer);
+        args.input.signal?.removeEventListener("abort", onClientAbort);
+        controller.abort();
+        release?.();
+        // Lets the adapter close its connection when the consumer stopped early.
+        void iterator?.return?.().catch(() => undefined);
+      }
+    }
+  }
+}
