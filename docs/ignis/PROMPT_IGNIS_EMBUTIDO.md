@@ -2,7 +2,8 @@
 
 > Cole o bloco abaixo no chat que trabalha no repositório do Ignis
 > (`kaikydev1-jpg/Ignis`). Ele descreve o que o OpenMesh precisa do Ignis.
-> Tarefa do OpenMesh que depende disto: F4-08 (e, em seguida, F4-04).
+> No OpenMesh, isto é usado na Etapa 2 (pacote do Codex, issue #59). Pode mandar antes: a
+> Etapa 1 não depende disto.
 
 ---
 

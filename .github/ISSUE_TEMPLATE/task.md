@@ -1,17 +1,16 @@
 ---
 name: Task
 about: A roadmap task for Codex or Claude
-title: "[FX-NN] "
+title: "[EX] "
 labels: []
 ---
 
-**Phase:** FX
-**Suggested agent:** Codex | Claude | Any
-**Depends on:** #
+**Stage:** E1 | E2 | E3
+**Agent:** Codex | Claude
 
-## What to do
-
-## Done when
+## Deliverables
+- [ ] 
+  - _Done when:_ 
 
 ## References
 - docs/SPEC.md

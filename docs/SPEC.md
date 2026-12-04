@@ -63,6 +63,13 @@ Comportamento por linha:
   pedido, aciona o provedor, acompanha a fila de renderização e devolve arquivo/URL. Com
   permissão do usuário, redireciona para um provedor equivalente (ex.: Meshy → Tripo) se o
   principal cair ou ficar sem crédito.
+- **Camada de texto da Studio V1 Max:** a Studio também tem um modelo de texto por trás. Ele
+  entende o pedido em linguagem natural (de uma pessoa ou de outro modelo), decide o tipo de
+  mídia (3D, vídeo, imagem, áudio), escreve o prompt no formato que o provedor de mídia rende
+  melhor e preenche os parâmetros (duração, proporção, formato GLB etc.). **Só entra quando é
+  preciso:** se o provedor de mídia já entende bem o pedido como veio, o texto vai direto e não
+  se gasta uma chamada a mais. O modelo de texto vem da linha grátis (APIs gratuitas ou Ignis)
+  por padrão, ou da Titan T1 Ultra se a pessoa preferir, respeitando a Trava de Gastos.
 - **Modo direto (travar modelo):** o usuário pode desligar o roteamento automático e fixar um
   modelo real específico naquele momento.
 
@@ -70,6 +77,28 @@ O Ignis participa da linha gratuita e também serve de **fallback offline de eme
 para qualquer linha de texto quando a internet cai ou todas as APIs pagas ficam sem saldo.
 Ele também oferece voz (OmniVoice) e transcrição (Whisper) locais, que a Studio V1 Max pode
 usar como provedor de áudio gratuito.
+
+### 3.1 Catálogo aberto: a pessoa escolhe os modelos por trás
+
+Os três nomes virtuais são fixos, mas **o que roda por trás deles é escolha da pessoa**. O
+OpenMesh vem com provedores e modelos sugeridos, e a pessoa pode mudar tudo:
+
+- **Adicionar qualquer provedor de nuvem** colando o link/endpoint e a chave: qualquer API
+  compatível com OpenAI, ou provedores conhecidos com adaptador próprio (Higgsfield, Meshy,
+  Tripo, Runway, Kling etc. na Studio V1 Max; OpenAI, Anthropic, Gemini na Titan T1 Ultra;
+  NVIDIA NIM, Groq, GitHub Models etc. na Modal M1.0 Pro).
+- **Escolher quais modelos reais entram em cada linha**, a ordem de prioridade e para qual
+  intenção/esforço cada um serve. Também pode travar um modelo específico (modo direto).
+- **Baixar outros modelos locais** pelo Ignis: catálogo filtrado pela placa, **qualquer modelo
+  GGUF do Hugging Face** (por busca ou link) e modelos já baixados pelo Ollama/LM Studio,
+  incluindo modelos de voz e transcrição.
+- **Licenças visíveis em todo modelo** (local e nuvem), com o filtro "só licenças de uso
+  comercial", que vale para todas as linhas.
+- **Ver sempre qual modelo real respondeu.** O cliente (app, terminal) vê só o nome virtual,
+  mas a pessoa vê o provedor e o modelo real de cada resposta no Modo Transparente, no
+  histórico, em `om status`/`om logs` e nos headers `X-OpenMesh-Provider` e `X-OpenMesh-Model`
+  das respostas (desligáveis). Na linha grátis isso mostra exatamente qual API gratuita ou
+  qual modelo do Ignis atendeu.
 
 ## 4. Níveis de Esforço
 
@@ -109,6 +138,12 @@ Para cada requisição, o roteador:
 
 **Encadeamento multimodal:** um fluxo pode combinar modelos especializados (um para código,
 outro para imagem, outro para mídia) sob o mesmo nome virtual.
+
+**Regra geral do encadeamento:** um modelo auxiliar (texto, visão, transcrição) só é chamado
+quando a etapa seguinte precisa dele para funcionar ou para render bem. Por exemplo: transcrever
+um áudio antes de mandar para um modelo que só lê texto, descrever uma imagem para um modelo sem
+visão, ou reescrever um pedido para um gerador de vídeo. Se o modelo final já entende a entrada
+como ela veio, nada é encadeado.
 
 ## 6. Fallback e Stateful Failover
 

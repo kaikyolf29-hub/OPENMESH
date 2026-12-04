@@ -9,7 +9,7 @@ opcionais.
 
 1. [docs/SPEC.md](docs/SPEC.md): o que o produto faz. Nomes e IDs ali são oficiais.
 2. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): stack, pastas, contratos, esquema de dados.
-3. [docs/ROADMAP.md](docs/ROADMAP.md): fases, tarefas, dependências, agente indicado.
+3. [docs/ROADMAP.md](docs/ROADMAP.md): as 3 etapas e o pacote de cada agente.
 4. [docs/DECISIONS.md](docs/DECISIONS.md): o que já foi decidido e o que ainda está pendente.
 
 ## 2. Nomes que nunca mudam
@@ -22,47 +22,50 @@ opcionais.
 
 ## 3. Fonte da verdade do trabalho: issues do GitHub
 
-Cada tarefa do ROADMAP é uma issue com milestone da fase (`F0`…`F7`) e um label de agente:
+O trabalho está em **3 etapas** (milestones). Cada etapa tem **2 issues grandes ("pacotes")**:
+uma do Codex e uma do Claude, com uma checklist de entregas. Um pacote é feito numa sessão
+longa, em ordem, e não é picado em issues menores (isso gasta limite à toa). Labels:
 
 | Label | Significado |
 |---|---|
-| `agent:codex` | Melhor encaixe para o Codex (máquina local, Ignis, hardware, Tauri, instaladores, UI) |
-| `agent:claude` | Melhor encaixe para o Claude (núcleo lógico, roteador, failover, orçamento, banco, servidor, testes, revisão) |
-| `agent:any` | Qualquer um |
-| `claimed:codex` / `claimed:claude` | Tarefa pega por esse agente |
-| `blocked` | Esperando outra tarefa ou uma decisão |
+| `agent:codex` | Pacote do Codex (máquina local, Ignis, hardware, Tauri, instaladores, UI) |
+| `agent:claude` | Pacote do Claude (núcleo lógico, roteador, failover, orçamento, banco, servidor, testes, revisão) |
+| `claimed:codex` / `claimed:claude` | Pacote pego por esse agente |
+| `blocked` | Esperando outro pacote ou uma decisão |
 | `needs-decision` | Depende de um item pendente em DECISIONS.md |
 | `contract-change` | PR muda `packages/core/src/contracts` |
 
 **Não edite o ROADMAP para marcar status.** Status vive nas issues.
 
-### Como pegar uma tarefa
+### Como pegar um pacote
 
-1. Liste issues abertas sem label `claimed:*`, cujas dependências (seção "Depende de" da
-   issue) estejam fechadas. Prefira as do seu label `agent:*`; se não houver, pegue uma
-   `agent:any`; só depois uma do outro agente.
+1. Pegue o pacote **do seu agente** na etapa atual (a menor milestone com issue aberta). Não
+   pegue o pacote do outro agente, a menos que o Kaiky peça.
 2. Adicione o label `claimed:<você>` e comente:
    `Claimed by <Codex|Claude>. Branch: <nome-do-branch>`.
 3. Releia os comentários da issue. Se outro agente comentou um claim **antes** do seu,
-   remova seu label, comente que está liberando e escolha outra tarefa.
-4. Abra um **PR em rascunho cedo** (logo no primeiro commit) com `Closes #<n>` no corpo.
-   Assim o outro agente vê o que está em andamento.
-5. Se desistir ou travar, remova o label `claimed:*`, comente o motivo e o estado do branch.
-
-Uma tarefa por vez por agente, salvo se a tarefa atual estiver bloqueada esperando revisão.
+   remova seu label, comente que está liberando e avise o Kaiky.
+4. Abra um **PR em rascunho cedo** (logo no primeiro commit). Assim o outro agente vê o que
+   está em andamento.
+5. Um pacote pode ter **mais de um PR** quando um bloco precisa entrar na `main` antes (ex.: a
+   fundação da Etapa 1, que destrava o Codex). Cada PR usa `Part of #<n>`; o último usa
+   `Closes #<n>`. Marque os itens da checklist da issue conforme entram na `main`.
+6. Se travar, comente na issue o que falta e o estado do branch, e continue nos itens que não
+   dependem do bloqueio.
 
 ## 4. Branches, commits e PRs
 
-- **Branch:** `<agente>/<ID>-<slug>`, por exemplo `codex/F1-03-openai-compatible` ou
-  `claude/F1-06-circuit-breaker`. Se o ambiente impuser um nome de branch, use o imposto e
+- **Branch:** `<agente>/<etapa>-<slug>`, por exemplo `codex/E1-free-providers-cli` ou
+  `claude/E1-foundation`. Se o ambiente impuser um nome de branch, use o imposto e
   coloque o ID da tarefa no título do PR.
 - **Base:** sempre `main`. Nunca faça push direto na `main`. Nunca reescreva histórico de um
   branch que não é seu.
 - **Commits:** Conventional Commits em inglês (`feat(core): add circuit breaker`).
-- **Título do PR:** `[F1-06] Add circuit breaker and quota tracker`.
+- **Título do PR:** `[E1] Add foundation: monorepo, i18n, contracts, config`.
 - **Corpo do PR:** use o template; inclua `Closes #<n>`, o que mudou, como testou, e qualquer
   desvio do plano.
-- **Escopo:** um PR = uma tarefa. Achou outra coisa para fazer? Abra uma issue nova.
+- **Escopo:** um PR = um bloco coerente do seu pacote. Achou algo fora do pacote? Comente na
+  issue do pacote em vez de abrir issues pequenas.
 - **Merge:** só o Kaiky faz merge. Squash merge. CI verde é obrigatório.
 - **Revisão cruzada:** quando possível, o Claude revisa PRs do Codex e o Codex revisa PRs do
   Claude. Comentário de revisão é sugestão; quem decide é o Kaiky.
@@ -101,7 +104,7 @@ Uma tarefa por vez por agente, salvo se a tarefa atual estiver bloqueada esperan
 
 ## 7. Comandos
 
-Valem depois da tarefa F0-01 (scaffold):
+Valem depois da fundação da Etapa 1 (scaffold do monorepo):
 
 ```bash
 pnpm install          # dependências
@@ -124,9 +127,9 @@ Pare e comente na issue (marcando `needs-decision`) em vez de adivinhar quando:
 ## 9. Notas específicas do Codex
 
 - Você roda na máquina do Kaiky, com acesso a hardware real, ao Ignis e a ferramentas locais.
-  Priorize as issues `agent:codex`: Ignis, detecção de GPU, Tauri, sidecars, instaladores,
-  assinatura de código, testes com chaves reais e telas de UI.
+  Seu pacote em cada etapa cobre: provedores grátis, Ignis, CLI, telas de UI, Tauri, sidecars,
+  instaladores, assinatura de código, provedores de mídia e testes com chaves reais.
 - Ao testar com chaves reais ou hardware, descreva no PR o ambiente usado (SO, CPU/GPU,
   versão do Ignis) sem colar nenhuma chave.
 - Plugins e skills que o Kaiky habilitar para você podem ser usados livremente, desde que o
-  resultado siga estas regras (i18n, testes, um PR por tarefa).
+  resultado siga estas regras (i18n, testes, checklist do pacote).

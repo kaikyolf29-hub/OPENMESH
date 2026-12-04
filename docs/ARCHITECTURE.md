@@ -90,7 +90,7 @@ a estrutura acima funciona para os dois casos.
 
 ## 4. Contratos principais (`packages/core/src/contracts`)
 
-Esboço. A tarefa F0-04 transforma isto em código.
+Esboço. A fundação da Etapa 1 (issue #56) transforma isto em código.
 
 ```ts
 type VirtualModelId = 'modal-m1.0-pro' | 'titan-t1-ultra' | 'studio-v1-max';
@@ -161,7 +161,7 @@ Contrato completo em [SPEC.md seção 6.1](./SPEC.md) (vem do `CONTRATO_VALKODE.
   binário nas próprias atualizações. Os motores llama.cpp continuam sendo baixados pelo Ignis
   sob demanda (etapa "preparando o motor local" no primeiro uso do OpenMesh).
   O que o Ignis ainda precisa ganhar para isso está em
-  [docs/ignis/PROMPT_IGNIS_EMBUTIDO.md](./ignis/PROMPT_IGNIS_EMBUTIDO.md) (tarefa F4-08).
+  [docs/ignis/PROMPT_IGNIS_EMBUTIDO.md](./ignis/PROMPT_IGNIS_EMBUTIDO.md) (Etapa 2, issue #59).
 - **Hardware:** não reimplementar detecção de placa. Ler do Ignis (`/motor/estado`,
   `/motor/relatorio`) e mostrar no Inspetor. CPU% é medido pelo próprio Desktop.
 - **macOS:** sem Ignis por enquanto; a linha local usa o adaptador Ollama.

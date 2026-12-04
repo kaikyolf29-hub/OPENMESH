@@ -22,9 +22,9 @@ interface ou config, e sinalize no PR.
 
 | # | Pergunta | Recomendação | Bloqueia |
 |---|---|---|---|
-| D4 | Provedor de pagamento e licenças | Lemon Squeezy (merchant of record, cuida de impostos globais e BRL) | F5-04 |
-| D5 | Infra da nuvem (servidor + Postgres) | Decidir na F5; qualquer host Node com Postgres gerenciado serve | F5-07 |
-| D9 | Onde mora o código Pro (`packages/pro-features`, `packages/ui`, `apps/*`): neste repo público com licença comercial, ou num repo privado separado | Este repo, com licença comercial nas pastas Pro (modelo usado por vários projetos open core); mais simples para os dois agentes | Nada até a F2 |
-| D10 | Licença do Core: MIT ou Apache-2.0 | Apache-2.0 (inclui concessão de patentes) | F1-12 |
-| D11 | Nome do "App Principal" para o selo de cross-promotion e o bônus de licença | — | F5-04, F7-02 (usar placeholder até lá) |
+| D4 | Provedor de pagamento e licenças | Lemon Squeezy (merchant of record, cuida de impostos globais e BRL) | Etapa 3 |
+| D5 | Infra da nuvem (servidor + Postgres) | Decidir na F5; qualquer host Node com Postgres gerenciado serve | Etapa 3 |
+| D9 | Onde mora o código Pro (`packages/pro-features`, `packages/ui`, `apps/*`): neste repo público com licença comercial, ou num repo privado separado | Este repo, com licença comercial nas pastas Pro (modelo usado por vários projetos open core); mais simples para os dois agentes | Nada até a Etapa 2 |
+| D10 | Licença do Core: MIT ou Apache-2.0 | Apache-2.0 (inclui concessão de patentes) | Fim da Etapa 1 |
+| D11 | Nome do "App Principal" para o selo de cross-promotion e o bônus de licença | — | Etapa 3 (usar placeholder até lá) |
 | D12 | Este repositório é **público**. O SPEC inclui preços e estratégia comercial. Manter público? | Manter (preço vai estar na landing de qualquer jeito) | — |
