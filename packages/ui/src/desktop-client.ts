@@ -22,6 +22,7 @@ export interface ProviderEntry {
   provider: string;
   label: string;
   tier: Tier;
+  managed?: boolean;
   baseUrl?: string;
   hasSecret: boolean;
   state: "available" | "limited" | "offline" | "unknown";
@@ -51,8 +52,8 @@ export interface RouteRecord {
   at: number;
   model: ModelId;
   effort: Effort;
-  provider: string;
-  realModel: string;
+  provider?: string;
+  realModel?: string;
   status: "ok" | "failed" | "blocked" | "cancelled";
   latencyMs: number;
   costMicros?: number;
@@ -62,7 +63,7 @@ export interface RouteRecord {
 
 export interface EngineMetrics {
   kind: "ignis" | "ollama";
-  phase: "stopped" | "preparing" | "ready" | "loading" | "paused";
+  phase: "stopped" | "idle" | "preparing" | "ready" | "loading" | "paused";
   needsPreparation?: boolean;
   gpu?: string;
   vramTotalMb?: number;
@@ -73,6 +74,7 @@ export interface EngineMetrics {
   engine?: string;
   loadedModel?: string;
   tokensPerSecond?: number;
+  readingTokensPerSecond?: number;
 }
 
 export interface Snapshot {
@@ -86,6 +88,8 @@ export interface Snapshot {
   engine?: EngineMetrics;
   inspector: boolean;
   license: "inactive" | "active" | "unavailable";
+  updateConfigured?: boolean;
+  availableUpdate?: string;
 }
 
 export interface CatalogModel {
@@ -96,6 +100,8 @@ export interface CatalogModel {
   license?: string;
   commercialUse?: boolean;
   detail?: string;
+  termsUrl?: string;
+  downloading?: boolean;
 }
 
 export interface UsageReport {
@@ -130,6 +136,8 @@ export interface DesktopCommands {
   budget: Command<undefined, Budget>;
   save_budget: Command<Budget, void>;
   activate_license: Command<{ license: string }, void>;
+  check_update: Command<undefined, string | null>;
+  install_update: Command<{ version: string }, void>;
 }
 
 export interface DesktopClient {

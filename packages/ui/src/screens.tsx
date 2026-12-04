@@ -25,10 +25,7 @@ const providerNames = [
   "nvidia-nim",
   "google-ai-studio",
   "openrouter-free",
-  "cerebras",
-  "mistral-experiment",
   "cloudflare-workers-ai",
-  "sambanova",
   "zai-flash",
   "openai",
   "anthropic",
@@ -47,6 +44,7 @@ const editableProfile = (profile: RouteProfile) => ({
 export function ProvidersPage({ data, client, act }: PageProps) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState<ProviderEntry>();
+  const [selected, setSelected] = useState("openai-compatible");
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -58,19 +56,22 @@ export function ProvidersPage({ data, client, act }: PageProps) {
     const baseUrl = get(values, "baseUrl");
     const secret = get(values, "secret");
     if (
-      await act(() =>
-        client.run("save_provider", {
+      await act(async () => {
+        await client.run("save_provider", {
           id,
           label,
           provider,
           tier,
           ...(baseUrl && { baseUrl }),
           ...(secret && { secret }),
-        }),
-      )
+        });
+        const keyField = form.elements.namedItem("secret");
+        if (keyField instanceof HTMLInputElement) keyField.value = "";
+      })
     ) {
       form.reset();
       setEditing(undefined);
+      setSelected("openai-compatible");
     }
   }
   return (
@@ -80,18 +81,31 @@ export function ProvidersPage({ data, client, act }: PageProps) {
         <ul className="mesh-record-list">
           {data.providers.map((row) => (
             <li key={row.id}>
-              <button type="button" className="mesh-text-button" onClick={() => setEditing(row)}>
-                {row.label || row.id}
-              </button>
+              {row.managed ? (
+                <span>{row.label || row.id}</span>
+              ) : (
+                <button
+                  type="button"
+                  className="mesh-text-button"
+                  onClick={() => {
+                    setEditing(row);
+                    setSelected(row.provider);
+                  }}
+                >
+                  {row.label || row.id}
+                </button>
+              )}
               <small>{row.hasSecret ? t("ui.provider.keySaved") : t(`ui.provider.${row.tier}`)}</small>
-              <button
-                type="button"
-                className="mesh-icon-button"
-                aria-label={t("ui.action.remove")}
-                onClick={() => void act(() => client.run("remove_provider", { id: row.id }))}
-              >
-                <Trash2 size={16} aria-hidden="true" />
-              </button>
+              {!row.managed && (
+                <button
+                  type="button"
+                  className="mesh-icon-button"
+                  aria-label={t("ui.action.remove")}
+                  onClick={() => void act(() => client.run("remove_provider", { id: row.id }))}
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -112,7 +126,21 @@ export function ProvidersPage({ data, client, act }: PageProps) {
           </label>
           <label>
             {t("ui.provider.preset")}
-            <select name="provider" defaultValue={editing?.provider ?? "openai-compatible"}>
+            <select
+              name="provider"
+              value={selected}
+              onChange={(event) => {
+                setSelected(event.target.value);
+                const tier = event.currentTarget.form?.elements.namedItem("tier");
+                if (
+                  tier instanceof HTMLSelectElement &&
+                  ["openai", "anthropic", "gemini", "meshy", "higgsfield", "runway"].includes(
+                    event.target.value,
+                  )
+                )
+                  tier.value = "paid";
+              }}
+            >
               {providerNames.map((id) => (
                 <option key={id} value={id}>
                   {id}
@@ -132,7 +160,13 @@ export function ProvidersPage({ data, client, act }: PageProps) {
           </label>
           <label>
             {t("ui.provider.baseUrl")}
-            <input type="url" name="baseUrl" defaultValue={editing?.baseUrl} />
+            <input
+              type="url"
+              name="baseUrl"
+              required={selected === "cloudflare-workers-ai" || selected === "openai-compatible"}
+              defaultValue={editing?.baseUrl}
+            />
+            {selected === "cloudflare-workers-ai" && <span>{t("ui.provider.workersFree")}</span>}
           </label>
           <label>
             {t("ui.provider.key")}
@@ -143,7 +177,13 @@ export function ProvidersPage({ data, client, act }: PageProps) {
               {t(editing ? "ui.action.save" : "ui.action.add")}
             </button>
             {editing && (
-              <button type="button" onClick={() => setEditing(undefined)}>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditing(undefined);
+                  setSelected("openai-compatible");
+                }}
+              >
                 {t("ui.action.add")}
               </button>
             )}
@@ -172,15 +212,16 @@ function ProfileEditor({ data, client, act }: PageProps) {
     if (item) candidates.splice(to, 0, item);
     setProfile({ ...profile, candidates });
   };
-  const providers = data.providers.map(({ id, label }) => (
-    <option key={id} value={id}>
-      {label || id}
-    </option>
-  ));
+  const providers = data.providers
+    .filter((provider) => id !== "modal-m1.0-pro" || provider.tier !== "paid")
+    .map(({ id, label }) => (
+      <option key={id} value={id}>
+        {label || id}
+      </option>
+    ));
   const canSave =
-    profile.mode === "direct"
-      ? !!profile.lockedModel?.credential && !!profile.lockedModel?.model
-      : profile.candidates.every((item) => item.credential && item.model);
+    profile.candidates.every((item) => item.credential && item.model.trim()) &&
+    (profile.mode !== "direct" || (!!profile.lockedModel?.credential && !!profile.lockedModel?.model.trim()));
   return (
     <section className="mesh-panel">
       <h2>{t("ui.profile.title")}</h2>
@@ -206,7 +247,14 @@ function ProfileEditor({ data, client, act }: PageProps) {
           {t("ui.profile.mode")}
           <select
             value={profile.mode}
-            onChange={(event) => setProfile({ ...profile, mode: event.target.value as RouteProfile["mode"] })}
+            onChange={(event) => {
+              const mode = event.target.value as RouteProfile["mode"];
+              if (mode === "direct") setProfile({ ...profile, mode });
+              else {
+                const { lockedModel: _, ...next } = profile;
+                setProfile({ ...next, mode });
+              }
+            }}
           >
             {(["auto", "priority", "direct"] as const).map((mode) => (
               <option key={mode} value={mode}>
@@ -283,30 +331,36 @@ function ProfileEditor({ data, client, act }: PageProps) {
               />
               <select
                 aria-label={t("ui.profile.intent")}
-                value={candidate.intents?.[0] ?? ""}
+                multiple
+                value={candidate.intents ?? []}
                 onChange={(event) =>
                   change(index, {
-                    intents: event.target.value ? [event.target.value as (typeof intents)[number]] : [],
+                    intents: Array.from(
+                      event.target.selectedOptions,
+                      (option) => option.value as (typeof intents)[number],
+                    ),
                   })
                 }
               >
-                <option value="">{t("ui.usage.allIntents")}</option>
                 {intents.map((intent) => (
                   <option key={intent} value={intent}>
-                    {intent}
+                    {t(`ui.intent.${intent === "long_context" ? "longContext" : intent}`)}
                   </option>
                 ))}
               </select>
               <select
                 aria-label={t("ui.overview.effort")}
-                value={candidate.efforts?.[0] ?? ""}
+                multiple
+                value={candidate.efforts ?? []}
                 onChange={(event) =>
                   change(index, {
-                    efforts: event.target.value ? [event.target.value as (typeof efforts)[number]] : [],
+                    efforts: Array.from(
+                      event.target.selectedOptions,
+                      (option) => option.value as (typeof efforts)[number],
+                    ),
                   })
                 }
               >
-                <option value="">{t("ui.usage.allEfforts")}</option>
                 {efforts.map((effort) => (
                   <option key={effort} value={effort}>
                     {t(`effort.${effort}.label`)}
@@ -394,7 +448,7 @@ function ProfileEditor({ data, client, act }: PageProps) {
   );
 }
 
-export function CatalogPage({ data, client, act }: PageProps) {
+export function CatalogPage({ data, client, act, openProviders }: PageProps & { openProviders: () => void }) {
   const { t } = useTranslation();
   const [source, setSource] = useState<CatalogModel["source"]>("catalog");
   const [term, setTerm] = useState("");
@@ -469,14 +523,26 @@ export function CatalogPage({ data, client, act }: PageProps) {
         ) : (
           <ul className="mesh-record-list">
             {visible.map((model) => (
-              <li key={model.id}>
+              <li key={`${model.id}/${model.detail ?? ""}`}>
                 <span>{model.name}</span>
                 <small>
                   {model.license ?? t("ui.catalog.unknownLicense")}
                   {model.commercialUse === false ? ` · ${t("ui.catalog.notCommercial")}` : ""}
                 </small>
-                {model.installed ? (
-                  <span className="mesh-chip">{t("ui.catalog.installed")}</span>
+                {model.installed || model.downloading ? (
+                  <span className="mesh-chip">
+                    {t(model.installed ? "ui.catalog.installed" : "ui.catalog.downloadRequested")}
+                  </span>
+                ) : source === "hf" && !model.detail ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTerm(model.id);
+                      setQuery(model.id);
+                    }}
+                  >
+                    {t("ui.catalog.selectFile")}
+                  </button>
                 ) : (
                   <button
                     type="button"
@@ -491,7 +557,7 @@ export function CatalogPage({ data, client, act }: PageProps) {
                       })
                     }
                   >
-                    {t("ui.action.download")}
+                    {t(source === "local" ? "ui.action.import" : "ui.action.download")}
                   </button>
                 )}
               </li>
@@ -500,7 +566,12 @@ export function CatalogPage({ data, client, act }: PageProps) {
         )}
       </section>
       <section className="mesh-panel">
-        <h2>{t("ui.nav.providers")}</h2>
+        <div className="mesh-section-title">
+          <h2>{t("ui.nav.providers")}</h2>
+          <button type="button" onClick={openProviders}>
+            {t("ui.action.addProvider")}
+          </button>
+        </div>
         <label className="mesh-switch">
           <input
             type="checkbox"
@@ -578,6 +649,18 @@ export function HistoryPage({ data, client }: Omit<PageProps, "act">) {
   );
   const sum = (key: "costMicros" | "savedMicros") => rows.reduce((total, row) => total + (row[key] ?? 0), 0);
   const total = Math.max(sum("costMicros"), sum("savedMicros"), 1);
+  const grouping = Intl.DateTimeFormat(
+    locale,
+    period === "1" ? { hour: "numeric" } : { month: "short", day: "numeric" },
+  );
+  const intervals = new Map<string, { spent: number; saved: number }>();
+  for (const row of rows) {
+    const label = grouping.format(row.at);
+    const interval = intervals.get(label) ?? { spent: 0, saved: 0 };
+    interval.spent += row.costMicros ?? 0;
+    interval.saved += row.savedMicros ?? 0;
+    intervals.set(label, interval);
+  }
   return (
     <section className="mesh-panel">
       <div className="mesh-toolbar">
@@ -592,11 +675,13 @@ export function HistoryPage({ data, client }: Omit<PageProps, "act">) {
           {t("ui.overview.provider")}
           <select value={provider} onChange={(event) => setProvider(event.target.value)}>
             <option value="">{t("ui.usage.all")}</option>
-            {[...new Set(report.records.map((row) => row.provider))].map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
+            {[...new Set(report.records.flatMap((row) => (row.provider ? [row.provider] : [])))].map(
+              (item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ),
+            )}
           </select>
         </label>
       </div>
@@ -614,6 +699,27 @@ export function HistoryPage({ data, client }: Omit<PageProps, "act">) {
           </div>
         ))}
       </div>
+      {intervals.size > 0 && (
+        <ul className="mesh-record-list">
+          {[...intervals].map(([label, amounts]) => (
+            <li key={label} className="mesh-cost-interval">
+              <strong>{label}</strong>
+              <div>
+                <span>
+                  {t("ui.usage.cost")} {money(amounts.spent)}
+                </span>
+                <meter min={0} max={total} value={amounts.spent} aria-label={t("ui.usage.cost")} />
+              </div>
+              <div>
+                <span>
+                  {t("ui.usage.saved")} {money(amounts.saved)}
+                </span>
+                <meter min={0} max={total} value={amounts.saved} aria-label={t("ui.usage.saved")} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
       {rows.length === 0 ? (
         <p>{t("ui.common.empty")}</p>
       ) : (
@@ -641,6 +747,12 @@ export function HistoryPage({ data, client }: Omit<PageProps, "act">) {
                   <div>
                     <dt>{t("ui.overview.latency")}</dt>
                     <dd>{`${String(row.latencyMs)} ms`}</dd>
+                  </div>
+                  <div>
+                    <dt>{t("ui.common.status")}</dt>
+                    <dd>
+                      {t(row.status === "cancelled" ? "ui.common.cancelled" : `ui.usage.${row.status}`)}
+                    </dd>
                   </div>
                 </dl>
                 {!!row.attempts?.length && (
@@ -694,9 +806,17 @@ export function BudgetPage({ data, client, act }: PageProps) {
     style: "currency",
     currency: "USD",
   }).format(budget.usedMicros / 1_000_000);
+  const level = [100, 80, 50].find(
+    (threshold) => budget.limitMicros > 0 && budget.usedMicros * 100 >= budget.limitMicros * threshold,
+  );
   return (
     <section className="mesh-panel mesh-stack">
       <strong>{t("ui.budget.used", { amount: formatted })}</strong>
+      {level && (
+        <p className="mesh-budget-alert" role="status">
+          {t("ui.budget.threshold", { threshold: level })}
+        </p>
+      )}
       <meter
         aria-label={t("ui.budget.limit")}
         min={0}
@@ -897,6 +1017,7 @@ export function SettingsPage({ data, client, act }: PageProps) {
   const { t } = useTranslation();
   const [port, setPort] = useState(data.port);
   const [license, setLicense] = useState("");
+  const [updateChecked, setUpdateChecked] = useState(false);
   const action = data.online ? "restart" : "start";
   return (
     <div className="mesh-stack">
@@ -935,6 +1056,46 @@ export function SettingsPage({ data, client, act }: PageProps) {
           )}
         </form>
       </section>
+      {data.updateConfigured && (
+        <section className="mesh-panel">
+          <h2>{t("ui.update.title")}</h2>
+          <p>
+            {t(
+              data.availableUpdate
+                ? "ui.update.available"
+                : updateChecked
+                  ? "ui.update.current"
+                  : "ui.update.checkDescription",
+              { version: data.availableUpdate ?? "" },
+            )}
+          </p>
+          <div className="mesh-actions">
+            <button
+              type="button"
+              onClick={() =>
+                void act(async () => {
+                  await client.run("check_update", undefined);
+                  setUpdateChecked(true);
+                })
+              }
+            >
+              {t("ui.update.check")}
+            </button>
+            {data.availableUpdate && (
+              <button
+                type="button"
+                className="mesh-primary"
+                onClick={() => {
+                  const version = data.availableUpdate;
+                  if (version) void act(() => client.run("install_update", { version }));
+                }}
+              >
+                {t("ui.update.install")}
+              </button>
+            )}
+          </div>
+        </section>
+      )}
       <section className="mesh-panel">
         <h2>{t("ui.license.activation")}</h2>
         <p>{t(`ui.license.${data.license}`)}</p>

@@ -1,0 +1,179 @@
+name: Signed Desktop release
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      release_id: ${{ steps.release.outputs.id }}
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validate signing inputs and stage release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPENMESH_UPDATER_PUBKEY: ${{ vars.OPENMESH_UPDATER_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          LINUX_GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          for name in OPENMESH_UPDATER_PUBKEY TAURI_SIGNING_PRIVATE_KEY WINDOWS_CERTIFICATE WINDOWS_CERTIFICATE_PASSWORD APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_TEAM_ID APPLE_PASSWORD LINUX_GPG_PRIVATE_KEY; do
+            if [[ -z "${!name}" ]]; then
+              printf 'Required signing input %s is missing.\n' "$name" >&2
+              exit 1
+            fi
+          done
+          tag="desktop-v$(jq -r .version apps/desktop/src-tauri/tauri.conf.json)"
+          current="$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || true)"
+          if [[ "$current" == false ]]; then
+            printf 'Desktop version %s is already published.\n' "$tag" >&2
+            exit 1
+          fi
+          if [[ -z "$current" ]]; then
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --title "OpenMesh Desktop ${tag#desktop-v}" --generate-notes
+          else
+            expected="$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)"
+            [[ "$expected" == "$GITHUB_SHA" ]] || { printf 'Existing draft targets a different commit.\n' >&2; exit 1; }
+          fi
+          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$tag\" and .draft) | .id")"
+          [[ "$release_id" =~ ^[0-9]+$ ]]
+          printf 'tag=%s\nid=%s\n' "$tag" "$release_id" >> "$GITHUB_OUTPUT"
+
+  bundle:
+    needs: prepare
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      # The action merges platform entries into one updater manifest on the draft.
+      max-parallel: 1
+      matrix:
+        os: [windows-latest, ubuntu-22.04, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v4
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libxdo-dev patchelf libfuse2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm --filter @openmesh/desktop sidecars
+      - name: Import Windows certificate
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $cert = Join-Path $env:RUNNER_TEMP 'openmesh-signing.pfx'
+          [System.IO.File]::WriteAllBytes($cert, [System.Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          try {
+            $password = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+            $installed = Import-PfxCertificate -FilePath $cert -CertStoreLocation Cert:\CurrentUser\My -Password $password | Where-Object HasPrivateKey
+            if (@($installed).Count -ne 1) { throw 'Expected one signing certificate' }
+            "OPENMESH_WINDOWS_CERT_THUMBPRINT=$($installed.Thumbprint)" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
+          } finally {
+            Remove-Item -LiteralPath $cert -ErrorAction SilentlyContinue
+          }
+      - name: Configure signed updater and native signing
+        env:
+          OPENMESH_UPDATER_PUBKEY: ${{ vars.OPENMESH_UPDATER_PUBKEY }}
+          OPENMESH_WINDOWS_TIMESTAMP_URL: ${{ vars.OPENMESH_WINDOWS_TIMESTAMP_URL }}
+        run: node apps/desktop/scripts/configure-release.mjs
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+        with:
+          projectPath: apps/desktop
+          args: --config src-tauri/.release-config.json
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          tagName: ${{ needs.prepare.outputs.tag }}
+          updaterJsonPreferNsis: true
+      - name: Verify Windows Authenticode
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bundles = @(Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis -Filter '*-setup.exe')
+          if ($bundles.Count -ne 1) { throw 'Expected one NSIS installer' }
+          if ((Get-AuthenticodeSignature -LiteralPath $bundles[0].FullName).Status -ne 'Valid') { throw 'Installer signature is not valid' }
+      - name: Verify notarized macOS application
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          codesign --verify --deep --strict apps/desktop/src-tauri/target/release/bundle/macos/OpenMesh.app
+          xcrun stapler validate apps/desktop/src-tauri/target/release/bundle/macos/OpenMesh.app
+      - name: Sign and verify Linux installers
+        if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          LINUX_GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
+          LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
+        shell: bash
+        run: |
+          printf '%s' "$LINUX_GPG_PRIVATE_KEY" | gpg --batch --import
+          shopt -s failglob
+          for installer in apps/desktop/src-tauri/target/release/bundle/deb/*.deb apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage; do
+            printf '%s' "$LINUX_GPG_PASSPHRASE" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign -- "$installer"
+            gpg --batch --verify "$installer.asc" "$installer"
+            gh release upload "$TAG" "$installer.asc" --clobber
+          done
+
+  publish:
+    needs: [prepare, bundle]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Verify manifest and publish the complete desktop release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        shell: bash
+        run: |
+          gh release download "$TAG" --pattern latest.json
+          jq -e --arg version "${TAG#desktop-v}" --arg prefix "https://github.com/$GH_REPO/releases/download/$TAG/" '
+            .version == $version and (.platforms as $platforms |
+              ["windows-x86_64","linux-x86_64","darwin-x86_64","darwin-aarch64"] |
+              all(. as $platform | ($platforms[$platform].url | startswith($prefix)) and
+                ($platforms[$platform].signature | type == "string" and length > 0)))
+          ' latest.json
+          gh release edit "$TAG" --draft=false --latest

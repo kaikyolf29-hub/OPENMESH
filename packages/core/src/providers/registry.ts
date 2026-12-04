@@ -1,4 +1,9 @@
 import type { ProviderAdapter } from "../contracts/index.js";
+import {
+  ADDITIONAL_FREE_PRESETS,
+  type AdditionalFreePreset,
+  createAdditionalFreeProvider,
+} from "./additional-free.js";
 import { createAnthropicAdapter } from "./anthropic/index.js";
 import { createGeminiAdapter } from "./gemini/index.js";
 import { IgnisAdapter } from "./ignis/index.js";
@@ -30,6 +35,9 @@ const factories = new Map<string, AdapterFactory>([
 
 for (const id of Object.keys(FREE_PROVIDER_PRESETS)) {
   if (isFreeProviderPreset(id)) factories.set(id, (options) => createFreeProvider(id, options));
+}
+for (const id of Object.keys(ADDITIONAL_FREE_PRESETS) as AdditionalFreePreset[]) {
+  factories.set(id, (options) => createAdditionalFreeProvider(id, options));
 }
 
 export function registerAdapterFactory(id: string, factory: AdapterFactory): void {

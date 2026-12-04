@@ -9,6 +9,8 @@
     "build": "vite build",
     "dev": "vite",
     "preview": "vite preview",
+    "sidecars": "node scripts/build-sidecars.mjs",
+    "tauri": "tauri",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests"
   },

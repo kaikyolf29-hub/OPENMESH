@@ -108,11 +108,13 @@
     "action": {
       "activate": "Ativar licença",
       "add": "Adicionar provedor",
+      "addProvider": "Adicionar provedor",
       "apply": "Aplicar",
       "copy": "Copiar",
       "dismiss": "Ocultar chave",
       "download": "Baixar",
       "generate": "Gerar chave local",
+      "import": "Importar",
       "moveDown": "Mover para baixo",
       "moveUp": "Mover para cima",
       "prepare": "Preparar motor local",
@@ -144,6 +146,7 @@
       "monthly": "Mensal",
       "period": "Período",
       "stop": "Parar requisições pagas",
+      "threshold": "Você já usou pelo menos {threshold}% deste limite.",
       "used": "{amount} consumidos"
     },
     "catalog": {
@@ -156,6 +159,7 @@
       "modelSearch": "Busque modelos ou cole a URL de um repositório do Hugging Face",
       "noTraining": "Só provedores que não treinam com meus dados",
       "notCommercial": "Uso não comercial",
+      "selectFile": "Ver arquivos",
       "source": "Catálogo Ignis",
       "terms": "Termos do provedor",
       "unknownLicense": "Licença indisponível"
@@ -191,17 +195,38 @@
     "engine": {
       "cpu": "CPU",
       "gpu": "GPU",
+      "idle": "Aguardando uma solicitação local",
       "loading": "Carregando modelo",
       "memory": "RAM",
       "model": "Modelo carregado",
       "paused": "Pausado",
       "preparing": "Preparando motor local",
+      "readingSpeed": "Processamento da entrada",
       "ready": "Pronto",
       "runtime": "Motor",
       "speed": "Geração",
       "stopped": "Parado",
       "title": "Motor local",
       "vram": "VRAM"
+    },
+    "error": {
+      "credentialEndpoint": "Informe uma nova chave ao trocar o provedor ou o endereço.",
+      "engine": "Inicie o motor local e tente novamente.",
+      "invalid": "Confira os campos e escolha uma opção de roteamento válida.",
+      "settings": "Não foi possível salvar as configurações locais.",
+      "update": "O OpenMesh não conseguiu verificar ou instalar a atualização.",
+      "vault": "O OpenMesh não conseguiu acessar o cofre do sistema."
+    },
+    "intent": {
+      "3d": "3D",
+      "audio": "Áudio",
+      "chat": "Conversa",
+      "code": "Código",
+      "image": "Imagem",
+      "longContext": "Contexto longo",
+      "reasoning": "Raciocínio",
+      "video": "Vídeo",
+      "vision": "Visão"
     },
     "license": {
       "activation": "Ativação de licença",
@@ -261,7 +286,16 @@
       "requests": "{count} requisições restantes",
       "tier": "Tipo",
       "trainingNo": "Não treina com seus prompts",
-      "trainingYes": "Pode treinar com seus prompts"
+      "trainingYes": "Pode treinar com seus prompts",
+      "workersFree": "Use uma conta no plano Cloudflare Workers Free e a URL do Workers AI da sua conta."
+    },
+    "update": {
+      "available": "A versão {version} está disponível.",
+      "check": "Buscar atualizações",
+      "checkDescription": "Verifique se há uma atualização assinada do OpenMesh.",
+      "current": "Você já está na versão mais recente.",
+      "install": "Instalar e reiniciar",
+      "title": "Atualizações"
     },
     "usage": {
       "all": "Todos os provedores",

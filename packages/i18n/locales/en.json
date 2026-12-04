@@ -108,11 +108,13 @@
     "action": {
       "activate": "Activate license",
       "add": "Add provider",
+      "addProvider": "Add provider",
       "apply": "Apply",
       "copy": "Copy",
       "dismiss": "Hide key",
       "download": "Download",
       "generate": "Generate local key",
+      "import": "Import",
       "moveDown": "Move down",
       "moveUp": "Move up",
       "prepare": "Prepare local engine",
@@ -144,6 +146,7 @@
       "monthly": "Monthly",
       "period": "Period",
       "stop": "Stop paid requests",
+      "threshold": "You have used at least {threshold}% of this limit.",
       "used": "{amount} used"
     },
     "catalog": {
@@ -156,6 +159,7 @@
       "modelSearch": "Search models or paste a Hugging Face repository URL",
       "noTraining": "Only providers that do not train on my data",
       "notCommercial": "Noncommercial use",
+      "selectFile": "View files",
       "source": "Ignis catalog",
       "terms": "Provider terms",
       "unknownLicense": "License unavailable"
@@ -191,17 +195,38 @@
     "engine": {
       "cpu": "CPU",
       "gpu": "GPU",
+      "idle": "Waiting for a local request",
       "loading": "Loading model",
       "memory": "RAM",
       "model": "Loaded model",
       "paused": "Paused",
       "preparing": "Preparing local engine",
+      "readingSpeed": "Prompt processing",
       "ready": "Ready",
       "runtime": "Engine",
       "speed": "Generation",
       "stopped": "Stopped",
       "title": "Local engine",
       "vram": "VRAM"
+    },
+    "error": {
+      "credentialEndpoint": "Enter a new key when changing the provider or endpoint.",
+      "engine": "Start the local engine and try again.",
+      "invalid": "Check the fields and choose a valid routing option.",
+      "settings": "The local settings could not be saved.",
+      "update": "OpenMesh could not verify or install the update.",
+      "vault": "OpenMesh could not access the system vault."
+    },
+    "intent": {
+      "3d": "3D",
+      "audio": "Audio",
+      "chat": "Chat",
+      "code": "Code",
+      "image": "Image",
+      "longContext": "Long context",
+      "reasoning": "Reasoning",
+      "video": "Video",
+      "vision": "Vision"
     },
     "license": {
       "activation": "License activation",
@@ -261,7 +286,16 @@
       "requests": "{count} requests left",
       "tier": "Tier",
       "trainingNo": "Does not train on prompts",
-      "trainingYes": "May train on prompts"
+      "trainingYes": "May train on prompts",
+      "workersFree": "Use an account on Cloudflare Workers Free and the account-specific Workers AI URL."
+    },
+    "update": {
+      "available": "Version {version} is available.",
+      "check": "Check for updates",
+      "checkDescription": "Check for a signed OpenMesh update.",
+      "current": "You are running the latest version.",
+      "install": "Install and restart",
+      "title": "Updates"
     },
     "usage": {
       "all": "All providers",

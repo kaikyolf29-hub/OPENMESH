@@ -36,7 +36,7 @@ export function previewClient(): DesktopClient {
     {
       ...latest,
       id: "preview-3",
-      at: now - 3_200_000,
+      at: now - 3 * 86_400_000,
       model: "titan-t1-ultra" as const,
       provider: "OpenAI",
       realModel: "gpt-oss",
@@ -209,6 +209,8 @@ export function previewClient(): DesktopClient {
     activate_license({ license }) {
       if (license.trim()) state.license = "active";
     },
+    check_update: () => null,
+    install_update() {},
   };
   return { preview: true, run: async (method, input) => actions[method](input) };
 }
