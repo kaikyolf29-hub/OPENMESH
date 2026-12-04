@@ -594,6 +594,7 @@ export class Router {
           model: candidate.model,
           outcome,
           latencyMs: this.clock.now() - started,
+          reachedProvider: iterator !== undefined,
         };
         if (failure?.httpStatus !== undefined) rec.httpStatus = failure.httpStatus;
         // Tokens already reported are billed even when the attempt fails or is cancelled.

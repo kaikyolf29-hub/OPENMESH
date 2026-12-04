@@ -148,6 +148,32 @@ describe("cost accounting (review fixes)", () => {
     });
   });
 
+  it("never charges an attempt that stopped before reaching the provider", () => {
+    const record = (reachedProvider: boolean): RequestRecord => ({
+      requestId: "r",
+      createdAt: Date.UTC(2026, 11, 10),
+      client: "api",
+      virtualModel: "mesh-pro",
+      effort: "balanced",
+      intent: "chat",
+      status: "failed",
+      attempts: [
+        {
+          seq: 1,
+          provider: "openai",
+          model: "gpt-6.2-sol",
+          outcome: "timeout",
+          latencyMs: 1,
+          reachedProvider,
+        },
+      ],
+      latencyMs: 1,
+    });
+    const prices = new PriceBook(PRICE_SEED);
+    expect(requestCosts(record(false), config, prices, DEFAULT_REFERENCE_MODEL).unmetered).toEqual([]);
+    expect(requestCosts(record(true), config, prices, DEFAULT_REFERENCE_MODEL).unmetered).toEqual([0]);
+  });
+
   it("counts a structured-output schema as input", () => {
     const messages = [{ role: "user" as const, content: "hi" }];
     const schema = {

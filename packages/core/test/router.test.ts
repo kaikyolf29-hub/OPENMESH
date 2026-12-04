@@ -513,7 +513,11 @@ describe("router cancellation and timeouts", () => {
     const adapter = mockAdapter("mock", {
       "m-a": [{ fail: 429, headers: { "retry-after": "60" }, delayMs: 20 }, { chunks: textChunks("late") }],
     });
-    const router = routerWith(adapter, single, { concurrencyFor: () => 1 });
+    const records: RequestRecord[] = [];
+    const router = routerWith(adapter, single, {
+      concurrencyFor: () => 1,
+      hooks: { afterRequest: async (r) => void records.push(r) },
+    });
     const run = () =>
       collect(router.route({ virtualModel: "mesh-go", request: ask, effort: "balanced" })).catch(
         (e: unknown) => e,
@@ -523,6 +527,8 @@ describe("router cancellation and timeouts", () => {
     expect(second).toBeInstanceOf(RouterError);
     // Only the first request reached the provider; the queued one saw the exhausted quota.
     expect(adapter.calls).toHaveLength(1);
+    // Billing needs to know which attempt never reached the provider.
+    expect(records.map((r) => r.attempts[0]?.reachedProvider).sort()).toEqual([false, true]);
     expect(router.quota.isExhausted("a")).toBe(true);
     expect(router.limiter.inFlight("a")).toBe(0);
   });

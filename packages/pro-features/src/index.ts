@@ -79,7 +79,8 @@ export function requestCosts(
   const costs: ComputedCosts = { attempts: [], costMicros: 0, savedMicros: 0, unmetered: [] };
   for (const [i, a] of record.attempts.entries()) {
     const paid = isPaid(config, a.provider, a.model);
-    if (paid && !a.usage) costs.unmetered.push(i);
+    // An attempt stopped before the call (queue timeout, credential unavailable) was never billed.
+    if (paid && !a.usage && a.reachedProvider !== false) costs.unmetered.push(i);
     const cost = paid && a.usage ? prices.tokenCost(a.provider, a.model, a.usage, record.createdAt) : 0;
     costs.attempts.push(cost);
     costs.costMicros += cost;

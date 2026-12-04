@@ -344,6 +344,8 @@ export interface AttemptRecord {
   latencyMs: number;
   usage?: TokenUsage;
   costMicros?: number;
+  /** False when the attempt ended before the provider was called (queue timeout, credential unavailable). */
+  reachedProvider?: boolean;
 }
 
 export interface RequestRecord {
