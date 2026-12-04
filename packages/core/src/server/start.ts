@@ -1,6 +1,6 @@
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
-import { t } from "@openmesh/i18n";
+import { setLocale, t } from "@openmesh/i18n";
 import type { Hono } from "hono";
 import { ConfigError, loadConfig, type OpenMeshConfig, toCredential } from "../config/index.js";
 import type { Credential, ProviderAdapter, RouterHooks } from "../contracts/index.js";
@@ -53,6 +53,8 @@ export async function startServer(options: StartServerOptions = {}): Promise<Run
     config = loaded.config;
     env ??= loaded.env;
   }
+  // API errors and model descriptions follow the configured language from here on.
+  setLocale(config.locale);
   const finalEnv: Readonly<Record<string, string>> =
     env ??
     Object.fromEntries(

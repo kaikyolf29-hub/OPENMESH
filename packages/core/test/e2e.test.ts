@@ -258,6 +258,31 @@ describe("server auth and failures", () => {
     }
   });
 
+  it("answers in the language set in the config", async () => {
+    const s = await startServer({
+      config: makeConfig({ ...config, locale: "pt" }),
+      env: {},
+      port: 0,
+      host: "127.0.0.1",
+      adapters: [adapter],
+      logger: silentLogger,
+    });
+    try {
+      const res = await fetch(`${s.url}/v1/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model: "modal-m1.0-pro", messages: [] }),
+      });
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: { message: string } }).error.message).toContain(
+        "Corpo do pedido inválido",
+      );
+    } finally {
+      await s.close();
+      setLocale("en");
+    }
+  });
+
   it("sends an SSE error event when the stream breaks after the first token", async () => {
     const broken = mockAdapter("mock", { m: [{ chunks: textChunks("one two three"), failAfter: 1 }] });
     const cfg = makeConfig({

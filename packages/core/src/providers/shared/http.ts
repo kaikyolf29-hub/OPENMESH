@@ -27,10 +27,13 @@ export class ProviderStreamError extends Error {
   override readonly name = "ProviderStreamError";
 }
 
-/** Truncates and redacts provider text before it goes into an error or a log. */
+/**
+ * Redacts and then truncates provider text before it goes into an error or a log. Redacting first
+ * matters: a cut through the middle of a key would leave a fragment the redactor can't recognize.
+ */
 export function safeDetail(text: string): string {
-  const cut = text.length > MAX_DETAIL ? `${text.slice(0, MAX_DETAIL)}...` : text;
-  return redactString(cut);
+  const clean = redactString(text);
+  return clean.length > MAX_DETAIL ? `${clean.slice(0, MAX_DETAIL)}...` : clean;
 }
 
 function errorCodeFrom(body: string): string | undefined {

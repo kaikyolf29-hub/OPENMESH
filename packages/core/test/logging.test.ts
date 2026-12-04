@@ -7,7 +7,12 @@ import {
   redact,
   registerSecret,
 } from "../src/logging/index.js";
-import { classifyCommonError, httpErrorFrom, ProviderHttpError } from "../src/providers/shared/http.js";
+import {
+  classifyCommonError,
+  httpErrorFrom,
+  ProviderHttpError,
+  safeDetail,
+} from "../src/providers/shared/http.js";
 
 const KEYS = [
   "sk-proj-AbCdEf0123456789xyzXYZ",
@@ -116,5 +121,13 @@ describe("logger", () => {
     const failure = classifyCommonError(err);
     expect(failure.kind).toBe("auth");
     expect(JSON.stringify(failure)).not.toContain(KEYS[0]);
+  });
+
+  it("redacts a registered key that crosses the detail length limit", () => {
+    const secret = "custompro0123456789abcdefghij";
+    registerSecret(secret);
+    const detail = safeDetail(`${"x".repeat(490)}${secret} trailing text`);
+    expect(detail).not.toContain(secret.slice(0, 10));
+    expect(detail).toContain(REDACTED.slice(0, 5));
   });
 });
