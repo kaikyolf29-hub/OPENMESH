@@ -1,0 +1,57 @@
+{
+  "locale": "en",
+  "server": {
+    "host": "127.0.0.1",
+    "port": 11471,
+    "exposeEffortVariants": false,
+    "exposeRealModelHeaders": true
+  },
+  "credentials": [
+    { "id": "ignis", "provider": "ignis", "tier": "local", "label": "Ignis (local)" },
+    { "id": "groq", "provider": "groq", "tier": "free", "apiKeyEnv": "GROQ_API_KEY" },
+    { "id": "nvidia-nim", "provider": "nvidia-nim", "tier": "free", "apiKeyEnv": "NVIDIA_API_KEY" },
+    {
+      "id": "my-custom-api",
+      "provider": "openai-compatible",
+      "tier": "free",
+      "baseUrl": "https://api.example.com/v1",
+      "apiKeyEnv": "MY_CUSTOM_API_KEY",
+      "label": "Any OpenAI-compatible provider, added by link + key"
+    },
+    { "id": "anthropic", "provider": "anthropic", "tier": "paid", "apiKeyEnv": "ANTHROPIC_API_KEY" },
+    { "id": "openai", "provider": "openai", "tier": "paid", "apiKeyEnv": "OPENAI_API_KEY" },
+    { "id": "gemini", "provider": "gemini", "tier": "paid", "apiKeyEnv": "GEMINI_API_KEY" },
+    { "id": "meshy", "provider": "meshy", "tier": "paid", "apiKeyEnv": "MESHY_API_KEY" }
+  ],
+  "profiles": {
+    "modal-m1.0-pro": {
+      "defaultEffort": "balanced",
+      "mode": "auto",
+      "candidates": [
+        { "credential": "ignis", "model": "qwen3-4b", "efforts": ["instant"] },
+        { "credential": "groq", "model": "REPLACE-with-a-current-groq-model" },
+        { "credential": "nvidia-nim", "model": "REPLACE-with-a-current-nim-model", "intents": ["code"] },
+        { "credential": "ignis", "model": "qwen3-8b" }
+      ]
+    },
+    "titan-t1-ultra": {
+      "defaultEffort": "balanced",
+      "mode": "priority",
+      "candidates": [
+        { "credential": "anthropic", "model": "REPLACE-with-a-current-claude-model", "intents": ["code"] },
+        {
+          "credential": "gemini",
+          "model": "REPLACE-with-a-current-gemini-model",
+          "intents": ["long_context"]
+        },
+        { "credential": "openai", "model": "REPLACE-with-a-current-gpt-model" }
+      ]
+    },
+    "studio-v1-max": {
+      "candidates": [
+        { "credential": "meshy", "model": "REPLACE-with-a-current-meshy-model", "intents": ["3d"] }
+      ]
+    }
+  },
+  "logging": { "level": "info", "format": "pretty" }
+}

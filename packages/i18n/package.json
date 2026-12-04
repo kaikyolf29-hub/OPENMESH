@@ -1,0 +1,26 @@
+{
+  "name": "@openmesh/i18n",
+  "version": "0.0.0",
+  "description": "OpenMesh translations (en default, pt-BR) and typed t()",
+  "license": "UNLICENSED",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    },
+    "./locales/*": "./locales/*"
+  },
+  "files": [
+    "dist",
+    "locales"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@babel/parser": "^8.1.5"
+  }
+}
