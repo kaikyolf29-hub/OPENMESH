@@ -258,8 +258,14 @@ Claude Code usam). A mesma chave serve nos dois, enviada como `Authorization: Be
 | `POST /v1/messages/count_tokens` | Estimativa de tokens de entrada (formato Anthropic) |
 | `POST /v1/media/jobs` | (Extensão OpenMesh) Cria job multimídia no Mesh S1 |
 | `GET /v1/media/jobs/{id}` | Status e resultado do job |
-| `GET /openmesh/status` | Saúde, cotas e circuitos por provedor (Inspetor) |
-| `GET /openmesh/usage` | Histórico e custos (Pro) |
+| `GET /openmesh/status` | Saúde, latência, cotas e circuitos por provedor (Inspetor) |
+| `GET /openmesh/providers` | Catálogo de provedores com a política de dados de cada um |
+| `GET /openmesh/events` | Eventos ao vivo (SSE) para o dashboard |
+| `GET /openmesh/usage`, `/openmesh/usage/summary` | Histórico paginado e agregados de custo/economia (Pro) |
+| `GET/PUT /openmesh/budgets` | Regras e gasto da Trava de Gastos (Pro) |
+| `GET/POST /openmesh/license` | Estado e ativação da licença (Pro) |
+
+Formatos e exemplos das rotas `/openmesh/*`: [INSPECTOR_API.md](./INSPECTOR_API.md).
 
 Erros seguem o formato de cada API (OpenAI ou Anthropic), com mensagens vindas do i18n. Quando a
 conversa não cabe no contexto dos modelos por trás, a resposta avisa o cliente para compactar
