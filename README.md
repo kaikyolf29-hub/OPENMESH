@@ -4,11 +4,11 @@
 
 OpenMesh puts free cloud AI APIs, your own paid keys (OpenAI, Anthropic, Gemini) and the local
 **Ignis** engine behind a few fixed virtual models (**Mesh Go**, **Mesh Pro**,
-**Mesh S1**), served through an OpenAI-compatible endpoint. CLI: `openmesh` / `om`.
+**Kanata 3.1**), served through an OpenAI-compatible endpoint. CLI: `openmesh` / `om`.
 
 [Leia em português](README.pt-BR.md)
 
-OpenMesh Core serves text today through Mesh Go and Mesh Pro. Mesh S1 is
+OpenMesh Core serves text today through Mesh Go and Mesh Pro. Kanata 3.1 is
 listed as a virtual model, with asynchronous media jobs planned for a later stage.
 
 - Product spec: [docs/SPEC.md](docs/SPEC.md)

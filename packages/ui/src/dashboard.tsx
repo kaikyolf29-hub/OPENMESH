@@ -18,7 +18,7 @@ type View = (typeof navigation)[number]["id"];
 const modelNames: Record<ModelId, string> = {
   "mesh-go": "virtualModel.go.name",
   "mesh-pro": "virtualModel.pro.name",
-  "mesh-s1": "virtualModel.s1.name",
+  "kanata-3.1": "virtualModel.kanata.name",
 };
 
 const getSetting = (key: string) => {

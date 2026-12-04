@@ -70,7 +70,7 @@ export const PRICE_SEED: readonly PriceEntry[] = [
   ...tokens("together", "openai/gpt-oss-120b", 0.15, 0.6, "https://www.together.ai/pricing"),
   ...tokens("fireworks", "accounts/fireworks/models/gpt-oss-120b", 0.15, 0.6, "https://fireworks.ai/pricing"),
   ...tokens("deepinfra", "openai/gpt-oss-120b", 0.037, 0.17, "https://deepinfra.com/openai/gpt-oss-120b"),
-  // Media (Mesh S1): per second of video, per image, per 3D asset.
+  // Media (Kanata 3.1): per second of video, per image, per 3D asset.
   {
     provider: "xai",
     model: "grok-imagine-video",

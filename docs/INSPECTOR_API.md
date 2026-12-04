@@ -244,7 +244,7 @@ Regras de validação:
 
 - `id`: letras, números, `.`, `_`, `-`, único na lista.
 - `scope`: `global`, `provider` (com `scopeRef` = id do provedor, ex. `openai`), `virtual_model`
-  (com `scopeRef` = `mesh-go`, `mesh-pro` ou `mesh-s1`) ou `request`.
+  (com `scopeRef` = `mesh-go`, `mesh-pro` ou `kanata-3.1`) ou `request`.
 - `period`: `day` ou `month`; o escopo `request` usa só `request`.
 - `limitMicros`: inteiro maior que 0, na moeda da regra (`USD` ou `BRL`; BRL converte pelo câmbio
   em cache).

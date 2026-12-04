@@ -266,7 +266,7 @@ describe("Anthropic SDK against om serve", () => {
     ]);
 
     const media = await client.messages
-      .create({ model: "mesh-s1", max_tokens: 8, messages: [{ role: "user", content: "x" }] })
+      .create({ model: "kanata-3.1", max_tokens: 8, messages: [{ role: "user", content: "x" }] })
       .catch((e: unknown) => e);
     expect(media).toBeInstanceOf(Anthropic.BadRequestError);
 

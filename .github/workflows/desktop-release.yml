@@ -1,4 +1,4 @@
-name: Signed Desktop release
+name: Desktop release
 
 on:
   workflow_dispatch:
@@ -21,6 +21,8 @@ jobs:
       tag: ${{ steps.release.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
+      # Only the Tauri updater key is required. Windows, Apple and GPG signing are optional groups:
+      # leave a group empty to ship without it, or fill every value in it.
       - name: Validate signing inputs and stage release
         id: release
         env:
@@ -38,12 +40,26 @@ jobs:
           LINUX_GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
         shell: bash
         run: |
-          for name in OPENMESH_UPDATER_PUBKEY TAURI_SIGNING_PRIVATE_KEY WINDOWS_CERTIFICATE WINDOWS_CERTIFICATE_PASSWORD APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_TEAM_ID APPLE_PASSWORD LINUX_GPG_PRIVATE_KEY; do
+          for name in OPENMESH_UPDATER_PUBKEY TAURI_SIGNING_PRIVATE_KEY; do
             if [[ -z "${!name}" ]]; then
-              printf 'Required signing input %s is missing.\n' "$name" >&2
+              printf 'Required updater signing input %s is missing.\n' "$name" >&2
               exit 1
             fi
           done
+          check_group() {
+            local label="$1" count=0 name
+            shift
+            for name in "$@"; do [[ -n "${!name}" ]] && count=$((count + 1)); done
+            if (( count == 0 )); then
+              printf '::notice::%s signing is off for this release.\n' "$label"
+            elif (( count < $# )); then
+              for name in "$@"; do [[ -z "${!name}" ]] && printf '%s signing input %s is missing.\n' "$label" "$name" >&2; done
+              exit 1
+            fi
+          }
+          check_group Windows WINDOWS_CERTIFICATE WINDOWS_CERTIFICATE_PASSWORD
+          check_group Apple APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_TEAM_ID APPLE_PASSWORD
+          check_group Linux LINUX_GPG_PRIVATE_KEY
           tag="desktop-v$(jq -r .version apps/desktop/src-tauri/tauri.conf.json)"
           current="$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || true)"
           if [[ "$current" == false ]]; then
@@ -72,6 +88,10 @@ jobs:
         os: [windows-latest, ubuntu-22.04, macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    env:
+      WINDOWS_SIGNING: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+      APPLE_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' }}
+      LINUX_SIGNING: ${{ secrets.LINUX_GPG_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -88,7 +108,7 @@ jobs:
       - run: pnpm build
       - run: pnpm --filter @openmesh/desktop sidecars
       - name: Import Windows certificate
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING == 'true'
         shell: pwsh
         env:
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
@@ -108,8 +128,26 @@ jobs:
         env:
           OPENMESH_UPDATER_PUBKEY: ${{ vars.OPENMESH_UPDATER_PUBKEY }}
           OPENMESH_WINDOWS_TIMESTAMP_URL: ${{ vars.OPENMESH_WINDOWS_TIMESTAMP_URL }}
+          OPENMESH_APPLE_SIGNING: ${{ env.APPLE_SIGNING }}
         run: node apps/desktop/scripts/configure-release.mjs
-      - uses: tauri-apps/tauri-action@v0
+      # The Tauri bundler treats a set-but-empty APPLE_CERTIFICATE as present, so the Apple
+      # variables are passed only to the build that has them.
+      - name: Build and upload
+        if: runner.os != 'macOS' || env.APPLE_SIGNING != 'true'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: apps/desktop
+          args: --config src-tauri/.release-config.json
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          tagName: ${{ needs.prepare.outputs.tag }}
+          updaterJsonPreferNsis: true
+      - name: Build and upload with Apple signing
+        if: runner.os == 'macOS' && env.APPLE_SIGNING == 'true'
+        uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ github.token }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -126,21 +164,22 @@ jobs:
           releaseId: ${{ needs.prepare.outputs.release_id }}
           tagName: ${{ needs.prepare.outputs.tag }}
           updaterJsonPreferNsis: true
-      - name: Verify Windows Authenticode
+      - name: Verify Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $bundles = @(Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis -Filter '*-setup.exe')
           if ($bundles.Count -ne 1) { throw 'Expected one NSIS installer' }
-          if ((Get-AuthenticodeSignature -LiteralPath $bundles[0].FullName).Status -ne 'Valid') { throw 'Installer signature is not valid' }
-      - name: Verify notarized macOS application
+          if ($env:WINDOWS_SIGNING -eq 'true' -and (Get-AuthenticodeSignature -LiteralPath $bundles[0].FullName).Status -ne 'Valid') { throw 'Installer signature is not valid' }
+      - name: Verify macOS application signature
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          codesign --verify --deep --strict apps/desktop/src-tauri/target/release/bundle/macos/OpenMesh.app
-          xcrun stapler validate apps/desktop/src-tauri/target/release/bundle/macos/OpenMesh.app
+          app=apps/desktop/src-tauri/target/release/bundle/macos/OpenMesh.app
+          codesign --verify --deep --strict "$app"
+          if [[ "$APPLE_SIGNING" == true ]]; then xcrun stapler validate "$app"; fi
       - name: Sign and verify Linux installers
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && env.LINUX_SIGNING == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare.outputs.tag }}

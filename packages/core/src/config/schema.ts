@@ -1,7 +1,7 @@
 import { LOCALES, t } from "@openmesh/i18n";
 import { z } from "zod";
 import { EFFORTS, INTENTS, VIRTUAL_MODEL_IDS } from "../contracts/index.js";
-import { canonicalVirtualModelId } from "../virtual-models/index.js";
+import { canonicalVirtualModelId, LEGACY_VIRTUAL_MODEL_IDS } from "../virtual-models/index.js";
 
 /** Default local port. Next to Ignis (11470) on purpose, so both are easy to remember. */
 export const DEFAULT_PORT = 11471;
@@ -167,18 +167,23 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 /**
  * Renames legacy virtual model ids in a raw config (profile keys and alias targets), so configs
- * written before the rename keep working (docs/DECISIONS.md D19). When a profile exists under
- * both ids, the current id wins. Anything that is not a legacy id is left as it is.
+ * written before the rename keep working (docs/DECISIONS.md D19 and D23). When a profile exists
+ * under both ids, the current id wins; between two old ids, the newer one (listed first) wins.
+ * Anything that is not a legacy id is left as it is.
  */
 export function migrateLegacyConfig(raw: unknown): unknown {
   if (!isRecord(raw)) return raw;
   const out: Record<string, unknown> = { ...raw };
   const profiles = raw.profiles;
   if (isRecord(profiles)) {
+    const legacyOrder = Object.keys(LEGACY_VIRTUAL_MODEL_IDS);
     const renamed: Record<string, unknown> = {};
+    const rank: Record<string, number> = {};
     for (const [key, value] of Object.entries(profiles)) {
       const id = canonicalVirtualModelId(key) ?? key;
-      if (id !== key && Object.hasOwn(profiles, id)) continue;
+      const keyRank = id === key ? -1 : legacyOrder.indexOf(key);
+      if (Object.hasOwn(rank, id) && (rank[id] ?? -1) <= keyRank) continue;
+      rank[id] = keyRank;
       renamed[id] = value;
     }
     out.profiles = renamed;

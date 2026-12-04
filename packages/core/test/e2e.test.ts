@@ -77,9 +77,9 @@ describe("OpenAI SDK against om serve", () => {
     const ids = page.data.map((m) => m.id);
     expect(ids.slice(0, 1)).toEqual(["mesh-go"]);
     expect(ids).toContain("mesh-pro");
-    expect(ids).toContain("mesh-s1");
+    expect(ids).toContain("kanata-3.1");
     expect(ids).toContain("mesh-go:deep");
-    expect(ids).not.toContain("mesh-s1:deep");
+    expect(ids).not.toContain("kanata-3.1:deep");
     const modal = page.data.find((m) => m.id === "mesh-go") as unknown as {
       openmesh: Record<string, unknown>;
     };
@@ -177,7 +177,7 @@ describe("OpenAI SDK against om serve", () => {
     expect((unknown as Error).message).toContain("mesh-go");
 
     const media = await client.chat.completions
-      .create({ model: "mesh-s1", messages: [{ role: "user", content: "x" }] })
+      .create({ model: "kanata-3.1", messages: [{ role: "user", content: "x" }] })
       .catch((e: unknown) => e);
     expect(media).toBeInstanceOf(OpenAI.BadRequestError);
 

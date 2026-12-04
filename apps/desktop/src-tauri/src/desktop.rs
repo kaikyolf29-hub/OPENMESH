@@ -18,7 +18,7 @@ use crate::{
 };
 
 const LOCAL_KEY_ENV: &str = "OPENMESH_DESKTOP_API_KEY";
-const VIRTUAL_MODELS: [&str; 3] = ["mesh-go", "mesh-pro", "mesh-s1"];
+const VIRTUAL_MODELS: [&str; 3] = ["mesh-go", "mesh-pro", "kanata-3.1"];
 const LOCAL_OLLAMA: &str = "http://127.0.0.1:11434";
 /// Inspector routes the webview may reach through the `inspector` command.
 const INSPECTOR_ROUTES: [(&str, &str); 6] = [

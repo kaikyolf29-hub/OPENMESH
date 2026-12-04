@@ -9,7 +9,7 @@ interface ou config, e sinalize no PR.
 | # | Decisão | Origem |
 |---|---|---|
 | D0 | Motor local se chama **Ignis** (os documentos antigos diziam "Iglis") | Kaiky |
-| D1 | Nomes oficiais: OpenMesh, CLI `openmesh`/`om`; modelos Mesh Go, Mesh Pro, Mesh S1; esforços instant/balanced/deep/max | Identidade oficial |
+| D1 | Nomes oficiais: OpenMesh, CLI `openmesh`/`om`; modelos Mesh Go, Mesh Pro, Kanata 3.1; esforços instant/balanced/deep/max | Identidade oficial |
 | D2 | Open Core: Core (CLI, servidor, fallback básico) grátis; Pro (Web + Desktop, Trava de Gastos, Stateful Failover, histórico/custos, Ignis embutido) com licença vitalícia | Modelo de negócios v2 |
 | D6 | Stack: TypeScript + pnpm/Turborepo, Hono, Drizzle (SQLite + Postgres), React/Vite, Tauri 2 | Este plano (ver ARCHITECTURE.md) |
 | D7 | Inglês é o idioma padrão; PT-BR completo; nada de texto fixo no código | Complemento i18n |
@@ -24,6 +24,8 @@ interface ou config, e sinalize no PR.
 | D19 | Modelos virtuais renomeados para nomes curtos: **Mesh Go** (`mesh-go`, antes Modal M1.0 Pro), **Mesh Pro** (`mesh-pro`, antes Titan T1 Ultra) e **Mesh S1** (`mesh-s1`, antes Studio V1 Max). "Max" ficou de fora para não confundir com o esforço `max`. Os IDs antigos continuam funcionando como apelido nas requisições, na config e nas configurações salvas do Desktop | Kaiky |
 | D20 | Contrato do Motor Pro e da API do Inspetor (#58): rotas `/openmesh/status`, `/providers`, `/events` (SSE), `/usage`, `/usage/summary`, `/budgets` e `/license`, tipos em `contracts/inspector.ts` e exemplos em [INSPECTOR_API.md](./INSPECTOR_API.md). Política de dados por preset (`training` sim/não/depende, `prototypeOnly`, `termsUrl`) com o interruptor `privacy.noTraining`, que só deixa passar `training: "no"` e os locais. Com o Stateful Failover ligado, chamadas de ferramenta só vão para o cliente inteiras | Este plano (#58) |
 | D21 | Licença Pro (#58): o servidor da nuvem emite a chave `OM-...` (só o hash fica no banco) e, a cada ativação, um token JWS EdDSA (Ed25519) preso ao aparelho, nas rotas `POST /v1/licenses/activate` e `/v1/licenses/refresh`. O app guarda o token cifrado com AES-256-GCM (chave derivada do aparelho) e valida offline; checa online a cada 24 h só para pegar revogação. A chave privada fica só no ambiente do servidor; a pública vai no app. A Trava de Gastos serializa checagem e reserva num mutex do processo e limita o `max_tokens` ao que o orçamento ainda paga, então o teto é rígido | Este plano (#58) |
+| D22 | Sem certificado pago de assinatura: o Desktop sai sem Authenticode no Windows e com assinatura ad hoc no macOS, e a pessoa passa pelo aviso do sistema na primeira instalação. O auto-update continua assinado pela chave gratuita do atualizador do Tauri. Os certificados do Windows e da Apple ficam opcionais no workflow, para usar se um dia valer a pena | Kaiky |
+| D23 | A linha de mídia (imagem, vídeo, 3D e voz) passa a se chamar **Kanata 3.1** (`kanata-3.1`). Kanata (彼方) é "o além, o horizonte" em japonês: a linha que vai além do texto. Sem sufixo, para não confundir com o Mesh Pro. `mesh-s1` e `studio-v1-max` continuam como apelidos; travas de gastos salvas com o id antigo seguem valendo. Mesh Go e Mesh Pro não mudam | Kaiky |
 
 ## Pendentes
 

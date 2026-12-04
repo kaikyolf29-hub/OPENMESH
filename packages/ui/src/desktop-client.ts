@@ -12,7 +12,7 @@ import type {
 
 export type { BudgetRule, BudgetState, LicenseState };
 
-export const modelIds = ["mesh-go", "mesh-pro", "mesh-s1"] as const;
+export const modelIds = ["mesh-go", "mesh-pro", "kanata-3.1"] as const;
 export type ModelId = (typeof modelIds)[number];
 export const efforts = ["instant", "balanced", "deep", "max"] as const;
 export type Effort = (typeof efforts)[number];

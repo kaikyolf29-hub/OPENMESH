@@ -58,7 +58,7 @@
         { "credential": "openai", "model": "REPLACE-with-a-current-gpt-model" }
       ]
     },
-    "mesh-s1": {
+    "kanata-3.1": {
       "candidates": [
         { "credential": "meshy", "model": "REPLACE-with-a-current-meshy-model", "intents": ["3d"] }
       ]
