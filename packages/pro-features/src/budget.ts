@@ -380,7 +380,9 @@ export class BudgetEngine {
       const now = this.now();
       const { prices } = this.options;
       const price = prices.tokenPrice(candidate.provider, candidate.model, now);
-      const inputCost = Math.ceil((estimateInputTokens(request) * price.inputMicros) / 1_000_000);
+      // Thinking blocks the adapter restores from its cache are input too (one token per byte at most).
+      const inputTokens = estimateInputTokens(request) + (ctx.restoredInputBytes ?? 0);
+      const inputCost = Math.ceil((inputTokens * price.inputMicros) / 1_000_000);
       const maxOutput = request.maxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
       // Kept even without a rule, so a rule added while this request runs still sees it.
       const track = (micros: number, reserved: boolean) => {

@@ -339,6 +339,8 @@ export class Router {
             request,
             attempt: attemptNo,
           };
+          const restored = adapter.restoredInputBytes?.(request);
+          if (restored) ctx.restoredInputBytes = restored;
 
           // Spending cap (Pro). The Core has no hook, so this is "proceed".
           const decision = this.hooks.beforeAttempt ? await this.hooks.beforeAttempt(ctx) : "proceed";
@@ -722,6 +724,7 @@ export class Router {
                   candidate: plan.candidate,
                   request: plan.request,
                   attempt: attemptNo + 1,
+                  restoredInputBytes: nextAdapter?.restoredInputBytes?.(plan.request) ?? 0,
                 })
                 .catch(() => undefined)
             : "proceed";

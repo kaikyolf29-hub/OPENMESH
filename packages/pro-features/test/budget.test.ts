@@ -173,6 +173,12 @@ describe("cost accounting (review fixes)", () => {
     const prices = new PriceBook(PRICE_SEED);
     expect(requestCosts(record(false), config, prices, DEFAULT_REFERENCE_MODEL).unmetered).toEqual([]);
     expect(requestCosts(record(true), config, prices, DEFAULT_REFERENCE_MODEL).unmetered).toEqual([0]);
+    // A refusal (bad key, quota, bad request) comes before any generation.
+    const refused = record(true);
+    for (const outcome of ["auth", "rate_limit", "no_credit", "bad_request"] as const) {
+      refused.attempts[0] = { ...refused.attempts[0], outcome } as (typeof refused.attempts)[0];
+      expect(requestCosts(refused, config, prices, DEFAULT_REFERENCE_MODEL).unmetered).toEqual([]);
+    }
   });
 
   it("counts a structured-output schema as input", () => {
@@ -313,6 +319,10 @@ describe("cost accounting (review fixes)", () => {
       candidate: { credentialId: "paid", provider: "openai", model: "gpt-6.2-sol", tier: "paid" },
       request: { model: "gpt-6.2-sol", ...structuredClone(ask) },
       attempt: 1,
+    });
+    // Thinking the adapter restores counts as input: 5,000 bytes at $2/1M leave no room under $0.01.
+    expect(await pro.budget.preflight({ ...attempt("thinking"), restoredInputBytes: 5000 })).toMatchObject({
+      block: {},
     });
     // Reserves about 7,032 micros, then the cap is replaced while that request is still running.
     expect(await pro.budget.preflight(attempt("first"))).toBe("proceed");

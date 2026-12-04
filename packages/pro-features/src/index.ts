@@ -1,4 +1,5 @@
 import type {
+  AttemptOutcome,
   InspectorEvent,
   OpenMeshConfig,
   PriceEntry,
@@ -69,6 +70,8 @@ function isPaid(config: OpenMeshConfig | undefined, provider: string, model: str
   return pool.length === 0 || pool.some((c) => c.tier === "paid");
 }
 
+const REFUSED = new Set<AttemptOutcome>(["auth", "bad_request", "no_credit", "rate_limit"]);
+
 /** Works out what each attempt cost and what free or local answers saved, in USD micros. */
 export function requestCosts(
   record: RequestRecord,
@@ -79,8 +82,10 @@ export function requestCosts(
   const costs: ComputedCosts = { attempts: [], costMicros: 0, savedMicros: 0, unmetered: [] };
   for (const [i, a] of record.attempts.entries()) {
     const paid = isPaid(config, a.provider, a.model);
-    // An attempt stopped before the call (queue timeout, credential unavailable) was never billed.
-    if (paid && !a.usage && a.reachedProvider !== false) costs.unmetered.push(i);
+    // Never billed: an attempt stopped before the call (queue timeout, credential unavailable) or
+    // one the provider refused outright (auth, quota, bad request); those fail before generating.
+    const billable = a.reachedProvider !== false && !REFUSED.has(a.outcome);
+    if (paid && !a.usage && billable) costs.unmetered.push(i);
     const cost = paid && a.usage ? prices.tokenCost(a.provider, a.model, a.usage, record.createdAt) : 0;
     costs.attempts.push(cost);
     costs.costMicros += cost;
