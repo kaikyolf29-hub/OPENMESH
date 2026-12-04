@@ -1,6 +1,7 @@
 // Deploys the OpenMesh cloud (site + API) to Cloudflare and creates whatever it is missing, so a
 // fresh account only needs CLOUDFLARE_API_TOKEN (and STRIPE_SECRET_KEY to sell Pro):
-// - the workers.dev subdomain, D1 migrations and the Worker itself;
+// - the D1 database `openmesh` (found or created in the token's account), the workers.dev
+//   subdomain, migrations and the Worker itself;
 // - BETTER_AUTH_SECRET and the Ed25519 license key, generated once and kept only in Cloudflare;
 // - the Stripe price (US$ 39, lifetime) and the webhook to /v1/stripe/webhook.
 // Optional env: CUSTOM_DOMAIN (a zone in the same Cloudflare account), CLOUDFLARE_ACCOUNT_ID.
@@ -9,7 +10,7 @@
 // https://docs.stripe.com/api/prices/create https://docs.stripe.com/api/webhook_endpoints/create
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -30,6 +31,23 @@ async function cf(path, init = {}) {
 const accountId = env.CLOUDFLARE_ACCOUNT_ID || (await cf("/accounts")).result?.[0]?.id;
 if (!accountId) throw new Error("The Cloudflare token cannot see any account");
 const wranglerEnv = { ...env, CLOUDFLARE_ACCOUNT_ID: accountId };
+
+// The database lives in whatever account the token belongs to: find it by name or create it.
+const listed = await cf(`/accounts/${accountId}/d1/database?name=openmesh`);
+let databaseId = listed.result?.find((db) => db.name === "openmesh")?.uuid;
+if (!databaseId) {
+  const made = await cf(`/accounts/${accountId}/d1/database`, {
+    method: "POST",
+    body: JSON.stringify({ name: "openmesh" }),
+  });
+  if (!made.ok) throw new Error(`D1: ${JSON.stringify(made.errors)}`);
+  databaseId = made.result.uuid;
+}
+const config = new URL("../wrangler.jsonc", import.meta.url);
+writeFileSync(
+  config,
+  readFileSync(config, "utf8").replace(/"database_id": "[^"]*"/, `"database_id": "${databaseId}"`),
+);
 const wrangler = (args, options = {}) =>
   execFileSync("pnpm", ["exec", "wrangler", ...args], { env: wranglerEnv, stdio: "inherit", ...options });
 
