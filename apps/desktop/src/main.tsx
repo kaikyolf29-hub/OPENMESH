@@ -5,6 +5,7 @@ import {
   type DesktopClient,
   type DesktopCommands,
   initializeDashboardLanguage,
+  inspectorCall,
 } from "@openmesh/ui";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { createRoot } from "react-dom/client";
@@ -12,7 +13,10 @@ import "@openmesh/ui/styles.css";
 
 const nativeClient: DesktopClient = {
   preview: false,
-  run<K extends keyof DesktopCommands>(method: K, input: DesktopCommands[K]["input"]) {
+  async run<K extends keyof DesktopCommands>(method: K, input: DesktopCommands[K]["input"]) {
+    // Pro screens go through the native proxy to the Core's Inspector API.
+    const pro = inspectorCall(method, input);
+    if (pro) return pro.unwrap(await invoke("inspector", { input: pro.call }));
     return invoke<DesktopCommands[K]["output"]>(method, { input });
   },
 };

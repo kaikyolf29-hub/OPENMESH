@@ -19,6 +19,35 @@ use crate::{
 const LOCAL_KEY_ENV: &str = "OPENMESH_DESKTOP_API_KEY";
 const VIRTUAL_MODELS: [&str; 3] = ["mesh-go", "mesh-pro", "mesh-s1"];
 const LOCAL_OLLAMA: &str = "http://127.0.0.1:11434";
+/// Inspector routes the webview may reach through the `inspector` command.
+const INSPECTOR_ROUTES: [(&str, &str); 6] = [
+    ("GET", "usage"),
+    ("GET", "usage/summary"),
+    ("GET", "budgets"),
+    ("PUT", "budgets"),
+    ("GET", "license"),
+    ("POST", "license"),
+];
+
+/// Where the Pro license server lives. Runtime env wins over the value baked in at build time;
+/// without both, Pro stays off and the dashboard says activation is unavailable.
+fn license_server() -> Option<Value> {
+    let read = |name: &str, baked: Option<&str>| {
+        std::env::var(name)
+            .ok()
+            .or_else(|| baked.map(str::to_owned))
+            .filter(|value| !value.trim().is_empty())
+    };
+    let public_key = read(
+        "OPENMESH_LICENSE_PUBLIC_KEY",
+        option_env!("OPENMESH_LICENSE_PUBLIC_KEY"),
+    )?;
+    let server_url = read(
+        "OPENMESH_LICENSE_SERVER",
+        option_env!("OPENMESH_LICENSE_SERVER"),
+    )?;
+    Some(json!({ "publicKey": public_key, "serverUrl": server_url }))
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -109,6 +138,9 @@ pub struct Desktop {
     ignis: Option<Engine>,
     latest: Arc<Mutex<Option<Value>>>,
     health: Arc<Mutex<Vec<Value>>>,
+    license: Arc<Mutex<String>>,
+    /// Bearer key of the running Core, for Inspector calls.
+    auth: Option<String>,
     cpu: System,
     http: Client,
     intended_online: bool,
@@ -134,6 +166,8 @@ impl Desktop {
             ignis: None,
             latest: Arc::new(Mutex::new(None)),
             health: Arc::new(Mutex::new(Vec::new())),
+            license: Arc::new(Mutex::new(String::from("unavailable"))),
+            auth: None,
             cpu,
             http: engine::client()?,
             intended_online: false,
@@ -186,14 +220,26 @@ impl Desktop {
                     _ => "unknown",
                 }
             };
-            credential.sanitized(state)
+            let mut entry = credential.sanitized(state);
+            // Quota and data policy come from the Core's live status (docs/INSPECTOR_API.md).
+            if let Some(status) = status {
+                entry["requestsRemaining"] = status["quota"]["requestsRemaining"].clone();
+                entry["training"] = status["dataPolicy"]["training"].clone();
+                entry["prototypeOnly"] = status["dataPolicy"]["prototypeOnly"].clone();
+                entry["termsUrl"] = status["dataPolicy"]["termsUrl"].clone();
+            }
+            without_nulls(entry)
         }));
         let latest = self.latest.lock().ok().and_then(|latest| latest.clone());
+        let license = match self.license.lock() {
+            Ok(state) if online => state.clone(),
+            _ => String::from("unavailable"),
+        };
         without_nulls(json!({
             "online": online, "port": self.settings.port, "locale": self.settings.locale,
             "hasLocalKey": self.settings.local_key_ref.is_some(), "providers": providers,
             "profiles": self.settings.profiles, "latest": latest, "engine": engine_status,
-            "inspector": false, "license": "unavailable",
+            "inspector": online, "license": license, "noTraining": self.settings.no_training,
         }))
     }
 
@@ -224,6 +270,7 @@ impl Desktop {
         let mut command = Command::new(&self.core_binary);
         let latest = self.latest.clone();
         let health = self.health.clone();
+        let license = self.license.clone();
         if let Ok(mut statuses) = health.lock() {
             statuses.clear();
         }
@@ -234,6 +281,12 @@ impl Desktop {
                 && let Some(statuses) = message["credentials"].as_array()
             {
                 health.clone_from(statuses);
+            }
+            if message["openmesh"] == "status"
+                && let Some(state) = message["license"].as_str()
+                && let Ok(mut license) = license.lock()
+            {
+                state.clone_into(&mut license);
             }
             if message["openmesh"] == "request"
                 && let Ok(mut latest) = latest.lock()
@@ -250,8 +303,28 @@ impl Desktop {
             return Err("service");
         }
         self.core = Some(child);
+        self.auth = input["env"][LOCAL_KEY_ENV].as_str().map(str::to_owned);
         self.intended_online = true;
         Ok(())
+    }
+
+    /// What an Inspector call needs, read under the lock so the HTTP call can run without it.
+    pub fn inspector_target(&mut self) -> AppResult<Inspector> {
+        if !self.core.as_mut().is_some_and(Sidecar::online) {
+            return Err("service");
+        }
+        Ok(Inspector {
+            origin: format!("http://127.0.0.1:{}", self.settings.port),
+            auth: self.auth.clone().ok_or("service")?,
+            http: self.http.clone(),
+            license: self.license.clone(),
+        })
+    }
+
+    pub fn set_privacy(&mut self, no_training: bool) -> AppResult<()> {
+        let mut next = self.settings.clone();
+        next.no_training = no_training;
+        self.apply_settings(next)
     }
 
     pub fn stop(&mut self) {
@@ -525,10 +598,13 @@ impl Desktop {
         }
         Ok(without_nulls(json!({
             "config": { "locale": self.settings.locale, "credentials": credentials, "profiles": profiles,
-                "server": { "port": self.settings.port, "apiKeyEnv": LOCAL_KEY_ENV, "exposeRealModelHeaders": false }
+                "server": { "port": self.settings.port, "apiKeyEnv": LOCAL_KEY_ENV, "exposeRealModelHeaders": false },
+                "privacy": { "noTraining": self.settings.no_training },
             },
             "env": env,
             "embedded": self.ignis.as_ref().map(|ignis| json!({ "origin": ignis.origin, "token": ignis.token })),
+            "dataDir": self.data_dir.join("pro"),
+            "license": license_server(),
         })))
     }
 
@@ -574,6 +650,78 @@ impl Desktop {
             .and_then(|response| response.error_for_status())
             .and_then(|response| response.json())
             .map_err(|_| "engine")
+    }
+}
+
+pub struct Inspector {
+    origin: String,
+    auth: String,
+    http: Client,
+    license: Arc<Mutex<String>>,
+}
+
+impl Inspector {
+    /// Calls an allowlisted `/openmesh/*` route of the running Core and returns its JSON.
+    pub fn call(
+        &self,
+        method: &str,
+        path: &str,
+        query: &Map<String, Value>,
+        body: Option<&Value>,
+    ) -> AppResult<Value> {
+        if !INSPECTOR_ROUTES.contains(&(method, path)) {
+            return Err("invalid");
+        }
+        let method = Method::from_bytes(method.as_bytes()).map_err(|_| "invalid")?;
+        let pairs: Vec<(&str, String)> = query
+            .iter()
+            .filter_map(|(key, value)| match value {
+                Value::String(text) => Some((key.as_str(), text.clone())),
+                Value::Number(number) => Some((key.as_str(), number.to_string())),
+                _ => None,
+            })
+            .collect();
+        let mut request = self
+            .http
+            .request(method, format!("{}/openmesh/{path}", self.origin))
+            .bearer_auth(&self.auth)
+            .query(&pairs);
+        if path == "license" {
+            // Activation waits on the license server.
+            request = request.timeout(Duration::from_secs(30));
+        }
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        let response = request.send().map_err(|_| "service")?;
+        let ok = response.status().is_success();
+        let data: Value = response.json().map_err(|_| "service")?;
+        if !ok {
+            return Err(inspector_error(
+                data["error"]["code"].as_str().unwrap_or(""),
+            ));
+        }
+        if path == "license"
+            && let Some(state) = data["state"].as_str()
+            && let Ok(mut license) = self.license.lock()
+        {
+            state.clone_into(&mut license);
+        }
+        Ok(data)
+    }
+}
+
+/// Inspector error codes (docs/INSPECTOR_API.md) as keys under `ui.error`.
+fn inspector_error(code: &str) -> &'static str {
+    match code {
+        "pro_required" => "proRequired",
+        "pro_unavailable" => "proUnavailable",
+        "license_invalid" => "licenseInvalid",
+        "license_revoked" => "licenseRevoked",
+        "activation_limit" => "activationLimit",
+        "license_unreachable" => "licenseUnreachable",
+        "invalid_body" | "invalid_query" => "invalid",
+        _ => "service",
     }
 }
 
@@ -641,6 +789,85 @@ fn validate_profiles(settings: &Settings) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Answers one HTTP request with `status` and `body`, and hands back the raw request text.
+    fn one_shot(status: &str, body: &'static str) -> (String, std::thread::JoinHandle<String>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let status = status.to_owned();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = [0u8; 4096];
+            let read = stream.read(&mut buffer).unwrap();
+            let reply = format!(
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(reply.as_bytes()).unwrap();
+            String::from_utf8_lossy(&buffer[..read]).into_owned()
+        });
+        (origin, handle)
+    }
+
+    fn inspector(origin: String) -> Inspector {
+        Inspector {
+            origin,
+            auth: "om-test".into(),
+            http: engine::client().unwrap(),
+            license: Arc::new(Mutex::new("inactive".into())),
+        }
+    }
+
+    #[test]
+    fn inspector_refuses_routes_outside_the_allowlist() {
+        let target = inspector("http://127.0.0.1:9".into());
+        for (method, path) in [
+            ("GET", "status"),
+            ("DELETE", "budgets"),
+            ("POST", "../v1/chat/completions"),
+        ] {
+            assert_eq!(target.call(method, path, &Map::new(), None), Err("invalid"));
+        }
+    }
+
+    #[test]
+    fn inspector_sends_the_core_key_and_records_the_license_state() {
+        let (origin, server) = one_shot("200 OK", r#"{"state":"active","plan":"pro"}"#);
+        let target = inspector(origin);
+        let body = json!({ "key": "OM-TEST" });
+        let data = target
+            .call("POST", "license", &Map::new(), Some(&body))
+            .unwrap();
+        assert_eq!(data["state"], "active");
+        assert_eq!(*target.license.lock().unwrap(), "active");
+        let request = server.join().unwrap();
+        assert!(request.starts_with("POST /openmesh/license "));
+        assert!(
+            request
+                .to_ascii_lowercase()
+                .contains("authorization: bearer om-test")
+        );
+    }
+
+    #[test]
+    fn inspector_maps_error_codes_to_dashboard_keys() {
+        let (origin, server) = one_shot(
+            "402 Payment Required",
+            r#"{"error":{"message":"x","type":"x","code":"pro_required","param":null}}"#,
+        );
+        let query = Map::from_iter([("limit".to_owned(), json!(200))]);
+        assert_eq!(
+            inspector(origin).call("GET", "usage", &query, None),
+            Err("proRequired")
+        );
+        assert!(
+            server
+                .join()
+                .unwrap()
+                .starts_with("GET /openmesh/usage?limit=200 ")
+        );
+    }
 
     #[test]
     fn profile_input_cannot_persist_unrecognized_fields() {

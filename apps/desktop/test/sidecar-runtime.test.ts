@@ -1,3 +1,10 @@
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { deviceFingerprint, signLicenseToken } from "@openmesh/pro-features";
 import { expect, it, vi } from "vitest";
 import { embeddedFetch, startDesktopCore } from "../src/sidecar-runtime.js";
 
@@ -14,13 +21,19 @@ it("sends the embedded token only to the assigned Ignis origin, with redirects d
   expect(fetcher.mock.calls.slice(1).map(([, options]) => options)).toEqual([undefined, undefined]);
 });
 
-it("fails closed for paid routing until the spending-cap implementation is connected", async () => {
+it("fails closed for paid routing without Pro", async () => {
   const server = await startDesktopCore(
     {
       config: {
         server: { apiKeyEnv: "TEST_LOCAL", port: 0 },
         credentials: [
-          { id: "paid", provider: "openai-compatible", tier: "paid", baseUrl: "http://127.0.0.1:1/v1" },
+          {
+            id: "paid",
+            provider: "openai-compatible",
+            tier: "paid",
+            baseUrl: "http://127.0.0.1:1/v1",
+            apiKeyEnv: "TEST_PAID",
+          },
         ],
         profiles: {
           "mesh-pro": { mode: "direct", lockedModel: { credential: "paid", model: "any-model" } },
@@ -41,5 +54,78 @@ it("fails closed for paid routing until the spending-cap implementation is conne
     expect(await response.json()).toMatchObject({ error: { code: "budget_blocked" } });
   } finally {
     await server.close();
+  }
+});
+
+it("runs Pro with its own database: paid routing opens once the license is active", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  // A license server that signs a token for this machine.
+  let token = "";
+  const licenses = createServer((_, res) => {
+    token = signLicenseToken(
+      { iss: "openmesh", sub: "lic_test", plan: "pro", dev: deviceFingerprint(), act: 1, iat: 1 },
+      privateKey,
+    );
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ token }));
+  });
+  await new Promise<void>((resolve) => licenses.listen(0, "127.0.0.1", resolve));
+  const { port } = licenses.address() as AddressInfo;
+  // A folder that does not exist yet, as on a fresh install.
+  const dataDir = join(mkdtempSync(join(tmpdir(), "openmesh-desktop-")), "pro");
+  const server = await startDesktopCore(
+    {
+      config: {
+        server: { apiKeyEnv: "TEST_LOCAL", port: 0 },
+        credentials: [
+          { id: "paid", provider: "openai-compatible", tier: "paid", baseUrl: "http://127.0.0.1:1/v1" },
+        ],
+        profiles: {
+          "mesh-pro": { mode: "direct", lockedModel: { credential: "paid", model: "any-model" } },
+        },
+      },
+      env: { TEST_LOCAL: "local-auth-fixture", TEST_PAID: "paid-key-fixture" },
+      dataDir,
+      license: {
+        publicKey: publicKey.export({ type: "spki", format: "pem" }).toString(),
+        serverUrl: `http://127.0.0.1:${port}`,
+      },
+    },
+    () => {},
+  );
+  const call = (path: string, init: RequestInit = {}) =>
+    fetch(`${server.url}${path}`, {
+      ...init,
+      headers: { "content-type": "application/json", authorization: "Bearer local-auth-fixture" },
+    });
+  const ask = () =>
+    call("/v1/chat/completions", {
+      method: "POST",
+      body: JSON.stringify({ model: "mesh-pro", messages: [{ role: "user", content: "Hi" }] }),
+    });
+  try {
+    expect(server.license()).toBe("inactive");
+    expect((await ask()).status).toBe(402);
+    const activated = await call("/openmesh/license", {
+      method: "POST",
+      body: JSON.stringify({ key: "OM-TEST" }),
+    });
+    expect(await activated.json()).toMatchObject({ state: "active", plan: "pro" });
+    expect(server.license()).toBe("active");
+    // The cap admits the request now; the unreachable fake provider then fails it.
+    expect((await ask()).status).not.toBe(402);
+    const usage = (await (await call("/openmesh/usage")).json()) as { data: { status: string }[] };
+    expect(usage.data.map((row) => row.status)).toEqual(["failed"]);
+  } finally {
+    await server.close();
+    licenses.close();
+  }
+  // F4-03: no key, license code or license token in plain text in the data folder.
+  const files = readdirSync(dataDir, { recursive: true, encoding: "utf8" });
+  const disk = files.map((file) => readFileSync(join(dataDir, file)).toString("latin1")).join("\n");
+  expect(files.length).toBeGreaterThan(0);
+  expect(token).not.toBe("");
+  for (const secret of ["paid-key-fixture", "local-auth-fixture", "OM-TEST", token]) {
+    expect(disk).not.toContain(secret);
   }
 });

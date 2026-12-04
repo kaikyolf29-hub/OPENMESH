@@ -8,3 +8,5 @@ coverage/
 !.env.example
 openmesh.config.json
 openmesh.config.yaml
+test-results/
+playwright-report/

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { NormalizedChatRequest, RequestRecord, RouterHooks } from "../src/contracts/index.js";
+import type { NormalizedChatRequest, RequestRecord, RouterHooks, ToolCall } from "../src/contracts/index.js";
 import { FakeClock } from "../src/resilience/index.js";
 import { buildCandidates, Router, RouterError, type RouterEvent } from "../src/router/index.js";
 import { collect, credentialsOf, makeConfig, mockAdapter, textChunks } from "./helpers.js";
@@ -306,23 +306,37 @@ describe("router hooks", () => {
     expect(events.filter((e) => e.type === "start")).toHaveLength(1);
   });
 
-  it("keeps tool calls from the replacement provider apart from the ones already streamed", async () => {
-    const call = (id: string, args: string) => ({
+  it("holds interleaved parallel tool calls until the attempt finishes", async () => {
+    const call = (id: string | undefined, args: string, index: number) => ({
       type: "tool_call" as const,
-      index: 0,
-      id,
-      name: "lookup",
+      index,
+      ...(id ? { id, name: "lookup" } : {}),
       argumentsDelta: args,
     });
     const hooks: RouterHooks = {
-      onStreamFailure: async (ctx) => ({
-        candidate: { credentialId: "free", provider: "mock", model: "small", tier: "free" },
-        request: { ...(ctx.request as NormalizedChatRequest), model: "small" },
-      }),
+      onStreamFailure: async (ctx) => {
+        expect(ctx.partialToolCalls).toEqual([]);
+        return {
+          candidate: { credentialId: "free", provider: "mock", model: "small", tier: "free" },
+          request: { ...(ctx.request as NormalizedChatRequest), model: "small" },
+        };
+      },
     };
     const adapter = mockAdapter("mock", {
-      big: [{ chunks: [call("call_a", '{"a":1}'), call("call_a", "")], failAfter: 1 }],
-      small: [{ chunks: [call("call_b", '{"b":2}')] }],
+      // Deltas of two parallel calls arrive interleaved; the stream breaks before either is done.
+      big: [
+        {
+          chunks: [
+            { type: "text", text: "Looking up both. " },
+            call("call_a", '{"a":', 0),
+            call("call_x", '{"x":', 1),
+            call(undefined, "1}", 0),
+            call(undefined, "2}", 1),
+          ],
+          failAfter: 4,
+        },
+      ],
+      small: [{ chunks: [call("call_b", '{"b":2}', 0), { type: "done", finishReason: "tool_calls" }] }],
     });
     const router = routerWith(adapter, config, { hooks });
     const events = await collect(
@@ -331,10 +345,47 @@ describe("router hooks", () => {
     const calls = events.flatMap((e) =>
       e.type === "chunk" && e.chunk.type === "tool_call" ? [e.chunk] : [],
     );
-    expect(calls.map((c) => [c.index, c.id, c.argumentsDelta])).toEqual([
-      [0, "call_a", '{"a":1}'],
-      [1, "call_b", '{"b":2}'],
-    ]);
+    expect(calls.map((c) => [c.index, c.id, c.argumentsDelta])).toEqual([[0, "call_b", '{"b":2}']]);
+  });
+
+  it("never sends a half-written tool call when the stream fails mid-arguments", async () => {
+    let seen: ToolCall[] | undefined;
+    const hooks: RouterHooks = {
+      onStreamFailure: async (ctx) => {
+        seen = ctx.partialToolCalls;
+        return {
+          candidate: { credentialId: "free", provider: "mock", model: "small", tier: "free" },
+          request: { ...(ctx.request as NormalizedChatRequest), model: "small" },
+        };
+      },
+    };
+    const adapter = mockAdapter("mock", {
+      big: [
+        {
+          chunks: [
+            { type: "text", text: "Checking. " },
+            { type: "tool_call", index: 0, id: "call_a", name: "lookup", argumentsDelta: '{"city":' },
+            { type: "tool_call", index: 0, argumentsDelta: '"Rio"}' },
+          ],
+          failAfter: 2,
+        },
+      ],
+      small: [
+        {
+          chunks: [
+            { type: "tool_call", index: 0, id: "call_b", name: "lookup", argumentsDelta: '{"city":"Rio"}' },
+          ],
+        },
+      ],
+    });
+    const router = routerWith(adapter, config, { hooks });
+    const events = await collect(
+      router.route({ virtualModel: "mesh-pro", request: ask, effort: "balanced" }),
+    );
+    const chunks = events.flatMap((e) => (e.type === "chunk" ? [e.chunk] : []));
+    expect(seen).toEqual([]);
+    expect(chunks.filter((c) => c.type === "tool_call").map((c) => c.id)).toEqual(["call_b"]);
+    expect(chunks[0]).toEqual({ type: "text", text: "Checking. " });
   });
 });
 
@@ -462,7 +513,11 @@ describe("router cancellation and timeouts", () => {
     const adapter = mockAdapter("mock", {
       "m-a": [{ fail: 429, headers: { "retry-after": "60" }, delayMs: 20 }, { chunks: textChunks("late") }],
     });
-    const router = routerWith(adapter, single, { concurrencyFor: () => 1 });
+    const records: RequestRecord[] = [];
+    const router = routerWith(adapter, single, {
+      concurrencyFor: () => 1,
+      hooks: { afterRequest: async (r) => void records.push(r) },
+    });
     const run = () =>
       collect(router.route({ virtualModel: "mesh-go", request: ask, effort: "balanced" })).catch(
         (e: unknown) => e,
@@ -472,6 +527,8 @@ describe("router cancellation and timeouts", () => {
     expect(second).toBeInstanceOf(RouterError);
     // Only the first request reached the provider; the queued one saw the exhausted quota.
     expect(adapter.calls).toHaveLength(1);
+    // Billing needs to know which attempt never reached the provider.
+    expect(records.map((r) => r.attempts[0]?.reachedProvider).sort()).toEqual([false, true]);
     expect(router.quota.isExhausted("a")).toBe(true);
     expect(router.limiter.inFlight("a")).toBe(0);
   });

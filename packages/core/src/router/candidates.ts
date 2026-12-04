@@ -1,5 +1,6 @@
 import type { OpenMeshConfig, ProfileConfig } from "../config/index.js";
 import type { Candidate, Effort, Intent, VirtualModelId } from "../contracts/index.js";
+import { allowedWithoutTraining, dataPolicyFor } from "../providers/catalog.js";
 
 /** A candidate plus routing metadata. */
 export interface PlannedCandidate extends Candidate {
@@ -26,6 +27,12 @@ function toCandidate(
 ): PlannedCandidate | undefined {
   const cred = config.credentials.find((c) => c.id === credential);
   if (!cred) return undefined;
+  // privacy.noTraining: providers that train (or might) never enter the plan.
+  if (
+    config.privacy.noTraining &&
+    !allowedWithoutTraining(cred.tier, dataPolicyFor(cred.provider, cred.dataPolicy))
+  )
+    return undefined;
   return { credentialId: cred.id, provider: cred.provider, model, tier: cred.tier };
 }
 
@@ -38,6 +45,7 @@ function toCandidate(
  * - auto: like priority, but candidates that name the intent explicitly come first.
  * Filters relax when nothing matches: first the intent filter, then the effort filter.
  * Local (Ignis) candidates from the free line are appended as the offline fallback.
+ * With `privacy.noTraining`, only local providers and those whose policy is `training: "no"` stay.
  */
 export function buildCandidates(config: OpenMeshConfig, ctx: CandidateContext): PlannedCandidate[] {
   const profile: ProfileConfig | undefined = config.profiles[ctx.virtualModel];

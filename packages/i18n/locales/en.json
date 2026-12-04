@@ -85,6 +85,20 @@
     "en": "English",
     "pt": "Português (Brasil)"
   },
+  "pro": {
+    "budget": {
+      "blocked": "Budget limit reached. Request blocked for safety."
+    },
+    "error": {
+      "activationLimit": "This license is already active on the maximum number of devices.",
+      "invalidBudget": "Invalid spending rule at {path}.",
+      "licenseInvalid": "This license key is not valid.",
+      "licenseRevoked": "This license was revoked.",
+      "licenseUnreachable": "Could not reach the license server. Check your connection and try again.",
+      "required": "Activate an OpenMesh Pro license to use this feature.",
+      "unavailable": "This feature needs OpenMesh Pro, which this server does not include."
+    }
+  },
   "server": {
     "error": {
       "allFailed": "No provider could answer for {model} right now. Try again in a moment.",
@@ -93,6 +107,7 @@
       "internal": "Internal error in the OpenMesh server.",
       "invalidBody": "Invalid request body: the field \"{path}\" is missing or has the wrong type or value.",
       "invalidJson": "The request body is not valid JSON.",
+      "invalidQuery": "Invalid query parameter \"{param}\".",
       "missingApiKey": "The server API key is not set: define the environment variable {env}.",
       "modelNotChat": "{model} generates media and does not answer chat completions. Use the media jobs API.",
       "modelNotFound": "The model \"{model}\" does not exist. Use one of: {models}.",
@@ -140,14 +155,25 @@
     },
     "budget": {
       "action": "When the limit is reached",
+      "add": "Add limit",
+      "currency": "Currency",
       "daily": "Daily",
       "downgrade": "Switch to Mesh Go",
-      "limit": "Limit in USD",
+      "empty": "No spending limits yet. Paid requests run without a cap.",
+      "enabled": "Limit on",
+      "limit": "Limit",
       "monthly": "Monthly",
       "period": "Period",
+      "scope": "Applies to",
+      "scopeGlobal": "All paid requests",
+      "scopeProvider": "One provider",
+      "scopeRequest": "Each request",
+      "scopeVirtualModel": "One model line",
       "stop": "Stop paid requests",
+      "target": "Which one",
       "threshold": "You have used at least {threshold}% of this limit.",
-      "used": "{amount} used"
+      "used": "{amount} used",
+      "usedOf": "{amount} of {limit} used"
     },
     "catalog": {
       "commercial": "Commercial use only",
@@ -158,6 +184,7 @@
       "local": "On this computer",
       "modelSearch": "Search models or paste a Hugging Face repository URL",
       "noTraining": "Only providers that do not train on my data",
+      "noTrainingHint": "When on, requests skip every provider that trains on your data or does not say.",
       "notCommercial": "Noncommercial use",
       "selectFile": "View files",
       "source": "Ignis catalog",
@@ -213,9 +240,15 @@
       "vram": "VRAM"
     },
     "error": {
+      "activationLimit": "This license has no free activations left.",
       "credentialEndpoint": "Enter a new key when changing the provider or endpoint.",
       "engine": "Start the local engine and try again.",
       "invalid": "Check the fields and choose a valid routing option.",
+      "licenseInvalid": "The license code was not accepted.",
+      "licenseRevoked": "This license was revoked.",
+      "licenseUnreachable": "The license server could not be reached. Check your connection and try again.",
+      "proRequired": "Activate a Pro license to use this.",
+      "proUnavailable": "Pro features are not available in this build.",
       "settings": "The local settings could not be saved.",
       "update": "OpenMesh could not verify or install the update.",
       "vault": "OpenMesh could not access the system vault."
@@ -235,7 +268,11 @@
       "activation": "License activation",
       "active": "Pro license active",
       "code": "License code",
+      "expired": "The Pro license has expired.",
       "inactive": "No active license",
+      "invalid": "The saved license could not be verified on this device.",
+      "required": "History and the spending cap need an active Pro license. Activate it in Settings.",
+      "revoked": "This Pro license was revoked.",
       "unavailable": "License activation is unavailable until the Pro service is connected."
     },
     "nav": {

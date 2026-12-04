@@ -495,6 +495,17 @@ export function createAnthropicAdapter(options: AnthropicAdapterOptions = {}): P
     kind: "text",
     tier: "paid",
 
+    restoredInputBytes(req) {
+      // Mirrors toAnthropicMessages: an assistant turn with tool calls gets its cached thinking back.
+      let bytes = 0;
+      for (const m of req.messages) {
+        const first = m.role === "assistant" ? m.toolCalls?.[0] : undefined;
+        for (const b of (first && thinkingCache.get(first.id)) || [])
+          bytes += Buffer.byteLength(b.type === "thinking" ? b.thinking + b.signature : b.data, "utf8");
+      }
+      return bytes;
+    },
+
     async listModels(cred, signal) {
       const client = await clientFor(cred);
       const models: RealModel[] = [];

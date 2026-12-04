@@ -126,6 +126,41 @@ async fn prepare_engine(app: AppHandle) -> AppResult<()> {
     with_desktop(app, |desktop| desktop.prepare_engine()).await
 }
 
+#[derive(Deserialize)]
+struct InspectorInput {
+    method: String,
+    path: String,
+    #[serde(default)]
+    query: serde_json::Map<String, Value>,
+    body: Option<Value>,
+}
+
+#[tauri::command]
+async fn inspector(app: AppHandle, input: InspectorInput) -> AppResult<Value> {
+    let target = with_desktop(app, Desktop::inspector_target).await?;
+    async_runtime::spawn_blocking(move || {
+        target.call(
+            &input.method,
+            &input.path,
+            &input.query,
+            input.body.as_ref(),
+        )
+    })
+    .await
+    .map_err(|_| "service")?
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PrivacyInput {
+    no_training: bool,
+}
+
+#[tauri::command]
+async fn set_privacy(app: AppHandle, input: PrivacyInput) -> AppResult<()> {
+    with_desktop(app, move |desktop| desktop.set_privacy(input.no_training)).await
+}
+
 #[tauri::command]
 async fn generate_local_key(app: AppHandle) -> AppResult<Value> {
     with_desktop(app, Desktop::generate_key).await
@@ -284,6 +319,8 @@ fn main() {
             prepare_engine,
             generate_local_key,
             revoke_local_key,
+            inspector,
+            set_privacy,
             updates::check_update,
             updates::install_update
         ])

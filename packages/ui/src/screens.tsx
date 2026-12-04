@@ -4,8 +4,9 @@ import { useTranslation } from "react-i18next";
 import { toggleChoice } from "./choices.js";
 import type { PageProps } from "./dashboard.js";
 import {
-  type Budget,
+  type BudgetState,
   type CatalogModel,
+  type DesktopClient,
   efforts,
   intents,
   type ModelId,
@@ -13,7 +14,10 @@ import {
   type ProviderEntry,
   type RouteCandidate,
   type RouteProfile,
+  type RouteRecord,
+  type Snapshot,
   type Tier,
+  toRouteRecord,
   type UsageReport,
 } from "./desktop-client.js";
 
@@ -495,7 +499,7 @@ export function CatalogPage({ data, client, act, openProviders }: PageProps & { 
   const [term, setTerm] = useState("");
   const [query, setQuery] = useState("");
   const [commercial, setCommercial] = useState(false);
-  const [noTraining, setNoTraining] = useState(false);
+  const noTraining = data.noTraining === true;
   const [models, setModels] = useState<CatalogModel[]>([]);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -634,10 +638,14 @@ export function CatalogPage({ data, client, act, openProviders }: PageProps & { 
           <input
             type="checkbox"
             checked={noTraining}
-            onChange={(event) => setNoTraining(event.target.checked)}
+            onChange={(event) => {
+              const next = event.target.checked;
+              void act(() => client.run("set_privacy", { noTraining: next }));
+            }}
           />
           <span>{t("ui.catalog.noTraining")}</span>
         </label>
+        <p className="mesh-hint">{t("ui.catalog.noTrainingHint")}</p>
         <ul className="mesh-record-list">
           {data.providers
             .filter((provider) => !noTraining || provider.training === "no")
@@ -669,17 +677,43 @@ export function CatalogPage({ data, client, act, openProviders }: PageProps & { 
   );
 }
 
+/** History and the spending cap need the Core online and an active Pro license. */
+function ProRequired({ data }: { data: Snapshot }) {
+  const { t } = useTranslation();
+  const key = !data.inspector
+    ? "ui.common.unavailable"
+    : data.license === "unavailable"
+      ? "ui.license.unavailable"
+      : "ui.license.required";
+  return <div className="mesh-panel">{t(key)}</div>;
+}
+const proReady = (data: Snapshot) => data.inspector && data.license === "active";
+
+async function loadUsage(client: DesktopClient): Promise<UsageReport> {
+  const from = Date.now() - 30 * 86_400_000;
+  const records: RouteRecord[] = [];
+  let cursor: string | undefined;
+  // shortcut: shows at most the latest 1,000 requests of 30 days; page on demand if people pass that.
+  do {
+    const page = await client.run("usage", { from, limit: 200, ...(cursor && { cursor }) });
+    records.push(...page.data.map(toRouteRecord));
+    cursor = page.nextCursor;
+  } while (cursor && records.length < 1000);
+  const summary = await client.run("usage_summary", { groupBy: "month", from });
+  return { records, ...(summary.fx && { usdToBrl: summary.fx.usdToBrl }) };
+}
+
 export function HistoryPage({ data, client }: Omit<PageProps, "act">) {
   const { t, i18n } = useTranslation();
   const [report, setReport] = useState<UsageReport>();
   const [period, setPeriod] = useState("30");
   const [provider, setProvider] = useState("");
   const [failure, setFailure] = useState(false);
+  const ready = proReady(data);
   useEffect(() => {
-    if (!data.inspector) return;
+    if (!ready) return;
     let active = true;
-    void client
-      .run("usage", undefined)
+    void loadUsage(client)
       .then((usage) => {
         if (active) setReport(usage);
       })
@@ -689,8 +723,9 @@ export function HistoryPage({ data, client }: Omit<PageProps, "act">) {
     return () => {
       active = false;
     };
-  }, [client, data.inspector]);
-  if (!data.inspector || failure) return <div className="mesh-panel">{t("ui.common.unavailable")}</div>;
+  }, [client, ready]);
+  if (!ready) return <ProRequired data={data} />;
+  if (failure) return <div className="mesh-panel">{t("ui.common.unavailable")}</div>;
   if (!report) return <p>{t("ui.common.loading")}</p>;
   const isPt = i18n.language === "pt";
   const locale = isPt ? "pt-BR" : "en-US";
@@ -839,17 +874,39 @@ export function HistoryPage({ data, client }: Omit<PageProps, "act">) {
   );
 }
 
+const budgetScopes = ["global", "provider", "virtual_model", "request"] as const;
+const scopeLabels = {
+  global: "ui.budget.scopeGlobal",
+  provider: "ui.budget.scopeProvider",
+  virtual_model: "ui.budget.scopeVirtualModel",
+  request: "ui.budget.scopeRequest",
+} as const;
+const newBudget = (): BudgetState => ({
+  id: `limit-${crypto.randomUUID().slice(0, 8)}`,
+  scope: "global",
+  period: "month",
+  limitMicros: 10_000_000,
+  currency: "USD",
+  action: "downgrade",
+  alertThresholds: [50, 80, 100],
+  enabled: true,
+  spentMicros: 0,
+  reservedMicros: 0,
+  alerted: [],
+});
+
 export function BudgetPage({ data, client, act }: PageProps) {
   const { t, i18n } = useTranslation();
-  const [budget, setBudget] = useState<Budget>();
+  const [budgets, setBudgets] = useState<BudgetState[]>();
   const [failed, setFailed] = useState(false);
+  const ready = proReady(data);
   useEffect(() => {
-    if (!data.inspector) return;
+    if (!ready) return;
     let active = true;
     void client
-      .run("budget", undefined)
+      .run("budgets", undefined)
       .then((next) => {
-        if (active) setBudget(next);
+        if (active) setBudgets(next);
       })
       .catch(() => {
         if (active) setFailed(true);
@@ -857,79 +914,183 @@ export function BudgetPage({ data, client, act }: PageProps) {
     return () => {
       active = false;
     };
-  }, [client, data.inspector]);
-  if (!data.inspector || failed) return <div className="mesh-panel">{t("ui.common.unavailable")}</div>;
-  if (!budget) return <p>{t("ui.common.loading")}</p>;
-  const formatted = Intl.NumberFormat(i18n.language === "pt" ? "pt-BR" : "en-US", {
-    style: "currency",
-    currency: "USD",
-  }).format(budget.usedMicros / 1_000_000);
-  const level = [100, 80, 50].find(
-    (threshold) => budget.limitMicros > 0 && budget.usedMicros * 100 >= budget.limitMicros * threshold,
-  );
+  }, [client, ready]);
+  if (!ready) return <ProRequired data={data} />;
+  if (failed) return <div className="mesh-panel">{t("ui.common.unavailable")}</div>;
+  if (!budgets) return <p>{t("ui.common.loading")}</p>;
+  const locale = i18n.language === "pt" ? "pt-BR" : "en-US";
+  const money = (micros: number, currency: string) =>
+    Intl.NumberFormat(locale, { style: "currency", currency }).format(micros / 1_000_000);
+  const paidProviders = [...new Set(data.providers.filter((p) => p.tier === "paid").map((p) => p.provider))];
+  const update = (index: number, change: Partial<BudgetState>) =>
+    setBudgets(budgets.map((budget, i) => (i === index ? { ...budget, ...change } : budget)));
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    const rules = budgets.map(
+      ({ periodStart: _start, spentMicros: _spent, reservedMicros: _reserved, alerted: _alerted, ...rule }) =>
+        rule,
+    );
+    void act(async () => setBudgets(await client.run("save_budgets", rules)));
+  };
   return (
-    <section className="mesh-panel mesh-stack">
-      <strong className="mesh-budget-total">{t("ui.budget.used", { amount: formatted })}</strong>
-      {level && (
-        <p className="mesh-budget-alert" role="status">
-          {t("ui.budget.threshold", { threshold: level })}
-        </p>
-      )}
-      <meter
-        aria-label={t("ui.budget.limit")}
-        min={0}
-        max={Math.max(budget.limitMicros, 1)}
-        value={Math.min(budget.usedMicros, budget.limitMicros)}
-      />
-      <form
-        className="mesh-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void act(() => client.run("save_budget", budget));
-        }}
-      >
-        <label>
-          {t("ui.budget.limit")}
-          <input
-            type="number"
-            min="0.01"
-            step="0.01"
-            required
-            value={budget.limitMicros / 1_000_000}
-            onChange={(event) =>
-              setBudget({ ...budget, limitMicros: Math.round(Number(event.target.value) * 1_000_000) })
-            }
-          />
-        </label>
-        <label>
-          {t("ui.budget.period")}
-          <select
-            value={budget.period}
-            onChange={(event) =>
-              setBudget({ ...budget, period: event.target.value === "day" ? "day" : "month" })
-            }
-          >
-            <option value="day">{t("ui.budget.daily")}</option>
-            <option value="month">{t("ui.budget.monthly")}</option>
-          </select>
-        </label>
-        <label>
-          {t("ui.budget.action")}
-          <select
-            value={budget.action}
-            onChange={(event) =>
-              setBudget({ ...budget, action: event.target.value === "stop" ? "stop" : "downgrade" })
-            }
-          >
-            <option value="stop">{t("ui.budget.stop")}</option>
-            <option value="downgrade">{t("ui.budget.downgrade")}</option>
-          </select>
-        </label>
+    <form className="mesh-stack" onSubmit={save}>
+      {budgets.length === 0 && <div className="mesh-panel">{t("ui.budget.empty")}</div>}
+      {budgets.map((budget, index) => {
+        const level = Math.max(0, ...budget.alerted);
+        const targets =
+          budget.scope === "provider" ? paidProviders : budget.scope === "virtual_model" ? modelIds : [];
+        return (
+          <section key={budget.id} className="mesh-panel mesh-stack">
+            <div className="mesh-section-title">
+              <strong className="mesh-budget-total">
+                {budget.period === "request"
+                  ? money(budget.limitMicros, budget.currency)
+                  : t("ui.budget.usedOf", {
+                      amount: money(budget.spentMicros + budget.reservedMicros, budget.currency),
+                      limit: money(budget.limitMicros, budget.currency),
+                    })}
+              </strong>
+              <button
+                type="button"
+                aria-label={t("ui.action.remove")}
+                title={t("ui.action.remove")}
+                onClick={() => setBudgets(budgets.filter((_, i) => i !== index))}
+              >
+                <Trash2 size={15} aria-hidden="true" />
+              </button>
+            </div>
+            {budget.period !== "request" && (
+              <meter
+                aria-label={t("ui.budget.limit")}
+                min={0}
+                max={Math.max(budget.limitMicros, 1)}
+                high={budget.limitMicros * 0.8}
+                value={Math.min(budget.spentMicros + budget.reservedMicros, budget.limitMicros)}
+              />
+            )}
+            {level > 0 && (
+              <p className="mesh-budget-alert" role="status">
+                {t("ui.budget.threshold", { threshold: level })}
+              </p>
+            )}
+            <div className="mesh-form">
+              <label>
+                {t("ui.budget.scope")}
+                <select
+                  value={budget.scope}
+                  onChange={(event) => {
+                    const scope = budgetScopes.find((item) => item === event.target.value) ?? "global";
+                    const { scopeRef: _ref, ...rest } = budget;
+                    const next = {
+                      ...rest,
+                      scope,
+                      period: scope === "request" ? "request" : "month",
+                    } as const;
+                    setBudgets(budgets.map((item, i) => (i === index ? next : item)));
+                  }}
+                >
+                  {budgetScopes.map((scope) => (
+                    <option key={scope} value={scope}>
+                      {t(scopeLabels[scope])}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {targets.length > 0 && (
+                <label>
+                  {t("ui.budget.target")}
+                  <select
+                    required
+                    value={budget.scopeRef ?? ""}
+                    onChange={(event) => update(index, { scopeRef: event.target.value })}
+                  >
+                    <option value="" disabled>
+                      {t("ui.budget.target")}
+                    </option>
+                    {targets.map((target) => (
+                      <option key={target} value={target}>
+                        {target}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label>
+                {t("ui.budget.limit")}
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  required
+                  value={budget.limitMicros / 1_000_000}
+                  onChange={(event) =>
+                    update(index, { limitMicros: Math.round(Number(event.target.value) * 1_000_000) })
+                  }
+                />
+              </label>
+              <label>
+                {t("ui.budget.currency")}
+                <select
+                  value={budget.currency}
+                  onChange={(event) =>
+                    update(index, { currency: event.target.value === "BRL" ? "BRL" : "USD" })
+                  }
+                >
+                  {(["USD", "BRL"] as const).map((code) => (
+                    <option key={code} value={code}>
+                      {code}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {budget.scope !== "request" && (
+                <label>
+                  {t("ui.budget.period")}
+                  <select
+                    value={budget.period}
+                    onChange={(event) =>
+                      update(index, { period: event.target.value === "day" ? "day" : "month" })
+                    }
+                  >
+                    <option value="day">{t("ui.budget.daily")}</option>
+                    <option value="month">{t("ui.budget.monthly")}</option>
+                  </select>
+                </label>
+              )}
+              <label>
+                {t("ui.budget.action")}
+                <select
+                  value={budget.action}
+                  onChange={(event) =>
+                    update(index, { action: event.target.value === "hard_stop" ? "hard_stop" : "downgrade" })
+                  }
+                >
+                  <option value="hard_stop">{t("ui.budget.stop")}</option>
+                  <option value="downgrade">{t("ui.budget.downgrade")}</option>
+                </select>
+              </label>
+              <label className="mesh-switch">
+                <input
+                  type="checkbox"
+                  checked={budget.enabled}
+                  onChange={(event) => update(index, { enabled: event.target.checked })}
+                />
+                <span>{t("ui.budget.enabled")}</span>
+              </label>
+            </div>
+          </section>
+        );
+      })}
+      <div className="mesh-actions">
+        <button type="button" onClick={() => setBudgets([...budgets, newBudget()])}>
+          <Plus size={15} aria-hidden="true" />
+          {t("ui.budget.add")}
+        </button>
         <button type="submit" className="mesh-primary">
           {t("ui.action.save")}
         </button>
-      </form>
-    </section>
+      </div>
+    </form>
   );
 }
 
@@ -1143,7 +1304,7 @@ export function SettingsPage({ data, client, act }: PageProps) {
       <section className="mesh-panel">
         <h2>{t("ui.license.activation")}</h2>
         <p>{t(`ui.license.${data.license}`)}</p>
-        {data.license !== "unavailable" && (
+        {data.license !== "unavailable" && data.license !== "active" && (
           <form
             className="mesh-toolbar"
             onSubmit={(event) => {

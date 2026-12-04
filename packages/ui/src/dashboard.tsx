@@ -100,7 +100,20 @@ export function Dashboard({ client }: { client: DesktopClient }) {
     } catch (reason) {
       setError(
         typeof reason === "string" &&
-          ["credentialEndpoint", "engine", "invalid", "settings", "update", "vault"].includes(reason)
+          [
+            "activationLimit",
+            "credentialEndpoint",
+            "engine",
+            "invalid",
+            "licenseInvalid",
+            "licenseRevoked",
+            "licenseUnreachable",
+            "proRequired",
+            "proUnavailable",
+            "settings",
+            "update",
+            "vault",
+          ].includes(reason)
           ? `ui.error.${reason}`
           : "ui.common.error",
       );

@@ -251,9 +251,13 @@ describe("server auth and failures", () => {
       expect(((await res.json()) as { error: { code: string } }).error.code).toBe("no_candidates");
 
       const status = (await (await fetch(`${s.url}/openmesh/status`)).json()) as {
-        credentials: { id: string; circuit: { state: string } }[];
+        providers: { id: string; health: string; circuit: { state: string } }[];
       };
-      expect(status.credentials[0]).toMatchObject({ id: "only", circuit: { state: "open" } });
+      expect(status.providers[0]).toMatchObject({
+        id: "only",
+        health: "offline",
+        circuit: { state: "open" },
+      });
     } finally {
       await s.close();
     }

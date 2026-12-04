@@ -1,3 +1,17 @@
+import type {
+  BudgetRule,
+  BudgetState,
+  LicenseState,
+  LicenseStatus,
+  UsagePage,
+  UsageQuery,
+  UsageRow,
+  UsageSummary,
+  UsageSummaryQuery,
+} from "@openmesh/core";
+
+export type { BudgetRule, BudgetState, LicenseState };
+
 export const modelIds = ["mesh-go", "mesh-pro", "mesh-s1"] as const;
 export type ModelId = (typeof modelIds)[number];
 export const efforts = ["instant", "balanced", "deep", "max"] as const;
@@ -87,7 +101,10 @@ export interface Snapshot {
   latest?: RouteRecord;
   engine?: EngineMetrics;
   inspector: boolean;
-  license: "inactive" | "active" | "unavailable";
+  /** `unavailable` when the Core is off or this build has no license server. */
+  license: LicenseState | "unavailable";
+  /** Route only to providers that do not train on the data. */
+  noTraining?: boolean;
   updateConfigured?: boolean;
   availableUpdate?: string;
 }
@@ -109,13 +126,6 @@ export interface UsageReport {
   usdToBrl?: number;
 }
 
-export interface Budget {
-  limitMicros: number;
-  usedMicros: number;
-  period: "day" | "month";
-  action: "stop" | "downgrade";
-}
-
 type Command<I, O> = { input: I; output: O };
 export interface DesktopCommands {
   snapshot: Command<undefined, Snapshot>;
@@ -132,10 +142,12 @@ export interface DesktopCommands {
   prepare_engine: Command<undefined, void>;
   generate_local_key: Command<undefined, { key: string }>;
   revoke_local_key: Command<undefined, void>;
-  usage: Command<undefined, UsageReport>;
-  budget: Command<undefined, Budget>;
-  save_budget: Command<Budget, void>;
-  activate_license: Command<{ license: string }, void>;
+  usage: Command<UsageQuery, UsagePage>;
+  usage_summary: Command<UsageSummaryQuery, UsageSummary>;
+  budgets: Command<undefined, BudgetState[]>;
+  save_budgets: Command<BudgetRule[], BudgetState[]>;
+  activate_license: Command<{ license: string }, LicenseStatus>;
+  set_privacy: Command<{ noTraining: boolean }, void>;
   check_update: Command<undefined, string | null>;
   install_update: Command<{ version: string }, void>;
 }
@@ -146,4 +158,72 @@ export interface DesktopClient {
     method: K,
     input: DesktopCommands[K]["input"],
   ): Promise<DesktopCommands[K]["output"]>;
+}
+
+/** What the native `inspector` command sends to the Core's `/openmesh/*` API. */
+export interface InspectorCall {
+  method: "GET" | "PUT" | "POST";
+  path: "usage" | "usage/summary" | "budgets" | "license";
+  query?: Record<string, string | number>;
+  body?: unknown;
+}
+
+/**
+ * Maps the dashboard's Pro commands to Inspector API calls (docs/INSPECTOR_API.md). Returns
+ * undefined for commands the native host answers itself.
+ */
+export function inspectorCall<K extends keyof DesktopCommands>(
+  method: K,
+  input: DesktopCommands[K]["input"],
+): { call: InspectorCall; unwrap: (data: unknown) => DesktopCommands[K]["output"] } | undefined {
+  const same = (data: unknown) => data as DesktopCommands[K]["output"];
+  const list = (data: unknown) => (data as { data: unknown }).data as DesktopCommands[K]["output"];
+  const query = (value: object) =>
+    Object.fromEntries(
+      Object.entries(value).filter((entry): entry is [string, string | number] =>
+        ["string", "number"].includes(typeof entry[1]),
+      ),
+    );
+  switch (method) {
+    case "usage":
+      return { call: { method: "GET", path: "usage", query: query(input as UsageQuery) }, unwrap: same };
+    case "usage_summary":
+      return {
+        call: { method: "GET", path: "usage/summary", query: query(input as UsageSummaryQuery) },
+        unwrap: same,
+      };
+    case "budgets":
+      return { call: { method: "GET", path: "budgets" }, unwrap: list };
+    case "save_budgets":
+      return { call: { method: "PUT", path: "budgets", body: { data: input } }, unwrap: list };
+    case "activate_license":
+      return {
+        call: { method: "POST", path: "license", body: { key: (input as { license: string }).license } },
+        unwrap: same,
+      };
+    default:
+      return undefined;
+  }
+}
+
+/** A history row in the shape the overview and history screens show. */
+export function toRouteRecord(row: UsageRow): RouteRecord {
+  return {
+    id: row.requestId,
+    at: row.createdAt,
+    model: row.virtualModel,
+    effort: row.effort,
+    ...(row.finalProvider && { provider: row.finalProvider }),
+    ...(row.finalModel && { realModel: row.finalModel }),
+    status: row.status,
+    latencyMs: row.latencyMs,
+    costMicros: row.costMicros,
+    savedMicros: row.savedMicros,
+    attempts: row.attempts.map(({ provider, model, outcome, latencyMs }) => ({
+      provider,
+      model,
+      outcome,
+      latencyMs,
+    })),
+  };
 }

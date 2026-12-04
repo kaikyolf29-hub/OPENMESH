@@ -242,6 +242,8 @@ export interface ProviderAdapter {
   readQuota?(headers: Headers): QuotaSnapshot | undefined;
   /** Cheap liveness check (e.g. Ignis `GET /motor/versao`). */
   health?(cred: Credential, signal?: AbortSignal): Promise<{ ok: boolean; detail?: string }>;
+  /** UTF-8 bytes the adapter adds to `req` from its own state (e.g. cached thinking blocks). */
+  restoredInputBytes?(req: NormalizedChatRequest): number;
 }
 
 export interface MediaJobRequest {
@@ -308,6 +310,8 @@ export interface AttemptContext {
   request: NormalizedChatRequest | MediaJobRequest;
   /** 1-based attempt number within this client request. */
   attempt: number;
+  /** Input the adapter will add from its own state, in UTF-8 bytes (`ProviderAdapter.restoredInputBytes`). */
+  restoredInputBytes?: number;
 }
 
 export type BeforeAttemptDecision =
@@ -344,6 +348,8 @@ export interface AttemptRecord {
   latencyMs: number;
   usage?: TokenUsage;
   costMicros?: number;
+  /** False when the attempt ended before the provider was called (queue timeout, credential unavailable). */
+  reachedProvider?: boolean;
 }
 
 export interface RequestRecord {

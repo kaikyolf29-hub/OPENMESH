@@ -15,7 +15,19 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    # Real Postgres for the packages/db migration test (it also runs on PGlite everywhere).
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: openmesh
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      OPENMESH_TEST_PG_URL: postgres://postgres:openmesh@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v5
         with:
@@ -46,3 +58,9 @@ jobs:
         run: pnpm typecheck
       - name: Test
         run: pnpm test
+      - name: Install Chromium for the UI tests
+        run: pnpm --filter @openmesh/desktop exec playwright install --with-deps chromium
+      - name: UI end-to-end (EN and PT)
+        run: pnpm --filter @openmesh/desktop e2e
+        env:
+          CI: "true"
