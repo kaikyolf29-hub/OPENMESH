@@ -1,4 +1,55 @@
 {
+  "cli": {
+    "about": "O OpenMesh conecta clientes de IA a provedores de nuvem e motores locais por uma API compatível com a OpenAI.",
+    "config": {
+      "description": "Leia ou altere a configuração do projeto.",
+      "get": "Mostre um valor de configuração.",
+      "key": "Chave de configuração, por exemplo server.port.",
+      "lang": "Defina o idioma da CLI como en ou pt.",
+      "saved": "Configuração {key} salva.",
+      "set": "Altere um valor de configuração.",
+      "value": "Texto simples ou um valor em JSON."
+    },
+    "description": "Inicie e gerencie o roteador de IA local do OpenMesh.",
+    "error": {
+      "apiKeyMissing": "Defina {env} para usar a chave de API configurada no servidor.",
+      "configInvalid": "Não foi possível ler a configuração do OpenMesh. Confira o arquivo JSON ou YAML.",
+      "configInvalidField": "Valor de configuração inválido em {path}.",
+      "failed": "O OpenMesh não conseguiu concluir o comando.",
+      "invalidKey": "Chave de configuração desconhecida: {key}.",
+      "invalidLanguage": "Escolha en ou pt.",
+      "portInUse": "A porta configurada para o servidor já está em uso.",
+      "remoteHostNeedsKey": "Defina server.apiKeyEnv antes de escutar fora da interface de loopback.",
+      "serverUnavailable": "Não foi possível conectar ao OpenMesh em {url}. O om serve está rodando?",
+      "usage": "Comando ou argumentos inválidos. Rode om --help para ver como usar."
+    },
+    "help": {
+      "about": "Mostre informações sobre o OpenMesh.",
+      "arguments": "Argumentos:",
+      "commands": "Comandos:",
+      "option": "Mostre a ajuda do comando.",
+      "options": "Opções:",
+      "usage": "Uso:"
+    },
+    "logs": {
+      "description": "Mostre os logs recentes do servidor local.",
+      "empty": "Ainda não há logs do servidor local."
+    },
+    "models": {
+      "description": "Liste os modelos virtuais do OpenMesh.",
+      "entry": "{id} — {name} ({description})"
+    },
+    "serve": {
+      "description": "Inicie o servidor local compatível com a OpenAI.",
+      "listening": "O OpenMesh está escutando em {url}/v1."
+    },
+    "status": {
+      "description": "Mostre o status do servidor e o último modelo real usado.",
+      "lastModel": "Última resposta: {provider} / {model}",
+      "noModel": "Nenhuma requisição concluída foi registrada.",
+      "server": "Status do servidor"
+    }
+  },
   "config": {
     "duplicateCredential": "id de credencial repetido \"{id}\"",
     "fileNotFound": "Arquivo de configuração não encontrado: {path}",
