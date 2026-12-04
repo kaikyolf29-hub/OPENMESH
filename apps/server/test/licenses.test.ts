@@ -28,7 +28,8 @@ async function setup() {
   return { db, service, app, client };
 }
 
-describe("license server (F2-06)", () => {
+// Each test boots PGlite (Postgres in WASM), which takes several seconds on a CI runner.
+describe("license server (F2-06)", { timeout: 30_000 }, () => {
   it("issues a key, activates a device and validates it offline on the client", async () => {
     const { service, client, db } = await setup();
     const { key, licenseId } = await service.issue({ plan: "pro", source: "purchase" });
