@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { NormalizedChatRequest, RouterHooks } from "../src/contracts/index.js";
+import type { NormalizedChatRequest, RequestRecord, RouterHooks } from "../src/contracts/index.js";
 import { FakeClock } from "../src/resilience/index.js";
 import { buildCandidates, Router, RouterError, type RouterEvent } from "../src/router/index.js";
 import { collect, credentialsOf, makeConfig, mockAdapter, textChunks } from "./helpers.js";
@@ -402,6 +402,73 @@ describe("router cancellation and timeouts", () => {
       ),
     ).rejects.toMatchObject({ code: "cancelled" });
     expect(adapter.calls).toHaveLength(1);
+    expect(router.limiter.inFlight("a")).toBe(0);
+  });
+
+  it("does not call the provider when the client aborts during the spending preflight", async () => {
+    const adapter = mockAdapter("mock", { "m-a": [{ chunks: textChunks("a") }] });
+    const controller = new AbortController();
+    const records: RequestRecord[] = [];
+    const hooks: RouterHooks = {
+      beforeAttempt: async () => {
+        controller.abort();
+        return "proceed";
+      },
+      afterRequest: async (record) => {
+        records.push(record);
+      },
+    };
+    const router = routerWith(adapter, threeFree, { hooks });
+    await expect(
+      collect(
+        router.route({
+          virtualModel: "modal-m1.0-pro",
+          request: ask,
+          effort: "balanced",
+          signal: controller.signal,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "cancelled" });
+    expect(adapter.calls).toHaveLength(0);
+    expect(records.map((r) => r.status)).toEqual(["cancelled"]);
+    expect(router.limiter.inFlight("a")).toBe(0);
+  });
+
+  it("cancels an attempt whose signal was aborted before it started", async () => {
+    const adapter = mockAdapter("mock", { "m-a": [{ chunks: textChunks("a") }] });
+    const controller = new AbortController();
+    controller.abort();
+    const router = routerWith(adapter);
+    await expect(
+      collect(
+        router.route({
+          virtualModel: "modal-m1.0-pro",
+          request: ask,
+          effort: "balanced",
+          signal: controller.signal,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "cancelled" });
+    expect(adapter.calls).toHaveLength(0);
+  });
+
+  it("reports the request to afterRequest when the consumer closes the stream early", async () => {
+    const adapter = mockAdapter("mock", { "m-a": [{ chunks: textChunks("a b c d") }] });
+    const records: RequestRecord[] = [];
+    const router = routerWith(adapter, threeFree, {
+      hooks: {
+        afterRequest: async (record) => {
+          records.push(record);
+        },
+      },
+    });
+    const gen = router.route({ virtualModel: "modal-m1.0-pro", request: ask, effort: "balanced" });
+    expect((await gen.next()).value).toMatchObject({ type: "start" });
+    expect((await gen.next()).value).toMatchObject({ type: "chunk" });
+    await gen.return(undefined);
+    expect(records).toHaveLength(1);
+    expect(records[0]?.status).toBe("cancelled");
+    expect(records[0]?.attempts.map((a) => a.outcome)).toEqual(["cancelled"]);
     expect(router.limiter.inFlight("a")).toBe(0);
   });
 });

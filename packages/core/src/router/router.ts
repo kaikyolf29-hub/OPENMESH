@@ -192,11 +192,14 @@ export class Router {
     const attempts: AttemptRecord[] = [];
     let virtualModel = input.virtualModel;
     let budgetAction: RequestRecord["budgetAction"];
+    /** Set once afterRequest has heard about this request, so it is reported exactly once. */
+    let finalized = false;
 
     const finish = async (
       status: RequestRecord["status"],
       extra: Partial<RequestRecord> = {},
     ): Promise<RequestRecord> => {
+      finalized = true;
       const record: RequestRecord = {
         requestId,
         createdAt: startedAt,
@@ -218,171 +221,183 @@ export class Router {
       return record;
     };
 
-    let candidates = buildCandidates(this.config, { virtualModel, effort: input.effort, intent });
-    let lastFailure: ProviderFailure | undefined;
-    let skippedUntil: number | undefined;
-    let attemptNo = 0;
-    let allBadRequest = true;
+    try {
+      let candidates = buildCandidates(this.config, { virtualModel, effort: input.effort, intent });
+      let lastFailure: ProviderFailure | undefined;
+      let skippedUntil: number | undefined;
+      let attemptNo = 0;
+      let allBadRequest = true;
 
-    for (let ci = 0; ci < candidates.length; ci++) {
-      const candidate = candidates[ci] as PlannedCandidate;
-      const adapter = this.options.adapters.get(candidate.provider);
-      const credential = this.credentials.get(candidate.credentialId);
-      if (!adapter || !credential) {
-        this.logger.warn("candidate skipped: adapter or credential missing", {
-          requestId,
-          provider: candidate.provider,
-          credential: candidate.credentialId,
-        });
-        continue;
-      }
-
-      for (let retry = 0; retry <= (this.options.sameCandidateRetries ?? 1); retry++) {
-        if (input.signal?.aborted) {
-          await finish("cancelled");
-          throw new RouterError("cancelled", "server.error.cancelled");
-        }
-        if (!this.breaker.isAvailable(credential.id) || this.quota.isExhausted(credential.id)) {
-          const until = this.breaker.openUntil(credential.id) ?? this.quota.availableAt(credential.id);
-          if (until !== undefined)
-            skippedUntil = skippedUntil === undefined ? until : Math.min(skippedUntil, until);
-          this.logger.debug("candidate skipped: circuit open or no quota", {
+      for (let ci = 0; ci < candidates.length; ci++) {
+        const candidate = candidates[ci] as PlannedCandidate;
+        const adapter = this.options.adapters.get(candidate.provider);
+        const credential = this.credentials.get(candidate.credentialId);
+        if (!adapter || !credential) {
+          this.logger.warn("candidate skipped: adapter or credential missing", {
             requestId,
-            credential: credential.id,
+            provider: candidate.provider,
+            credential: candidate.credentialId,
           });
-          break;
+          continue;
         }
 
-        attemptNo++;
-        const request: NormalizedChatRequest = { ...input.request, model: candidate.model };
-        if (request.reasoning === undefined) {
-          const reasoning = reasoningFor(input.effort);
-          if (reasoning !== undefined) request.reasoning = reasoning;
-        }
-        const ctx: AttemptContext = {
-          requestId,
-          virtualModel,
-          effort: input.effort,
-          intent,
-          candidate,
-          request,
-          attempt: attemptNo,
-        };
-
-        // Spending cap (Pro). The Core has no hook, so this is "proceed".
-        const decision = this.hooks.beforeAttempt ? await this.hooks.beforeAttempt(ctx) : "proceed";
-        if (decision !== "proceed") {
-          if ("block" in decision) {
-            budgetAction = "blocked";
-            await finish("blocked");
-            throw new RouterError(
-              "blocked",
-              decision.block.reasonKey as RouterError["messageKey"],
-              decision.block.params ?? {},
-            );
-          }
-          if (decision.downgradeTo !== virtualModel && budgetAction !== "downgraded") {
-            budgetAction = "downgraded";
-            virtualModel = decision.downgradeTo;
-            candidates = [
-              ...candidates.slice(0, ci),
-              ...buildCandidates(this.config, { virtualModel, effort: input.effort, intent }),
-            ];
-            ci -= 1;
-            break;
-          }
-          // Downgrading twice is not allowed: skip this candidate.
-          break;
-        }
-
-        if (!this.breaker.tryAcquire(credential.id)) break;
-        const attemptStart = this.clock.now();
-        const result = yield* this.runAttempt({
-          adapter,
-          credential,
-          candidate,
-          request,
-          ctx,
-          input,
-          requestId,
-          intent,
-        });
-
-        if (result.ok) {
-          attempts.push(...result.attempts);
-          const final = result.finalCandidate;
-          const record = await finish("ok", {
-            finalProvider: final.provider,
-            finalModel: final.model,
-            ...(result.usage ? { usage: result.usage } : {}),
-          });
-          yield { type: "end", record };
-          return;
-        }
-
-        const failure = result.failure;
-        attempts.push(...result.attempts);
-        if (result.cancelled) {
-          await finish("cancelled");
-          throw new RouterError("cancelled", "server.error.cancelled");
-        }
-        if (result.streamed) {
-          await finish("failed");
-          throw new RouterError(
-            "stream_interrupted",
-            "server.error.streamInterrupted",
-            {},
-            { lastFailure: failure },
-          );
-        }
-        lastFailure = failure;
-        if (failure.kind !== "bad_request") allBadRequest = false;
-        this.logger.info("attempt failed, trying next", {
-          requestId,
-          provider: candidate.provider,
-          model: candidate.model,
-          kind: failure.kind,
-          status: failure.httpStatus,
-          latencyMs: this.clock.now() - attemptStart,
-        });
-
-        if (RETRY_SAME.has(failure.kind) && retry < (this.options.sameCandidateRetries ?? 1)) {
-          const delay = failure.retryAfterMs ?? computeBackoff(retry + 1, this.options.backoff);
-          try {
-            await this.clock.sleep(delay, input.signal);
-          } catch {
+        for (let retry = 0; retry <= (this.options.sameCandidateRetries ?? 1); retry++) {
+          if (input.signal?.aborted) {
             await finish("cancelled");
             throw new RouterError("cancelled", "server.error.cancelled");
           }
-          continue;
-        }
-        break;
-      }
-    }
+          if (!this.breaker.isAvailable(credential.id) || this.quota.isExhausted(credential.id)) {
+            const until = this.breaker.openUntil(credential.id) ?? this.quota.availableAt(credential.id);
+            if (until !== undefined)
+              skippedUntil = skippedUntil === undefined ? until : Math.min(skippedUntil, until);
+            this.logger.debug("candidate skipped: circuit open or no quota", {
+              requestId,
+              credential: credential.id,
+            });
+            break;
+          }
 
-    await finish("failed");
-    if (attemptNo === 0) {
-      const extra: { retryAfterMs?: number } = {};
-      if (skippedUntil !== undefined) extra.retryAfterMs = Math.max(0, skippedUntil - this.clock.now());
-      throw new RouterError(
-        "no_candidates",
-        "server.error.noCandidates",
-        { model: input.virtualModel },
-        extra,
-      );
+          attemptNo++;
+          const request: NormalizedChatRequest = { ...input.request, model: candidate.model };
+          if (request.reasoning === undefined) {
+            const reasoning = reasoningFor(input.effort);
+            if (reasoning !== undefined) request.reasoning = reasoning;
+          }
+          const ctx: AttemptContext = {
+            requestId,
+            virtualModel,
+            effort: input.effort,
+            intent,
+            candidate,
+            request,
+            attempt: attemptNo,
+          };
+
+          // Spending cap (Pro). The Core has no hook, so this is "proceed".
+          const decision = this.hooks.beforeAttempt ? await this.hooks.beforeAttempt(ctx) : "proceed";
+          if (decision !== "proceed") {
+            if ("block" in decision) {
+              budgetAction = "blocked";
+              await finish("blocked");
+              throw new RouterError(
+                "blocked",
+                decision.block.reasonKey as RouterError["messageKey"],
+                decision.block.params ?? {},
+              );
+            }
+            if (decision.downgradeTo !== virtualModel && budgetAction !== "downgraded") {
+              budgetAction = "downgraded";
+              virtualModel = decision.downgradeTo;
+              candidates = [
+                ...candidates.slice(0, ci),
+                ...buildCandidates(this.config, { virtualModel, effort: input.effort, intent }),
+              ];
+              ci -= 1;
+              break;
+            }
+            // Downgrading twice is not allowed: skip this candidate.
+            break;
+          }
+
+          // The client may have gone away while the preflight was awaited.
+          if (input.signal?.aborted) {
+            await finish("cancelled");
+            throw new RouterError("cancelled", "server.error.cancelled");
+          }
+          if (!this.breaker.tryAcquire(credential.id)) break;
+          const attemptStart = this.clock.now();
+          const result = yield* this.runAttempt({
+            adapter,
+            credential,
+            candidate,
+            request,
+            ctx,
+            input,
+            requestId,
+            intent,
+            attempts,
+          });
+
+          if (result.ok) {
+            const final = result.finalCandidate;
+            const record = await finish("ok", {
+              finalProvider: final.provider,
+              finalModel: final.model,
+              ...(result.usage ? { usage: result.usage } : {}),
+            });
+            yield { type: "end", record };
+            return;
+          }
+
+          const failure = result.failure;
+          if (result.cancelled) {
+            await finish("cancelled");
+            throw new RouterError("cancelled", "server.error.cancelled");
+          }
+          if (result.streamed) {
+            await finish("failed");
+            throw new RouterError(
+              "stream_interrupted",
+              "server.error.streamInterrupted",
+              {},
+              { lastFailure: failure },
+            );
+          }
+          lastFailure = failure;
+          if (failure.kind !== "bad_request") allBadRequest = false;
+          this.logger.info("attempt failed, trying next", {
+            requestId,
+            provider: candidate.provider,
+            model: candidate.model,
+            kind: failure.kind,
+            status: failure.httpStatus,
+            latencyMs: this.clock.now() - attemptStart,
+          });
+
+          if (RETRY_SAME.has(failure.kind) && retry < (this.options.sameCandidateRetries ?? 1)) {
+            const delay = failure.retryAfterMs ?? computeBackoff(retry + 1, this.options.backoff);
+            try {
+              await this.clock.sleep(delay, input.signal);
+            } catch {
+              await finish("cancelled");
+              throw new RouterError("cancelled", "server.error.cancelled");
+            }
+            continue;
+          }
+          break;
+        }
+      }
+
+      await finish("failed");
+      if (attemptNo === 0) {
+        const extra: { retryAfterMs?: number } = {};
+        if (skippedUntil !== undefined) extra.retryAfterMs = Math.max(0, skippedUntil - this.clock.now());
+        throw new RouterError(
+          "no_candidates",
+          "server.error.noCandidates",
+          { model: input.virtualModel },
+          extra,
+        );
+      }
+      if (allBadRequest && lastFailure) {
+        throw new RouterError(
+          "bad_request",
+          "server.error.badRequestUpstream",
+          { model: input.virtualModel },
+          { lastFailure },
+        );
+      }
+      const extra: { lastFailure?: ProviderFailure; retryAfterMs?: number } = {};
+      if (lastFailure) extra.lastFailure = lastFailure;
+      if (lastFailure?.retryAfterMs !== undefined) extra.retryAfterMs = lastFailure.retryAfterMs;
+      throw new RouterError("all_failed", "server.error.allFailed", { model: input.virtualModel }, extra);
+    } catch (err) {
+      if (!finalized) await finish("failed");
+      throw err;
+    } finally {
+      // The consumer closed the stream early (e.g. the client went away): still report it.
+      if (!finalized) await finish("cancelled");
     }
-    if (allBadRequest && lastFailure) {
-      throw new RouterError(
-        "bad_request",
-        "server.error.badRequestUpstream",
-        { model: input.virtualModel },
-        { lastFailure },
-      );
-    }
-    const extra: { lastFailure?: ProviderFailure; retryAfterMs?: number } = {};
-    if (lastFailure) extra.lastFailure = lastFailure;
-    if (lastFailure?.retryAfterMs !== undefined) extra.retryAfterMs = lastFailure.retryAfterMs;
-    throw new RouterError("all_failed", "server.error.allFailed", { model: input.virtualModel }, extra);
   }
 
   private classifyFailure(
@@ -422,18 +437,19 @@ export class Router {
     input: RouteInput;
     requestId: string;
     intent: Intent;
+    /** The request's attempt list; each attempt is appended as soon as it ends. */
+    attempts: AttemptRecord[];
   }): AsyncGenerator<
     RouterEvent,
-    | { ok: true; attempts: AttemptRecord[]; usage: TokenUsage | undefined; finalCandidate: Candidate }
+    | { ok: true; usage: TokenUsage | undefined; finalCandidate: Candidate }
     | {
         ok: false;
-        attempts: AttemptRecord[];
         failure: ProviderFailure;
         streamed: boolean;
         cancelled: boolean;
       }
   > {
-    const attempts: AttemptRecord[] = [];
+    const { attempts } = args;
     const state: StreamState = { text: "", tools: new ToolCallAccumulator(), usage: undefined };
     let { adapter, credential, candidate, request } = args;
     let streamed = false;
@@ -447,7 +463,6 @@ export class Router {
       if (resumed && !this.breaker.tryAcquire(attemptCredentialId)) {
         return {
           ok: false,
-          attempts,
           failure: { kind: "unavailable", code: "circuit_open" },
           streamed,
           cancelled: false,
@@ -481,6 +496,8 @@ export class Router {
       };
 
       try {
+        // addEventListener never fires for a signal that is already aborted.
+        if (args.input.signal?.aborted) throw args.input.signal.reason ?? new Error("aborted");
         release = await this.limiter.acquire(credential.id, controller.signal);
         iterator = adapter.chat(request, credential, controller.signal)[Symbol.asyncIterator]();
         while (true) {
@@ -509,7 +526,7 @@ export class Router {
         this.breaker.recordSuccess(credential.id);
         settled = true;
         record("ok");
-        return { ok: true, attempts, usage: state.usage, finalCandidate: candidate };
+        return { ok: true, usage: state.usage, finalCandidate: candidate };
       } catch (err) {
         const cancelled = args.input.signal?.aborted === true;
         const failure = this.classifyFailure(adapter, err, timedOut && !gotFirst, cancelled);
@@ -518,7 +535,7 @@ export class Router {
         settled = true;
         record(failure.kind, failure);
         if (cancelled || !streamed || !this.hooks.onStreamFailure) {
-          return { ok: false, attempts, failure, streamed, cancelled };
+          return { ok: false, failure, streamed, cancelled };
         }
         // Mid-stream failure: ask the Pro stateful failover for a plan.
         const plan = await this.hooks
@@ -533,7 +550,7 @@ export class Router {
           .catch(() => undefined);
         const nextAdapter = plan && this.options.adapters.get(plan.candidate.provider);
         const nextCred = plan && this.credentials.get(plan.candidate.credentialId);
-        if (!plan || !nextAdapter || !nextCred) return { ok: false, attempts, failure, streamed, cancelled };
+        if (!plan || !nextAdapter || !nextCred) return { ok: false, failure, streamed, cancelled };
         // The replacement goes through the same spending preflight as any other attempt.
         attemptNo += 1;
         if (this.hooks.beforeAttempt) {
@@ -545,7 +562,7 @@ export class Router {
               attempt: attemptNo,
             })
             .catch(() => undefined);
-          if (decision !== "proceed") return { ok: false, attempts, failure, streamed, cancelled };
+          if (decision !== "proceed") return { ok: false, failure, streamed, cancelled };
         }
         adapter = nextAdapter;
         credential = nextCred;
@@ -554,8 +571,12 @@ export class Router {
         resumed = true;
         yield { type: "switch", candidate };
       } finally {
-        // Ended without a verdict (e.g. the consumer closed the generator): free a half-open probe.
-        if (!settled) this.breaker.release(attemptCredentialId);
+        // Ended without a verdict (e.g. the consumer closed the generator): free a half-open probe
+        // and keep the attempt in the record as cancelled.
+        if (!settled) {
+          this.breaker.release(attemptCredentialId);
+          record("cancelled");
+        }
         clearTimeout(timer);
         args.input.signal?.removeEventListener("abort", onClientAbort);
         controller.abort();
