@@ -16,17 +16,22 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "license:keygen": "node scripts/license-keygen.mjs",
-    "license:dev": "node scripts/license-dev-server.mjs"
+    "license:dev": "node scripts/license-dev-server.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler d1 migrations apply openmesh --remote && wrangler deploy"
   },
   "dependencies": {
     "@openmesh/db": "workspace:*",
     "@openmesh/pro-features": "workspace:*",
+    "better-auth": "^1.7.29",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
-    "@hono/node-server": "^2.1.11"
+    "@hono/node-server": "^2.1.11",
+    "miniflare": "^4.20260730.0",
+    "wrangler": "^4.171.0"
   }
 }

@@ -1,29 +1,15 @@
-import { createHash, type KeyObject, randomBytes, randomUUID } from "node:crypto";
+import { type KeyObject, randomBytes, randomUUID } from "node:crypto";
 import { pgSchema } from "@openmesh/db";
 import { signLicenseToken, verifyLicenseToken } from "@openmesh/pro-features";
 import { and, eq, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
-import { Hono } from "hono";
-import { z } from "zod";
+import { formatKey, hashKey, type LicenseResult } from "./license-routes.js";
 
 const { licenses, licenseActivations } = pgSchema;
 
+export * from "./license-routes.js";
+
 export type LicenseDb = PgDatabase<PgQueryResultHKT, typeof pgSchema>;
-
-/** What the license server answers; the client maps `code` to its messages. */
-export type LicenseResult =
-  | { status: 200; body: { token: string } }
-  | { status: 400 | 404 | 409; body: { code: "license_invalid" | "license_revoked" | "activation_limit" } };
-
-const hashKey = (key: string) => createHash("sha256").update(key.trim()).digest("hex");
-
-/** `OM-XXXXX-XXXXX-XXXXX-XXXXX`, 100 random bits in Crockford base32. */
-function newKey(): string {
-  const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-  const bytes = randomBytes(20);
-  const chars = [...bytes].map((b) => alphabet[b % 32]).join("");
-  return `OM-${chars.match(/.{5}/g)?.join("-")}`;
-}
 
 export interface LicenseServiceOptions {
   db: LicenseDb;
@@ -43,7 +29,7 @@ export class LicenseService {
 
   /** Creates a license and returns its key once; only the hash is stored. */
   async issue(input: { plan: string; source: string; userId?: string; maxActivations?: number }) {
-    const key = newKey();
+    const key = formatKey(randomBytes(20));
     const id = `lic_${randomUUID()}`;
     await this.options.db.insert(licenses).values({
       id,
@@ -131,26 +117,4 @@ export class LicenseService {
       this.options.privateKey,
     );
   }
-}
-
-const activateBody = z.object({ key: z.string().min(1).max(200), device: z.string().min(8).max(200) });
-const refreshBody = z.object({ token: z.string().min(1).max(4000) });
-
-/** `POST /v1/licenses/activate` and `/v1/licenses/refresh`, what `LicenseManager` calls. */
-export function licenseRoutes(service: LicenseService): Hono {
-  const app = new Hono();
-  const invalid = { code: "license_invalid" } as const;
-  app.post("/v1/licenses/activate", async (c) => {
-    const body = activateBody.safeParse(await c.req.json().catch(() => undefined));
-    if (!body.success) return c.json(invalid, 400);
-    const result = await service.activate(body.data.key, body.data.device);
-    return c.json(result.body, result.status);
-  });
-  app.post("/v1/licenses/refresh", async (c) => {
-    const body = refreshBody.safeParse(await c.req.json().catch(() => undefined));
-    if (!body.success) return c.json(invalid, 400);
-    const result = await service.refresh(body.data.token);
-    return c.json(result.body, result.status);
-  });
-  return app;
 }

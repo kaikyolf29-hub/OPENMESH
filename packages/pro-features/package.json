@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./license-token": {
+      "types": "./dist/license-token.d.ts",
+      "default": "./dist/license-token.js"
     }
   },
   "scripts": {
