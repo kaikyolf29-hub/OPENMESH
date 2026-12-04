@@ -11,6 +11,7 @@ import {
 } from "@openmesh/core";
 import { type SqliteDb, sqliteSchema } from "@openmesh/db";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 import { ProError } from "./errors.js";
 import type { FxCache } from "./fx.js";
@@ -108,6 +109,8 @@ export interface BudgetEngineOptions {
   now?: () => number;
 }
 
+type Write = BatchItem<"sqlite">;
+
 interface InFlight {
   micros: number;
   /** A rule reserved it at preflight; only then does an unmetered attempt keep it as its cost. */
@@ -176,15 +179,17 @@ export class BudgetEngine {
       return rule;
     });
     await this.lock.run(async () => {
-      await this.options.db.delete(budgets);
-      if (rules.length) {
-        await this.options.db
-          .insert(budgets)
-          .values(rules.map((r) => ({ ...r, scopeRef: r.scopeRef ?? null })));
-      }
-      await this.inheritOrphaned(this.rules, rules);
+      const { db } = this.options;
+      // One transaction: a stop halfway never leaves the caps or their spend half replaced.
+      const writes: Write[] = [
+        ...(rules.length
+          ? [db.insert(budgets).values(rules.map((r) => ({ ...r, scopeRef: r.scopeRef ?? null })))]
+          : []),
+        ...(await this.inheritOrphaned(this.rules, rules)),
+        ...this.reserveInFlight(rules),
+      ];
+      await db.batch([db.delete(budgets), ...writes]);
       this.rules = rules;
-      await this.reserveInFlight();
     });
     return this.states();
   }
@@ -193,7 +198,7 @@ export class BudgetEngine {
    * A removed rule's crash-orphaned spend passes to each new rule with the same scope, so
    * replacing a rule under a new id does not reopen budget. One request counts once per rule.
    */
-  private async inheritOrphaned(before: BudgetRule[], after: BudgetRule[]): Promise<void> {
+  private async inheritOrphaned(before: BudgetRule[], after: BudgetRule[]): Promise<Write[]> {
     const { db } = this.options;
     const orphans = async (budgetId: string) =>
       db
@@ -201,6 +206,7 @@ export class BudgetEngine {
         .from(budgetReservations)
         .where(and(eq(budgetReservations.budgetId, budgetId), eq(budgetReservations.status, "orphaned")));
     const gone = before.filter((o) => !after.some((r) => r.id === o.id));
+    const writes: Write[] = [];
     for (const heir of after) {
       const same = gone.filter((o) => o.scope === heir.scope && o.scopeRef === heir.scopeRef);
       if (same.length === 0) continue;
@@ -214,22 +220,26 @@ export class BudgetEngine {
           )
             best.set(row.requestId, row);
       for (const row of best.values())
-        await db.insert(budgetReservations).values({ ...row, id: randomUUID(), budgetId: heir.id });
+        writes.push(db.insert(budgetReservations).values({ ...row, id: randomUUID(), budgetId: heir.id }));
     }
+    return writes;
   }
 
   /**
    * After the rules change, re-reserves what requests in flight may still cost under each rule
    * that applies to them, so a rule replaced under a new id still sees their spending.
    */
-  private async reserveInFlight(): Promise<void> {
+  private reserveInFlight(rules: BudgetRule[]): Write[] {
     const { db } = this.options;
     const now = this.now();
+    const writes: Write[] = [];
     for (const [requestId, attempts] of this.estimates) {
-      await db
-        .delete(budgetReservations)
-        .where(and(eq(budgetReservations.requestId, requestId), eq(budgetReservations.status, "open")));
-      for (const rule of this.rules) {
+      writes.push(
+        db
+          .delete(budgetReservations)
+          .where(and(eq(budgetReservations.requestId, requestId), eq(budgetReservations.status, "open"))),
+      );
+      for (const rule of rules) {
         let micros = 0;
         for (const a of attempts.values())
           if (this.applies(rule, a.provider, a.virtualModel)) {
@@ -238,16 +248,19 @@ export class BudgetEngine {
             a.reserved = true;
           }
         if (micros > 0)
-          await db.insert(budgetReservations).values({
-            id: randomUUID(),
-            budgetId: rule.id,
-            requestId,
-            reservedMicros: micros,
-            status: "open",
-            createdAt: now,
-          });
+          writes.push(
+            db.insert(budgetReservations).values({
+              id: randomUUID(),
+              budgetId: rule.id,
+              requestId,
+              reservedMicros: micros,
+              status: "open",
+              createdAt: now,
+            }),
+          );
       }
     }
+    return writes;
   }
 
   async states(): Promise<BudgetState[]> {
