@@ -1,5 +1,7 @@
+import type { UsageRow } from "@openmesh/core";
 import type {
-  Budget,
+  BudgetRule,
+  BudgetState,
   CatalogModel,
   DesktopClient,
   DesktopCommands,
@@ -22,6 +24,35 @@ export function previewClient(): DesktopClient {
     savedMicros: 2400,
     attempts: [{ provider: "Ignis", model: "Qwen3 4B", outcome: "ok", latencyMs: 684 }],
   };
+  const toRow = (record: RouteRecord): UsageRow => ({
+    requestId: record.id,
+    createdAt: record.at,
+    client: "api",
+    virtualModel: record.model,
+    effort: record.effort,
+    intent: "chat",
+    status: record.status,
+    ...(record.provider && { finalProvider: record.provider }),
+    ...(record.realModel && { finalModel: record.realModel }),
+    tokensIn: 900,
+    tokensOut: 300,
+    latencyMs: record.latencyMs,
+    attemptsCount: 1,
+    costMicros: record.costMicros ?? 0,
+    savedMicros: record.savedMicros ?? 0,
+    attempts: [
+      {
+        seq: 1,
+        provider: record.provider ?? "",
+        model: record.realModel ?? "",
+        outcome: "ok",
+        latencyMs: record.latencyMs,
+        tokensIn: 900,
+        tokensOut: 300,
+        costMicros: record.costMicros ?? 0,
+      },
+    ],
+  });
   const usage = [
     latest,
     {
@@ -105,7 +136,8 @@ export function previewClient(): DesktopClient {
       engine: "Vulkan",
     },
     inspector: true,
-    license: "inactive",
+    license: "active",
+    noTraining: false,
   };
   const catalog: CatalogModel[] = [
     {
@@ -142,12 +174,31 @@ export function previewClient(): DesktopClient {
     },
     { id: "ollama/qwen3:4b", name: "Qwen3 4B", source: "local", installed: false },
   ];
-  let budget: Budget = {
-    limitMicros: 10_000_000,
-    usedMicros: 3_720_000,
-    period: "month",
-    action: "downgrade",
+  let budgets: BudgetState[] = [
+    {
+      id: "monthly-total",
+      scope: "global",
+      period: "month",
+      limitMicros: 10_000_000,
+      currency: "USD",
+      action: "downgrade",
+      alertThresholds: [50, 80, 100],
+      enabled: true,
+      periodStart: now - 3 * 86_400_000,
+      spentMicros: 8_420_000,
+      reservedMicros: 0,
+      alerted: [50, 80],
+    },
+  ];
+  const saveBudgets = (rules: BudgetRule[]) => {
+    if (rules.some((rule) => rule.limitMicros <= 0)) throw "invalid";
+    budgets = rules.map((rule) => {
+      const old = budgets.find((item) => item.id === rule.id);
+      return { ...rule, spentMicros: old?.spentMicros ?? 0, reservedMicros: 0, alerted: old?.alerted ?? [] };
+    });
+    return structuredClone(budgets);
   };
+  const rows = () => usage.map(toRow);
   type PreviewHandlers = {
     [K in keyof DesktopCommands]: (input: DesktopCommands[K]["input"]) => DesktopCommands[K]["output"];
   };
@@ -201,13 +252,34 @@ export function previewClient(): DesktopClient {
     revoke_local_key() {
       state.hasLocalKey = false;
     },
-    usage: () => ({ records: structuredClone(usage), usdToBrl: 5 }),
-    budget: () => ({ ...budget }),
-    save_budget(values) {
-      budget = values;
+    usage: ({ from = 0 }) => ({ data: rows().filter((row) => row.createdAt >= from) }),
+    usage_summary({ groupBy, from = 0 }) {
+      const data = rows().filter((row) => row.createdAt >= from);
+      const sum = (key: "tokensIn" | "tokensOut" | "costMicros" | "savedMicros") =>
+        data.reduce((total, row) => total + row[key], 0);
+      return {
+        groupBy,
+        totals: {
+          requests: data.length,
+          failed: data.filter((row) => row.status !== "ok").length,
+          tokensIn: sum("tokensIn"),
+          tokensOut: sum("tokensOut"),
+          costMicros: sum("costMicros"),
+          savedMicros: sum("savedMicros"),
+        },
+        groups: [],
+        fx: { usdToBrl: 5, fetchedAt: now },
+      };
     },
+    budgets: () => structuredClone(budgets),
+    save_budgets: saveBudgets,
     activate_license({ license }) {
-      if (license.trim()) state.license = "active";
+      if (!license.trim()) throw "licenseInvalid";
+      state.license = "active";
+      return { state: "active", plan: "pro" };
+    },
+    set_privacy({ noTraining }) {
+      state.noTraining = noTraining;
     },
     check_update: () => null,
     install_update() {},

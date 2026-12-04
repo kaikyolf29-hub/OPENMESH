@@ -155,14 +155,25 @@
     },
     "budget": {
       "action": "Ao atingir o limite",
+      "add": "Adicionar limite",
+      "currency": "Moeda",
       "daily": "Diário",
       "downgrade": "Mudar para Mesh Go",
-      "limit": "Limite em USD",
+      "empty": "Nenhum limite de gastos ainda. Pedidos pagos rodam sem teto.",
+      "enabled": "Limite ligado",
+      "limit": "Limite",
       "monthly": "Mensal",
       "period": "Período",
+      "scope": "Vale para",
+      "scopeGlobal": "Todos os pedidos pagos",
+      "scopeProvider": "Um provedor",
+      "scopeRequest": "Cada pedido",
+      "scopeVirtualModel": "Uma linha de modelos",
       "stop": "Parar requisições pagas",
+      "target": "Qual",
       "threshold": "Você já usou pelo menos {threshold}% deste limite.",
-      "used": "{amount} consumidos"
+      "used": "{amount} consumidos",
+      "usedOf": "{amount} de {limit} consumidos"
     },
     "catalog": {
       "commercial": "Só uso comercial",
@@ -173,6 +184,7 @@
       "local": "Neste computador",
       "modelSearch": "Busque modelos ou cole a URL de um repositório do Hugging Face",
       "noTraining": "Só provedores que não treinam com meus dados",
+      "noTrainingHint": "Ligado, os pedidos pulam todo provedor que treina com seus dados ou não informa.",
       "notCommercial": "Uso não comercial",
       "selectFile": "Ver arquivos",
       "source": "Catálogo Ignis",
@@ -228,9 +240,15 @@
       "vram": "VRAM"
     },
     "error": {
+      "activationLimit": "Esta licença não tem mais ativações livres.",
       "credentialEndpoint": "Informe uma nova chave ao trocar o provedor ou o endereço.",
       "engine": "Inicie o motor local e tente novamente.",
       "invalid": "Confira os campos e escolha uma opção de roteamento válida.",
+      "licenseInvalid": "O código de licença não foi aceito.",
+      "licenseRevoked": "Esta licença foi revogada.",
+      "licenseUnreachable": "Não foi possível falar com o servidor de licenças. Confira a conexão e tente de novo.",
+      "proRequired": "Ative uma licença Pro para usar isto.",
+      "proUnavailable": "Os recursos Pro não estão disponíveis nesta versão.",
       "settings": "Não foi possível salvar as configurações locais.",
       "update": "O OpenMesh não conseguiu verificar ou instalar a atualização.",
       "vault": "O OpenMesh não conseguiu acessar o cofre do sistema."
@@ -250,7 +268,11 @@
       "activation": "Ativação de licença",
       "active": "Licença Pro ativa",
       "code": "Código de licença",
+      "expired": "A licença Pro expirou.",
       "inactive": "Sem licença ativa",
+      "invalid": "Não foi possível verificar a licença salva neste dispositivo.",
+      "required": "O histórico e a Trava de Gastos precisam de uma licença Pro ativa. Ative em Configurações.",
+      "revoked": "Esta licença Pro foi revogada.",
       "unavailable": "A ativação de licença aguarda a conexão com o serviço Pro."
     },
     "nav": {

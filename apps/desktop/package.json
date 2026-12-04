@@ -24,6 +24,7 @@
   },
   "devDependencies": {
     "@openmesh/core": "workspace:*",
+    "@openmesh/pro-features": "workspace:*",
     "@playwright/test": "1.63.0",
     "@tauri-apps/cli": "^2.13.0",
     "@types/react": "^19.3.3",
