@@ -22,6 +22,8 @@ function errorKey(reason: unknown): string {
   return "generic";
 }
 
+const MODEL_KEYS: Record<string, string> = { "mesh-go": "go", "mesh-pro": "pro", "kanata-3.1": "kanata" };
+
 /** Navigates inside the single-page site without reloading. */
 function go(path: string) {
   history.pushState(null, "", path);
@@ -85,7 +87,7 @@ export function Site() {
 
 function Landing() {
   const { t } = useTranslation();
-  const lines = ["go", "pro", "s1"] as const;
+  const lines = ["go", "pro", "kanata"] as const;
   return (
     <>
       <section className="site-hero">
@@ -225,7 +227,7 @@ function SyncedPanel({ synced }: { synced: Synced | undefined }) {
         <ul className="site-list">
           {Object.entries(data.profiles ?? {}).map(([id, profile]) => (
             <li key={id}>
-              <strong>{t(`virtualModel.${id.replace("mesh-", "")}.name`, { defaultValue: id })}</strong>{" "}
+              <strong>{MODEL_KEYS[id] ? t(`virtualModel.${MODEL_KEYS[id]}.name`) : id}</strong>{" "}
               {t("web.account.profile", {
                 mode: t(`ui.profile.${profile.mode}`),
                 effort: t(`effort.${profile.defaultEffort}.label`),
