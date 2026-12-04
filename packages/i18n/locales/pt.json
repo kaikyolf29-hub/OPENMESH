@@ -171,6 +171,7 @@
       "loading": "Carregando…",
       "offline": "Desconectado",
       "online": "Conectado",
+      "paidUnavailable": "A Trava de Gastos precisa estar ativa para enviar requisições pagas.",
       "saved": "Alterações salvas",
       "status": "Status",
       "unavailable": "Requer o serviço do Inspetor Pro.",

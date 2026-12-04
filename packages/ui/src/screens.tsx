@@ -78,6 +78,9 @@ export function ProvidersPage({ data, client, act }: PageProps) {
     <div className="mesh-stack">
       <section className="mesh-panel">
         <h2>{t("ui.nav.providers")}</h2>
+        {!data.inspector && data.providers.some((provider) => provider.tier === "paid") && (
+          <p>{t("ui.common.paidUnavailable")}</p>
+        )}
         <ul className="mesh-record-list">
           {data.providers.map((row) => (
             <li key={row.id}>
@@ -477,6 +480,25 @@ export function CatalogPage({ data, client, act, openProviders }: PageProps & { 
       active = false;
     };
   }, [client, source, query]);
+  const downloading = models.some((model) => model.downloading === true && !model.installed);
+  useEffect(() => {
+    if (!downloading) return;
+    let active = true;
+    const timer = setInterval(() => {
+      void client
+        .run("list_catalog", { source, search: query })
+        .then((updated) => {
+          if (active) setModels(updated);
+        })
+        .catch(() => {
+          if (active) setError(true);
+        });
+    }, 4000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [client, downloading, query, source]);
   const visible = models.filter((model) => !commercial || model.commercialUse === true);
   return (
     <div className="mesh-stack">

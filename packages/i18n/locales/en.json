@@ -171,6 +171,7 @@
       "loading": "Loading…",
       "offline": "Offline",
       "online": "Online",
+      "paidUnavailable": "Paid requests require the spending-cap service.",
       "saved": "Changes saved",
       "status": "Status",
       "unavailable": "Requires the Pro Inspector service.",

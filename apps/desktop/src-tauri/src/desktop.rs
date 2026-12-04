@@ -292,6 +292,12 @@ impl Desktop {
         if port == 0 {
             return Err("invalid");
         }
+        if matches!(action, ServerAction::Start)
+            && port == self.settings.port
+            && self.core.as_mut().is_some_and(Sidecar::online)
+        {
+            return Ok(());
+        }
         let old = self.settings.clone();
         let mut next = old.clone();
         next.port = port;
