@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { InspectorEvent, ProInspector } from "../src/contracts/index.js";
+import type { InspectorEvent, InspectorStatus, ProInspector } from "../src/contracts/index.js";
 import { silentLogger } from "../src/logging/index.js";
 import { type RunningServer, startServer } from "../src/server/index.js";
 import { makeConfig, mockAdapter, textChunks } from "./helpers.js";
@@ -86,12 +86,9 @@ describe("Inspector API", () => {
   it("reports status with health, latency and data policy", async () => {
     const s = await start();
     await chat(s);
-    const status = await (await fetch(`${s.url}/openmesh/status`)).json();
+    const status = (await (await fetch(`${s.url}/openmesh/status`)).json()) as InspectorStatus;
     expect(status).toMatchObject({ name: "OpenMesh", pro: false, privacy: { noTraining: false } });
-    const byId = Object.fromEntries((status.providers as { id: string }[]).map((p) => [p.id, p])) as Record<
-      string,
-      { health: string; label?: string; latencyMs?: number; circuit: { state: string } }
-    >;
+    const byId = Object.fromEntries(status.providers.map((p) => [p.id, p]));
     expect(byId["groq-main"]).toMatchObject({
       label: "Groq",
       health: "online",
@@ -172,7 +169,7 @@ describe("Inspector API", () => {
       body: JSON.stringify({ key: "x" }),
     });
     expect(activate.status).toBe(402);
-    const status = await (await fetch(`${s.url}/openmesh/status`)).json();
+    const status = (await (await fetch(`${s.url}/openmesh/status`)).json()) as InspectorStatus;
     expect(status.pro).toBe(true);
   });
 });
