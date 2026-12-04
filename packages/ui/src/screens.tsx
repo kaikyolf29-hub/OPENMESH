@@ -1,6 +1,7 @@
-import { ArrowDown, ArrowUp, Copy, Link2, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Copy, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { toggleChoice } from "./choices.js";
 import type { PageProps } from "./dashboard.js";
 import {
   type Budget,
@@ -34,6 +35,11 @@ const providerNames = [
   "higgsfield",
   "runway",
 ];
+const modelNames: Record<ModelId, string> = {
+  "mesh-go": "virtualModel.go.name",
+  "mesh-pro": "virtualModel.pro.name",
+  "mesh-s1": "virtualModel.s1.name",
+};
 const emptyProfile: RouteProfile = { mode: "auto", defaultEffort: "balanced", candidates: [] };
 const get = (data: FormData, field: string) => String(data.get(field) ?? "").trim();
 const editableProfile = (profile: RouteProfile) => ({
@@ -77,7 +83,7 @@ export function ProvidersPage({ data, client, act }: PageProps) {
   return (
     <div className="mesh-stack">
       <section className="mesh-panel">
-        <h2>{t("ui.nav.providers")}</h2>
+        <h2 className="mesh-visually-hidden">{t("ui.nav.providers")}</h2>
         {!data.inspector && data.providers.some((provider) => provider.tier === "paid") && (
           <p>{t("ui.common.paidUnavailable")}</p>
         )}
@@ -112,6 +118,7 @@ export function ProvidersPage({ data, client, act }: PageProps) {
             </li>
           ))}
         </ul>
+        <h3 className="mesh-subhead">{editing ? editing.label || editing.id : t("ui.action.add")}</h3>
         <form className="mesh-form" key={editing?.id ?? "new"} onSubmit={(event) => void save(event)}>
           <label>
             {t("ui.provider.id")}
@@ -255,7 +262,7 @@ function ProfileEditor({ data, client, act }: PageProps) {
           >
             {modelIds.map((model) => (
               <option key={model} value={model}>
-                {model}
+                {t(modelNames[model])}
               </option>
             ))}
           </select>
@@ -331,104 +338,118 @@ function ProfileEditor({ data, client, act }: PageProps) {
         </div>
       ) : (
         <div className="mesh-stack">
-          {profile.candidates.map((candidate, index) => (
-            <div className="mesh-grid-row" key={candidate.key}>
-              <select
-                aria-label={t("ui.overview.provider")}
-                value={candidate.credential}
-                onChange={(event) => change(index, { credential: event.target.value })}
+          <ol className="mesh-candidates">
+            {profile.candidates.map((candidate, index) => (
+              <li
+                className={candidate.enabled ? "mesh-candidate" : "mesh-candidate is-off"}
+                key={candidate.key}
               >
-                <option value="">{t("ui.profile.selectProvider")}</option>
-                {providers}
-              </select>
-              <input
-                aria-label={t("ui.profile.candidate")}
-                value={candidate.model}
-                onChange={(event) => change(index, { model: event.target.value })}
-              />
-              <select
-                aria-label={t("ui.profile.intent")}
-                multiple
-                value={candidate.intents ?? []}
-                onChange={(event) =>
-                  change(index, {
-                    intents: Array.from(
-                      event.target.selectedOptions,
-                      (option) => option.value as (typeof intents)[number],
-                    ),
-                  })
-                }
-              >
-                {intents.map((intent) => (
-                  <option key={intent} value={intent}>
-                    {t(`ui.intent.${intent === "long_context" ? "longContext" : intent}`)}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label={t("ui.overview.effort")}
-                multiple
-                value={candidate.efforts ?? []}
-                onChange={(event) =>
-                  change(index, {
-                    efforts: Array.from(
-                      event.target.selectedOptions,
-                      (option) => option.value as (typeof efforts)[number],
-                    ),
-                  })
-                }
-              >
-                {efforts.map((effort) => (
-                  <option key={effort} value={effort}>
-                    {t(`effort.${effort}.label`)}
-                  </option>
-                ))}
-              </select>
-              <label className="mesh-switch">
-                <input
-                  type="checkbox"
-                  checked={candidate.enabled}
-                  onChange={(event) => change(index, { enabled: event.target.checked })}
-                />
-                <span>{t("ui.profile.enabled")}</span>
-              </label>
-              <div className="mesh-actions">
-                <button
-                  type="button"
-                  aria-label={t("ui.action.moveUp")}
-                  className="mesh-icon-button"
-                  disabled={index === 0}
-                  onClick={() => move(index, index - 1)}
-                >
-                  <ArrowUp size={15} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  aria-label={t("ui.action.moveDown")}
-                  className="mesh-icon-button"
-                  disabled={index + 1 === profile.candidates.length}
-                  onClick={() => move(index, index + 1)}
-                >
-                  <ArrowDown size={15} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  aria-label={t("ui.action.remove")}
-                  className="mesh-icon-button"
-                  onClick={() =>
-                    setProfile({
-                      ...profile,
-                      candidates: profile.candidates.filter((_, position) => position !== index),
-                    })
-                  }
-                >
-                  <Trash2 size={15} aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-          ))}
+                <span className="mesh-candidate-rank" aria-hidden="true">
+                  {index + 1}
+                </span>
+                <div className="mesh-candidate-main">
+                  <div className="mesh-candidate-fields">
+                    <select
+                      aria-label={t("ui.overview.provider")}
+                      value={candidate.credential}
+                      onChange={(event) => change(index, { credential: event.target.value })}
+                    >
+                      <option value="">{t("ui.profile.selectProvider")}</option>
+                      {providers}
+                    </select>
+                    <input
+                      aria-label={t("ui.profile.candidate")}
+                      placeholder={t("ui.profile.candidate")}
+                      value={candidate.model}
+                      onChange={(event) => change(index, { model: event.target.value })}
+                    />
+                  </div>
+                  <fieldset className="mesh-chips">
+                    <legend>{t("ui.profile.intent")}</legend>
+                    {intents.map((intent) => (
+                      <label key={intent} className="mesh-chip-toggle">
+                        <input
+                          type="checkbox"
+                          checked={candidate.intents?.includes(intent) ?? false}
+                          onChange={(event) =>
+                            change(index, {
+                              intents: toggleChoice(candidate.intents, intent, event.target.checked, intents),
+                            })
+                          }
+                        />
+                        {t(`ui.intent.${intent === "long_context" ? "longContext" : intent}`)}
+                      </label>
+                    ))}
+                  </fieldset>
+                  <fieldset className="mesh-chips">
+                    <legend>{t("ui.overview.effort")}</legend>
+                    {efforts.map((effort) => (
+                      <label key={effort} className="mesh-chip-toggle">
+                        <input
+                          type="checkbox"
+                          checked={candidate.efforts?.includes(effort) ?? false}
+                          onChange={(event) =>
+                            change(index, {
+                              efforts: toggleChoice(candidate.efforts, effort, event.target.checked, efforts),
+                            })
+                          }
+                        />
+                        {t(`effort.${effort}.label`)}
+                      </label>
+                    ))}
+                  </fieldset>
+                </div>
+                <div className="mesh-candidate-side">
+                  <label className="mesh-switch">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-checked={candidate.enabled}
+                      checked={candidate.enabled}
+                      onChange={(event) => change(index, { enabled: event.target.checked })}
+                    />
+                    <span>{t("ui.profile.enabled")}</span>
+                  </label>
+                  <div className="mesh-actions">
+                    <button
+                      type="button"
+                      aria-label={t("ui.action.moveUp")}
+                      className="mesh-icon-button"
+                      disabled={index === 0}
+                      onClick={() => move(index, index - 1)}
+                    >
+                      <ArrowUp size={16} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t("ui.action.moveDown")}
+                      className="mesh-icon-button"
+                      disabled={index + 1 === profile.candidates.length}
+                      onClick={() => move(index, index + 1)}
+                    >
+                      <ArrowDown size={16} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t("ui.action.remove")}
+                      className="mesh-icon-button"
+                      onClick={() =>
+                        setProfile({
+                          ...profile,
+                          candidates: profile.candidates.filter((_, position) => position !== index),
+                        })
+                      }
+                    >
+                      <Trash2 size={16} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ol>
           <button
             type="button"
+            className="mesh-add"
             onClick={() =>
               setProfile({
                 ...profile,
@@ -439,28 +460,31 @@ function ProfileEditor({ data, client, act }: PageProps) {
               })
             }
           >
+            <Plus size={16} aria-hidden="true" />
             {t("ui.profile.add")}
           </button>
         </div>
       )}
-      <button
-        type="button"
-        className="mesh-primary"
-        disabled={!canSave}
-        onClick={() =>
-          void act(() =>
-            client.run("save_profile", {
-              id,
-              profile: {
-                ...profile,
-                candidates: profile.candidates.map(({ key: _, ...candidate }) => candidate),
-              },
-            }),
-          )
-        }
-      >
-        {t("ui.action.save")}
-      </button>
+      <div className="mesh-panel-foot">
+        <button
+          type="button"
+          className="mesh-primary"
+          disabled={!canSave}
+          onClick={() =>
+            void act(() =>
+              client.run("save_profile", {
+                id,
+                profile: {
+                  ...profile,
+                  candidates: profile.candidates.map(({ key: _, ...candidate }) => candidate),
+                },
+              }),
+            )
+          }
+        >
+          {t("ui.action.save")}
+        </button>
+      </div>
     </section>
   );
 }
@@ -517,7 +541,7 @@ export function CatalogPage({ data, client, act, openProviders }: PageProps & { 
   return (
     <div className="mesh-stack">
       <section className="mesh-panel">
-        <h2>{t("ui.nav.catalog")}</h2>
+        <h2 className="mesh-visually-hidden">{t("ui.nav.catalog")}</h2>
         <form
           className="mesh-toolbar"
           onSubmit={(event) => {
@@ -561,10 +585,8 @@ export function CatalogPage({ data, client, act, openProviders }: PageProps & { 
             {visible.map((model) => (
               <li key={`${model.id}/${model.detail ?? ""}`}>
                 <span>{model.name}</span>
-                <small>
-                  {model.license ?? t("ui.catalog.unknownLicense")}
-                  {model.commercialUse === false ? ` · ${t("ui.catalog.notCommercial")}` : ""}
-                </small>
+                <small>{model.license ?? t("ui.catalog.unknownLicense")}</small>
+                {model.commercialUse === false && <small>{t("ui.catalog.notCommercial")}</small>}
                 {model.installed || model.downloading ? (
                   <span className="mesh-chip">
                     {t(model.installed ? "ui.catalog.installed" : "ui.catalog.downloadRequested")}
@@ -847,7 +869,7 @@ export function BudgetPage({ data, client, act }: PageProps) {
   );
   return (
     <section className="mesh-panel mesh-stack">
-      <strong>{t("ui.budget.used", { amount: formatted })}</strong>
+      <strong className="mesh-budget-total">{t("ui.budget.used", { amount: formatted })}</strong>
       {level && (
         <p className="mesh-budget-alert" role="status">
           {t("ui.budget.threshold", { threshold: level })}
@@ -946,10 +968,7 @@ export function ConnectPage({ data, client, act }: PageProps) {
   return (
     <div className="mesh-stack">
       <section className="mesh-panel">
-        <div className="mesh-section-title">
-          <h2>{t(`ui.connect.${data.hasLocalKey ? "keyActive" : "keyNone"}`)}</h2>
-          <Link2 size={20} aria-hidden="true" />
-        </div>
+        <h2>{t(`ui.connect.${data.hasLocalKey ? "keyActive" : "keyNone"}`)}</h2>
         {!key && (
           <div className="mesh-actions">
             <button
@@ -1008,29 +1027,31 @@ export function ConnectPage({ data, client, act }: PageProps) {
             </dd>
           </div>
         </dl>
-        <label>
-          {t("ui.connect.client")}
-          <select
-            value={selected}
-            onChange={(event) => {
-              setSelected(event.target.value);
-              setCopied(false);
-            }}
-          >
-            {Object.keys(snippets).map((name) => (
-              <option key={name} value={name}>
-                {t(`ui.connect.${name}`)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <pre className="mesh-code">
-          <code>{snippets[selected]}</code>
-        </pre>
-        <button type="button" onClick={() => copy(snippets[selected] ?? "")}>
-          <Copy size={17} aria-hidden="true" />
-          {t(copied ? "ui.connect.copied" : "ui.action.copy")}
-        </button>
+        <fieldset className="mesh-segmented">
+          <legend className="mesh-visually-hidden">{t("ui.connect.client")}</legend>
+          {Object.keys(snippets).map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={selected === name}
+              onClick={() => {
+                setSelected(name);
+                setCopied(false);
+              }}
+            >
+              {t(`ui.connect.${name}`)}
+            </button>
+          ))}
+        </fieldset>
+        <div className="mesh-codeblock">
+          <button type="button" className="mesh-copy" onClick={() => copy(snippets[selected] ?? "")}>
+            {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+            {t(copied ? "ui.connect.copied" : "ui.action.copy")}
+          </button>
+          <pre className="mesh-code">
+            <code>{snippets[selected]}</code>
+          </pre>
+        </div>
       </section>
     </div>
   );
