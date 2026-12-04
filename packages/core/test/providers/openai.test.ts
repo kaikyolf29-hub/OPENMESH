@@ -10,6 +10,7 @@ import {
   readOpenAIRateLimitHeaders,
   toOpenAIChatBody,
 } from "../../src/providers/index.js";
+import { chatCompletionBodySchema, toRouteRequest } from "../../src/server/index.js";
 import { sseResponse } from "../helpers.js";
 import { collectChunks, conversation, cred, fixture } from "./fixtures.js";
 
@@ -218,5 +219,24 @@ describe("rate-limit headers and SSE parsing", () => {
     for await (const e of parseSse(sseResponse(text, {}, 1).body as ReadableStream<Uint8Array>))
       events.push(e);
     expect(events).toEqual([{ event: "a", data: "one\ntwo" }, { data: "three" }]);
+  });
+});
+
+describe("structured output settings", () => {
+  it("keeps the client's json_schema name and strict flag through the server and the wire body", () => {
+    const body = chatCompletionBodySchema.parse({
+      model: "modal-m1.0-pro",
+      messages: [{ role: "user", content: "hi" }],
+      response_format: {
+        type: "json_schema",
+        json_schema: { name: "person", strict: true, schema: { type: "object" } },
+      },
+    });
+    const routed = toRouteRequest(body);
+    const wire = toOpenAIChatBody({ ...routed, model: "gpt-x" });
+    expect(wire.response_format).toEqual({
+      type: "json_schema",
+      json_schema: { name: "person", strict: true, schema: { type: "object" } },
+    });
   });
 });

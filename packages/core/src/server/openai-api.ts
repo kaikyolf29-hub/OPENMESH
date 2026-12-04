@@ -81,7 +81,13 @@ export const chatCompletionBodySchema = z
         z.object({ type: z.literal("json_object") }),
         z.object({
           type: z.literal("json_schema"),
-          json_schema: z.object({ name: z.string().optional(), schema: z.unknown().optional() }),
+          json_schema: z
+            .object({
+              name: z.string().optional(),
+              schema: z.unknown().optional(),
+              strict: z.boolean().nullish(),
+            })
+            .loose(),
         }),
       ])
       .optional(),
@@ -123,6 +129,9 @@ export function toRouteRequest(body: ChatCompletionBody): RouteRequest {
   for (const key of PASS_THROUGH) {
     if (body[key] !== undefined) extra[key] = body[key];
   }
+  // The normalized contract only carries the schema; OpenAI-format providers also get the client's
+  // name/strict/description back from the original (see toOpenAIChatBody).
+  if (body.response_format?.type === "json_schema") extra.response_format = body.response_format;
   if (Object.keys(extra).length > 0) req.extra = extra;
   return req;
 }

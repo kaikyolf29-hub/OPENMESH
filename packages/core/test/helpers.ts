@@ -10,7 +10,7 @@ import { classifyCommonError, ProviderHttpError } from "../src/providers/shared/
 
 /** One scripted call: an HTTP failure before streaming, a list of chunks, or chunks then a failure. */
 export type Step =
-  | { fail: number; headers?: Record<string, string>; body?: string }
+  | { fail: number; headers?: Record<string, string>; body?: string; delayMs?: number }
   | { chunks: NormalizedChunk[]; failAfter?: number; delayMs?: number }
   | { hang: true };
 
@@ -52,6 +52,7 @@ export function mockAdapter(
       cursor.set(req.model, i + 1);
       const step = steps[Math.min(i, steps.length - 1)] as Step;
       if ("fail" in step) {
+        if (step.delayMs) await new Promise((r) => setTimeout(r, step.delayMs));
         throw new ProviderHttpError(step.fail, step.body ?? "", new Headers(step.headers ?? {}));
       }
       if ("hang" in step) {

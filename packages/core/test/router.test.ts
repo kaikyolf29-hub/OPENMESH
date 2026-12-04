@@ -459,6 +459,28 @@ describe("router cancellation and timeouts", () => {
     expect(end?.type === "end" && end.record.attempts[0]?.outcome).toBe("timeout");
   });
 
+  it("rechecks the credential after waiting for a concurrency slot", async () => {
+    const single = makeConfig({
+      credentials: [{ id: "a", provider: "mock", tier: "free" }],
+      profiles: { "modal-m1.0-pro": { candidates: [{ credential: "a", model: "m-a" }] } },
+    });
+    const adapter = mockAdapter("mock", {
+      "m-a": [{ fail: 429, headers: { "retry-after": "60" }, delayMs: 20 }, { chunks: textChunks("late") }],
+    });
+    const router = routerWith(adapter, single, { concurrencyFor: () => 1 });
+    const run = () =>
+      collect(router.route({ virtualModel: "modal-m1.0-pro", request: ask, effort: "balanced" })).catch(
+        (e: unknown) => e,
+      );
+    const [first, second] = await Promise.all([run(), run()]);
+    expect(first).toMatchObject({ code: "all_failed" });
+    expect(second).toBeInstanceOf(RouterError);
+    // Only the first request reached the provider; the queued one saw the exhausted quota.
+    expect(adapter.calls).toHaveLength(1);
+    expect(router.quota.isExhausted("a")).toBe(true);
+    expect(router.limiter.inFlight("a")).toBe(0);
+  });
+
   it("stops when the client aborts", async () => {
     const adapter = mockAdapter("mock", { "m-a": [{ hang: true }] });
     const router = routerWith(adapter);

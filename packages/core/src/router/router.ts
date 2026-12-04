@@ -86,6 +86,13 @@ class AttemptTimeout extends Error {
   override readonly name = "TimeoutError";
 }
 
+/** The credential became unavailable while the attempt waited for a concurrency slot. */
+class CredentialUnavailable extends Error {
+  constructor(readonly failure: ProviderFailure) {
+    super("credential unavailable");
+  }
+}
+
 /** Reasoning default by effort: instant answers directly, deep/max think. */
 function reasoningFor(effort: Effort): boolean | undefined {
   if (effort === "instant") return false;
@@ -532,6 +539,16 @@ export class Router {
         // addEventListener never fires for a signal that is already aborted.
         if (args.input.signal?.aborted) throw args.input.signal.reason ?? new Error("aborted");
         release = await this.limiter.acquire(credential.id, controller.signal);
+        // Another request may have hit a rate limit or tripped the circuit while this one queued.
+        if (this.quota.isExhausted(credential.id)) {
+          const until = this.quota.availableAt(credential.id);
+          const failure: ProviderFailure = { kind: "rate_limit", code: "quota_exhausted" };
+          if (until !== undefined) failure.retryAfterMs = Math.max(0, until - this.clock.now());
+          throw new CredentialUnavailable(failure);
+        }
+        if (this.breaker.state(credential.id) === "open") {
+          throw new CredentialUnavailable({ kind: "unavailable", code: "circuit_open" });
+        }
         iterator = adapter.chat(request, credential, controller.signal)[Symbol.asyncIterator]();
         while (true) {
           const next = await iterator.next();
@@ -565,6 +582,13 @@ export class Router {
         record("ok");
         return { ok: true, finalCandidate: candidate };
       } catch (err) {
+        if (err instanceof CredentialUnavailable) {
+          // Nothing reached the provider: give the circuit slot back without counting a failure.
+          this.breaker.release(credential.id);
+          settled = true;
+          record(err.failure.kind, err.failure);
+          return { ok: false, failure: err.failure, streamed, cancelled: false };
+        }
         const cancelled = args.input.signal?.aborted === true;
         const failure = this.classifyFailure(adapter, err, timedOut && !gotFirst, cancelled);
         if (cancelled || failure.kind === "cancelled") this.breaker.release(credential.id);

@@ -69,7 +69,10 @@ export interface OpenAIChatBody {
   response_format?:
     | { type: "text" }
     | { type: "json_object" }
-    | { type: "json_schema"; json_schema: { name: string; schema?: unknown; strict?: boolean } };
+    | {
+        type: "json_schema";
+        json_schema: { name: string; schema?: unknown; strict?: boolean; description?: string };
+      };
   reasoning_effort?: string;
   [extra: string]: unknown;
 }
@@ -178,11 +181,19 @@ export function toOpenAIChatBody(req: NormalizedChatRequest, options: ToWireOpti
   if (req.temperature !== undefined) body.temperature = req.temperature;
   if (req.topP !== undefined) body.top_p = req.topP;
   if (req.stop?.length) body.stop = req.stop;
-  if (req.responseFormat) {
-    body.response_format =
-      req.responseFormat.type === "json_schema"
-        ? { type: "json_schema", json_schema: { name: "response", schema: req.responseFormat.schema } }
-        : req.responseFormat;
+  if (req.responseFormat?.type === "json_schema") {
+    // Keep what the client asked for (name, strict, description) when the request came in OpenAI format.
+    const original = (req.extra?.response_format as { json_schema?: Record<string, unknown> } | undefined)
+      ?.json_schema;
+    const jsonSchema: { name: string; schema?: unknown; strict?: boolean; description?: string } = {
+      name: typeof original?.name === "string" ? original.name : "response",
+      schema: req.responseFormat.schema,
+    };
+    if (typeof original?.strict === "boolean") jsonSchema.strict = original.strict;
+    if (typeof original?.description === "string") jsonSchema.description = original.description;
+    body.response_format = { type: "json_schema", json_schema: jsonSchema };
+  } else if (req.responseFormat) {
+    body.response_format = req.responseFormat;
   }
   return body;
 }
