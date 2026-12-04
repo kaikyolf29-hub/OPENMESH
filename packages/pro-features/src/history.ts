@@ -158,58 +158,74 @@ export class HistoryStore {
       : { data };
   }
 
+  /**
+   * Totals per day, month, virtual model or provider. By provider, spend and tokens come from the
+   * attempts, so a request that failed over is split between the providers it used (as the
+   * provider spending cap counts it); `none` holds requests that never reached one (blocked).
+   */
   async summary(query: UsageSummaryQuery): Promise<Omit<UsageSummary, "fx">> {
     const offsetSeconds = (query.tzOffsetMinutes ?? 0) * 60;
     const local = sql`(${requests.createdAt} / 1000) + ${offsetSeconds}`;
-    const key: SQL<string> = {
-      day: sql<string>`strftime('%Y-%m-%d', ${local}, 'unixepoch')`,
-      month: sql<string>`strftime('%Y-%m', ${local}, 'unixepoch')`,
-      provider: sql<string>`coalesce(${requests.finalProvider}, 'none')`,
-      virtual_model: sql<string>`${requests.virtualModelId}`,
-    }[query.groupBy];
     const where: SQL[] = [];
     if (query.from !== undefined) where.push(gte(requests.createdAt, query.from));
     if (query.to !== undefined) where.push(lt(requests.createdAt, query.to));
-    const totalsOf = {
+    const requestTotals = {
       requests: sql<number>`count(*)`.mapWith(Number),
-      failed: sql<number>`sum(case when ${requests.status} = 'failed' then 1 else 0 end)`.mapWith(Number),
+      failed:
+        sql<number>`coalesce(sum(case when ${requests.status} = 'failed' then 1 else 0 end), 0)`.mapWith(
+          Number,
+        ),
       tokensIn: sql<number>`coalesce(sum(${requests.tokensIn}), 0)`.mapWith(Number),
       tokensOut: sql<number>`coalesce(sum(${requests.tokensOut}), 0)`.mapWith(Number),
       costMicros: sql<number>`coalesce(sum(${requests.costMicros}), 0)`.mapWith(Number),
       savedMicros: sql<number>`coalesce(sum(${requests.savedMicros}), 0)`.mapWith(Number),
     };
-    const groups = await this.db
-      .select({ key: key.mapWith(String), ...totalsOf })
-      .from(requests)
-      .where(where.length ? and(...where) : undefined)
-      .groupBy(key)
-      .orderBy(key);
-    const totals: UsageTotals = {
-      requests: 0,
-      failed: 0,
-      tokensIn: 0,
-      tokensOut: 0,
-      costMicros: 0,
-      savedMicros: 0,
-    };
-    for (const g of groups) {
-      for (const field of Object.keys(totals) as (keyof UsageTotals)[]) totals[field] += g[field] ?? 0;
-    }
-    return { groupBy: query.groupBy, totals, groups: groups.map((g) => ({ ...g, failed: g.failed ?? 0 })) };
-  }
+    const scoped = (...extra: SQL[]) => (where.length + extra.length ? and(...where, ...extra) : undefined);
+    const [totals = { requests: 0, failed: 0, tokensIn: 0, tokensOut: 0, costMicros: 0, savedMicros: 0 }] =
+      await this.db.select(requestTotals).from(requests).where(scoped());
 
-  /** Settled spend since `since` (epoch ms), optionally limited to a provider or a virtual model. */
-  async spentSince(
-    since: number,
-    filter: { provider?: string; virtualModel?: string } = {},
-  ): Promise<number> {
-    const where: SQL[] = [gte(requests.createdAt, since)];
-    if (filter.provider) where.push(eq(requests.finalProvider, filter.provider));
-    if (filter.virtualModel) where.push(eq(requests.virtualModelId, filter.virtualModel));
-    const [row] = await this.db
-      .select({ total: sql<number>`coalesce(sum(${requests.costMicros}), 0)`.mapWith(Number) })
-      .from(requests)
-      .where(and(...where));
-    return row?.total ?? 0;
+    let groups: (UsageTotals & { key: string })[];
+    if (query.groupBy === "provider") {
+      groups = await this.db
+        .select({
+          key: sql<string>`${requestAttempts.provider}`.mapWith(String),
+          requests: sql<number>`count(distinct ${requestAttempts.requestId})`.mapWith(Number),
+          failed:
+            sql<number>`count(distinct case when ${requests.status} = 'failed' then ${requests.id} end)`.mapWith(
+              Number,
+            ),
+          tokensIn: sql<number>`coalesce(sum(${requestAttempts.tokensIn}), 0)`.mapWith(Number),
+          tokensOut: sql<number>`coalesce(sum(${requestAttempts.tokensOut}), 0)`.mapWith(Number),
+          costMicros: sql<number>`coalesce(sum(${requestAttempts.costMicros}), 0)`.mapWith(Number),
+          // Savings belong to the free or local attempt that answered.
+          savedMicros:
+            sql<number>`coalesce(sum(case when ${requestAttempts.provider} = ${requests.finalProvider} and ${requestAttempts.outcome} = 'ok' then ${requests.savedMicros} else 0 end), 0)`.mapWith(
+              Number,
+            ),
+        })
+        .from(requestAttempts)
+        .innerJoin(requests, eq(requests.id, requestAttempts.requestId))
+        .where(scoped())
+        .groupBy(requestAttempts.provider);
+      const [none] = await this.db
+        .select(requestTotals)
+        .from(requests)
+        .where(scoped(eq(requests.attemptsCount, 0)));
+      if (none && none.requests > 0) groups.push({ key: "none", ...none });
+      groups.sort((a, b) => a.key.localeCompare(b.key));
+    } else {
+      const key: SQL<string> = {
+        day: sql<string>`strftime('%Y-%m-%d', ${local}, 'unixepoch')`,
+        month: sql<string>`strftime('%Y-%m', ${local}, 'unixepoch')`,
+        virtual_model: sql<string>`${requests.virtualModelId}`,
+      }[query.groupBy];
+      groups = await this.db
+        .select({ key: key.mapWith(String), ...requestTotals })
+        .from(requests)
+        .where(scoped())
+        .groupBy(key)
+        .orderBy(key);
+    }
+    return { groupBy: query.groupBy, totals, groups };
   }
 }

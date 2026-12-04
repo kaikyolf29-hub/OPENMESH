@@ -128,6 +128,7 @@ export async function createPro(options: ProOptions): Promise<Pro> {
     beforeAttempt: (ctx) => (active() ? budget.preflight(ctx) : Promise.resolve("proceed")),
     onStreamFailure: (ctx) => (active() && config ? failover.plan(ctx) : Promise.resolve(undefined)),
     async afterRequest(record) {
+      failover.forget(record.requestId);
       if (!active()) return;
       const costs = requestCosts(record, config, prices, reference);
       await budget.settle(record.requestId, async (reservedMicros) => {

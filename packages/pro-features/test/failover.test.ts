@@ -93,6 +93,53 @@ describe("stateful failover (F2-05)", () => {
     pro.close();
   });
 
+  it("a second switch continues from the client's messages, without repeating output", async () => {
+    const chain = makeConfig({
+      credentials: [
+        { id: "oa", provider: "openai", tier: "paid" },
+        { id: "an", provider: "anthropic", tier: "paid" },
+        { id: "ge", provider: "gemini", tier: "paid" },
+      ],
+      profiles: {
+        "mesh-pro": {
+          mode: "priority",
+          candidates: [
+            { credential: "oa", model: "gpt-6.2-sol" },
+            { credential: "an", model: "claude-sonnet-5-5" },
+            { credential: "ge", model: "gemini-3.8-flash" },
+          ],
+        },
+      },
+    });
+    const breaking = (id: string, model: string, text: string) =>
+      mockAdapter(id, {
+        [model]: [
+          {
+            chunks: [
+              { type: "text", text },
+              { type: "text", text: "lost" },
+            ],
+            failAfter: 1,
+          },
+        ],
+      });
+    const gemini = mockAdapter("gemini", {
+      "gemini-3.8-flash": [{ chunks: [{ type: "text", text: "THIRD" }] }],
+    });
+    const { pro, router } = await activePro(chain, [
+      breaking("openai", "gpt-6.2-sol", "FIRST "),
+      breaking("anthropic", "claude-sonnet-5-5", "SECOND "),
+      gemini,
+    ]);
+    await collect(router.route({ virtualModel: "mesh-pro", request: ask, effort: "balanced" }));
+    expect(gemini.calls[0]?.messages).toEqual([
+      ask.messages[0],
+      { role: "assistant", content: "FIRST SECOND " },
+      { role: "user", content: continuationNote("FIRST SECOND ", []) },
+    ]);
+    pro.close();
+  });
+
   it("fails cleanly when no other candidate is left", async () => {
     const solo = makeConfig({
       credentials: [{ id: "oa", provider: "openai", tier: "paid" }],

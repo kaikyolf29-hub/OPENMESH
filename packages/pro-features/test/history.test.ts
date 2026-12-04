@@ -63,6 +63,8 @@ describe("history (F2-02)", () => {
       fetcher: licenseServer(),
     });
     for (let i = 0; i < 5; i++) {
+      const provider = i % 2 ? "openai" : "anthropic";
+      const usage = { inputTokens: 10, outputTokens: 5 };
       await pro.history.record(
         {
           requestId: `r${i}`,
@@ -72,12 +74,12 @@ describe("history (F2-02)", () => {
           effort: "balanced",
           intent: "chat",
           status: i === 4 ? "failed" : "ok",
-          finalProvider: i % 2 ? "openai" : "anthropic",
-          attempts: [],
+          finalProvider: provider,
+          attempts: [{ seq: 1, provider, model: "m", outcome: "ok", latencyMs: 10, usage }],
           latencyMs: 10,
-          usage: { inputTokens: 10, outputTokens: 5 },
+          usage,
         },
-        { attempts: [], costMicros: 100, savedMicros: 0 },
+        { attempts: [100], costMicros: 100, savedMicros: 0 },
       );
     }
     const first = await pro.history.usage({ limit: 2 });
@@ -88,11 +90,61 @@ describe("history (F2-02)", () => {
     expect(last.data.map((r) => r.requestId)).toEqual(["r0"]);
     expect(last.nextCursor).toBeUndefined();
 
+    // A failover: openai billed 300 before the switch, groq answered for free and saved 900.
+    await pro.history.record(
+      {
+        requestId: "switch",
+        createdAt: 2_000,
+        client: "api",
+        virtualModel: "mesh-go",
+        effort: "balanced",
+        intent: "chat",
+        status: "ok",
+        finalProvider: "groq",
+        attempts: [
+          {
+            seq: 1,
+            provider: "openai",
+            model: "m",
+            outcome: "server",
+            latencyMs: 1,
+            usage: { inputTokens: 7, outputTokens: 3 },
+          },
+          {
+            seq: 2,
+            provider: "groq",
+            model: "g",
+            outcome: "ok",
+            latencyMs: 1,
+            usage: { inputTokens: 20, outputTokens: 9 },
+          },
+        ],
+        latencyMs: 2,
+        usage: { inputTokens: 20, outputTokens: 9 },
+      },
+      { attempts: [300, 0], costMicros: 300, savedMicros: 900 },
+    );
+    await pro.history.record(
+      {
+        requestId: "blocked",
+        createdAt: 2_001,
+        client: "api",
+        virtualModel: "mesh-pro",
+        effort: "balanced",
+        intent: "chat",
+        status: "blocked",
+        attempts: [],
+        latencyMs: 0,
+      },
+      { attempts: [], costMicros: 0, savedMicros: 0 },
+    );
     const summary = await pro.history.summary({ groupBy: "provider" });
-    expect(summary.totals).toMatchObject({ requests: 5, failed: 1, costMicros: 500, tokensIn: 50 });
-    expect(summary.groups.map((g) => [g.key, g.requests])).toEqual([
-      ["anthropic", 3],
-      ["openai", 2],
+    expect(summary.totals).toMatchObject({ requests: 7, failed: 1, costMicros: 800, savedMicros: 900 });
+    expect(summary.groups.map((g) => [g.key, g.requests, g.costMicros, g.savedMicros])).toEqual([
+      ["anthropic", 3, 300, 0],
+      ["groq", 1, 0, 900],
+      ["none", 1, 0, 0],
+      ["openai", 3, 500, 0],
     ]);
     // Inactive license: Pro data stays closed.
     await expect(pro.inspector.usage({})).rejects.toMatchObject({ status: 402, code: "pro_required" });

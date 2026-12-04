@@ -55,22 +55,27 @@ const ruleSchema = z
 
 const rulesSchema = z.array(ruleSchema).max(100);
 
-/** Rough token count of a request: ~4 characters per token, files by their size. */
+/**
+ * Upper bound of a request's input tokens, used to admit it under a hard cap: byte-level
+ * tokenizers never produce more tokens than UTF-8 bytes, whatever the language. Files count by
+ * their size and an image as 1,600 tokens (high detail). Overshoot is released at settlement.
+ */
 export function estimateInputTokens(request: NormalizedChatRequest): number {
-  let chars = 0;
+  const bytes = (text: string) => Buffer.byteLength(text, "utf8");
   const part = (p: ContentPart): number => {
-    if (p.type === "text") return p.text.length;
+    if (p.type === "text") return bytes(p.text);
     if (p.type === "document" || p.type === "audio") return Math.ceil((p.data.length * 3) / 4);
-    return 4 * 1600; // an image: about 1,600 tokens at high detail
+    return 1600;
   };
+  let tokens = 0;
   for (const m of request.messages) {
-    if (typeof m.content === "string") chars += m.content.length;
-    else if (m.content) for (const p of m.content) chars += part(p);
-    for (const call of m.toolCalls ?? []) chars += call.name.length + call.arguments.length;
-    chars += m.reasoning?.length ?? 0;
+    if (typeof m.content === "string") tokens += bytes(m.content);
+    else if (m.content) for (const p of m.content) tokens += part(p);
+    for (const call of m.toolCalls ?? []) tokens += bytes(call.name) + bytes(call.arguments);
+    tokens += bytes(m.reasoning ?? "");
   }
-  if (request.tools) chars += JSON.stringify(request.tools).length;
-  return Math.ceil(chars / 4) + 16 * request.messages.length;
+  if (request.tools) tokens += bytes(JSON.stringify(request.tools));
+  return tokens + 16 * request.messages.length;
 }
 
 /** Start of the current day or month on this machine's clock. */

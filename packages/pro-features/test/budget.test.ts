@@ -1,7 +1,13 @@
 import type { BudgetRule, RequestRecord, RouterEvent } from "@openmesh/core";
 import { sqliteSchema } from "@openmesh/db";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_REFERENCE_MODEL, PRICE_SEED, PriceBook, requestCosts } from "../src/index.js";
+import {
+  DEFAULT_REFERENCE_MODEL,
+  estimateInputTokens,
+  PRICE_SEED,
+  PriceBook,
+  requestCosts,
+} from "../src/index.js";
 import { activePro, collect, makeConfig, mockAdapter, textChunks } from "./helpers.js";
 
 const config = makeConfig({
@@ -15,8 +21,8 @@ const config = makeConfig({
   },
 });
 
-// ~1,016 estimated input tokens, more than the 1,000 the mock reports, so the estimate is an upper bound.
-const ask = { messages: [{ role: "user" as const, content: "x".repeat(4000) }], maxTokens: 500 };
+// At most 1,016 input tokens by the upper bound, more than the 1,000 the mock reports.
+const ask = { messages: [{ role: "user" as const, content: "x".repeat(1000) }], maxTokens: 500 };
 // Each answer: 1000 in at $2/1M + 500 out at $10/1M = 7,000 micros.
 const adapters = () => [
   mockAdapter("openai", { "gpt-6.2-sol": [{ chunks: textChunks("paid answer") }] }),
@@ -102,6 +108,12 @@ describe("spending cap (F2-04)", () => {
 });
 
 describe("cost accounting (review fixes)", () => {
+  it("never estimates fewer input tokens than UTF-8 bytes, so CJK text is not under-reserved", () => {
+    const text = "日本語のテキスト".repeat(100);
+    const estimate = estimateInputTokens({ model: "m", messages: [{ role: "user", content: text }] });
+    expect(estimate).toBeGreaterThanOrEqual(Buffer.byteLength(text, "utf8"));
+  });
+
   it("counts an attempt as paid when a paid credential could have served it", () => {
     const mixed = makeConfig({
       credentials: [
@@ -152,7 +164,7 @@ describe("cost accounting (review fixes)", () => {
     await pro.inspector.setBudgets([rule({})]);
     await expect(send(router)).rejects.toThrow();
     const [row] = await pro.database.db.select().from(sqliteSchema.requests);
-    // Reserved: ~1,016 input tokens at $2/1M plus 500 output tokens at $10/1M.
+    // Reserved: up to 1,016 input tokens at $2/1M plus 500 output tokens at $10/1M.
     expect(row?.costMicros).toBeGreaterThanOrEqual(7000);
     const [state] = await pro.inspector.budgets();
     expect(state).toMatchObject({ spentMicros: row?.costMicros, reservedMicros: 0 });

@@ -36,10 +36,15 @@ export function continuationNote(partialText: string, toolCalls: readonly ToolCa
   return lines.join("\n");
 }
 
-/** The conversation the replacement model continues: what was sent, plus what was already answered. */
-export function resumeMessages(ctx: FailureContext): ChatMessage[] {
-  const request = ctx.request as NormalizedChatRequest;
-  const messages = [...request.messages];
+/**
+ * The conversation the replacement model continues: what the client sent (`original`, before any
+ * earlier switch added to it), plus everything already answered across attempts.
+ */
+export function resumeMessages(
+  ctx: FailureContext,
+  original: readonly ChatMessage[] = (ctx.request as NormalizedChatRequest).messages,
+): ChatMessage[] {
+  const messages = [...original];
   if (ctx.partialText) messages.push({ role: "assistant", content: ctx.partialText });
   messages.push({ role: "user", content: continuationNote(ctx.partialText, ctx.partialToolCalls) });
   return messages;
@@ -60,6 +65,11 @@ export interface FailoverOptions {
  */
 export class StatefulFailover {
   private readonly now: () => number;
+  /**
+   * Per request in flight: the client's own messages (so a second switch does not repeat output)
+   * and the credentials whose streams already broke (so a switch never goes back to one).
+   */
+  private readonly inflight = new Map<string, { original: readonly ChatMessage[]; broken: Set<string> }>();
 
   constructor(private readonly options: FailoverOptions) {
     this.now = options.now ?? Date.now;
@@ -68,26 +78,37 @@ export class StatefulFailover {
   async plan(ctx: FailureContext): Promise<ResumePlan | undefined> {
     if (!("messages" in ctx.request)) return undefined;
     const router = this.options.router();
-    const failed = ctx.candidate.credentialId;
+    const current = ctx.request as NormalizedChatRequest;
+    const state = this.inflight.get(ctx.requestId) ?? {
+      original: current.messages,
+      broken: new Set<string>(),
+    };
+    this.inflight.set(ctx.requestId, state);
+    state.broken.add(ctx.candidate.credentialId);
     const next = buildCandidates(this.options.config(), {
       virtualModel: ctx.virtualModel,
       effort: ctx.effort,
       intent: ctx.intent,
     }).find(
       (c) =>
-        c.credentialId !== failed &&
+        !state.broken.has(c.credentialId) &&
         (!router ||
           (router.breaker.isAvailable(c.credentialId) && !router.quota.isExhausted(c.credentialId))),
     );
     if (!next) return undefined;
     const request: NormalizedChatRequest = {
-      ...(ctx.request as NormalizedChatRequest),
+      ...current,
       model: next.model,
-      messages: resumeMessages(ctx),
+      messages: resumeMessages(ctx, state.original),
     };
     const { offlineFallback: _, ...candidate } = next;
     await this.checkpoint(ctx, candidate.provider, request);
     return { candidate, request };
+  }
+
+  /** Called when the request ends (`afterRequest`). */
+  forget(requestId: string): void {
+    this.inflight.delete(requestId);
   }
 
   private async checkpoint(
