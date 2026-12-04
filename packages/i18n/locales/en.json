@@ -120,6 +120,18 @@
     }
   },
   "ui": {
+    "account": {
+      "create": "No account yet? Create one at {url}",
+      "description": "Sign in to bring your Pro license and keep routing profiles and spending limits the same on the web and on every computer. Provider keys never leave this device.",
+      "email": "E-mail",
+      "password": "Password",
+      "proFromAccount": "Your Pro license comes from this account. Routing profiles and spending limits sync automatically.",
+      "signIn": "Sign in",
+      "signOut": "Sign out",
+      "signedInAs": "Signed in as {email}",
+      "syncNow": "Sync now",
+      "title": "OpenMesh account"
+    },
     "action": {
       "activate": "Activate license",
       "add": "Add provider",
@@ -240,6 +252,9 @@
       "vram": "VRAM"
     },
     "error": {
+      "accountCredentials": "Wrong e-mail or password.",
+      "accountUnavailable": "The OpenMesh account is not available in this build.",
+      "accountUnreachable": "The OpenMesh account could not be reached. Check your connection and try again.",
       "activationLimit": "This license has no free activations left.",
       "credentialEndpoint": "Enter a new key when changing the provider or endpoint.",
       "engine": "Start the local engine and try again.",
@@ -250,6 +265,7 @@
       "proRequired": "Activate a Pro license to use this.",
       "proUnavailable": "Pro features are not available in this build.",
       "settings": "The local settings could not be saved.",
+      "signedOut": "Your session ended. Sign in again.",
       "update": "OpenMesh could not verify or install the update.",
       "vault": "OpenMesh could not access the system vault."
     },

@@ -11,6 +11,7 @@ use sysinfo::System;
 
 use crate::{
     AppResult,
+    cloud::{self, Cloud},
     engine::{self, Engine, without_nulls},
     process::Sidecar,
     storage::{self, Credential, LOCAL_ID, Locale, Settings},
@@ -240,6 +241,7 @@ impl Desktop {
             "hasLocalKey": self.settings.local_key_ref.is_some(), "providers": providers,
             "profiles": self.settings.profiles, "latest": latest, "engine": engine_status,
             "inspector": online, "license": license, "noTraining": self.settings.no_training,
+            "cloudUrl": license_server().map(|server| server["serverUrl"].clone()), "signedIn": self.settings.account_token_ref.is_some(),
         }))
     }
 
@@ -319,6 +321,36 @@ impl Desktop {
             http: self.http.clone(),
             license: self.license.clone(),
         })
+    }
+
+    /// The account server: the same Worker that serves licenses.
+    pub fn cloud(&self) -> AppResult<Cloud> {
+        let origin = license_server()
+            .and_then(|server| server["serverUrl"].as_str().map(str::to_owned))
+            .filter(|url| valid_endpoint(url))
+            .ok_or("accountUnavailable")?;
+        let token = match &self.settings.account_token_ref {
+            Some(reference) => Some(storage::read_secret(reference)?),
+            None => None,
+        };
+        Ok(Cloud {
+            origin: origin.trim_end_matches('/').to_owned(),
+            token,
+            http: cloud::client()?,
+        })
+    }
+
+    /// Keeps the session token in the system vault; settings only hold its reference.
+    pub fn set_account_token(&mut self, token: Option<&str>) -> AppResult<()> {
+        let reference = token.map(storage::store_secret).transpose()?;
+        let mut next = self.settings.clone();
+        let old = std::mem::replace(&mut next.account_token_ref, reference.clone());
+        if let Err(reason) = storage::persist(&self.settings_file(), &next) {
+            let _ = storage::delete_secret(reference.as_deref());
+            return Err(reason);
+        }
+        self.settings = next;
+        storage::delete_secret(old.as_deref())
     }
 
     pub fn set_privacy(&mut self, no_training: bool) -> AppResult<()> {

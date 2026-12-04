@@ -47,6 +47,8 @@ pub struct Settings {
     pub local_key_ref: Option<String>,
     /// Route only to providers that do not train on what is sent (config `privacy.noTraining`).
     pub no_training: bool,
+    /// Vault reference of the OpenMesh account session (cloud sign-in), when signed in.
+    pub account_token_ref: Option<String>,
 }
 
 impl Default for Settings {
@@ -69,6 +71,7 @@ impl Default for Settings {
             )]),
             local_key_ref: None,
             no_training: false,
+            account_token_ref: None,
         }
     }
 }

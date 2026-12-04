@@ -1,6 +1,7 @@
 import { Blocks, Cable, Database, History, PanelTop, Settings2, Shield, SunMoon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { syncAccount, syncingClient } from "./account-sync.js";
 import type { DesktopClient, EngineMetrics, Locale, ModelId, Snapshot } from "./desktop-client.js";
 import { BudgetPage, CatalogPage, ConnectPage, HistoryPage, ProvidersPage, SettingsPage } from "./screens.js";
 
@@ -41,7 +42,7 @@ const prefersDark = () => {
   return !globalThis.matchMedia?.("(prefers-color-scheme: light)").matches;
 };
 
-export function Dashboard({ client }: { client: DesktopClient }) {
+export function Dashboard({ client: native }: { client: DesktopClient }) {
   const { t, i18n } = useTranslation();
   const [view, setView] = useState<View>("overview");
   const [dark, setDark] = useState(prefersDark);
@@ -50,7 +51,15 @@ export function Dashboard({ client }: { client: DesktopClient }) {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(false);
+  const signedIn = useRef(false);
+  signedIn.current = data?.signedIn === true;
+  // Saved profiles, limits and privacy go to the OpenMesh account when signed in.
+  const client = useMemo(() => syncingClient(native, () => signedIn.current), [native]);
   const refresh = useCallback(async () => setData(await client.run("snapshot", undefined)), [client]);
+
+  useEffect(() => {
+    if (data?.signedIn) void syncAccount(native).then(refresh, () => undefined);
+  }, [data?.signedIn, native, refresh]);
 
   useEffect(() => {
     let active = true;
@@ -101,6 +110,9 @@ export function Dashboard({ client }: { client: DesktopClient }) {
       setError(
         typeof reason === "string" &&
           [
+            "accountCredentials",
+            "accountUnavailable",
+            "accountUnreachable",
             "activationLimit",
             "credentialEndpoint",
             "engine",
@@ -111,6 +123,7 @@ export function Dashboard({ client }: { client: DesktopClient }) {
             "proRequired",
             "proUnavailable",
             "settings",
+            "signedOut",
             "update",
             "vault",
           ].includes(reason)

@@ -120,6 +120,18 @@
     }
   },
   "ui": {
+    "account": {
+      "create": "Ainda não tem conta? Crie em {url}",
+      "description": "Entre para trazer sua licença Pro e manter os perfis de roteamento e os limites de gasto iguais na web e em todos os computadores. As chaves dos provedores nunca saem deste aparelho.",
+      "email": "E-mail",
+      "password": "Senha",
+      "proFromAccount": "Sua licença Pro vem desta conta. Perfis de roteamento e limites de gasto sincronizam sozinhos.",
+      "signIn": "Entrar",
+      "signOut": "Sair",
+      "signedInAs": "Conectado como {email}",
+      "syncNow": "Sincronizar agora",
+      "title": "Conta OpenMesh"
+    },
     "action": {
       "activate": "Ativar licença",
       "add": "Adicionar provedor",
@@ -240,6 +252,9 @@
       "vram": "VRAM"
     },
     "error": {
+      "accountCredentials": "E-mail ou senha incorretos.",
+      "accountUnavailable": "A conta OpenMesh não está disponível nesta versão.",
+      "accountUnreachable": "Não foi possível falar com a conta OpenMesh. Verifique a conexão e tente de novo.",
       "activationLimit": "Esta licença não tem mais ativações livres.",
       "credentialEndpoint": "Informe uma nova chave ao trocar o provedor ou o endereço.",
       "engine": "Inicie o motor local e tente novamente.",
@@ -250,6 +265,7 @@
       "proRequired": "Ative uma licença Pro para usar isto.",
       "proUnavailable": "Os recursos Pro não estão disponíveis nesta versão.",
       "settings": "Não foi possível salvar as configurações locais.",
+      "signedOut": "Sua sessão terminou. Entre de novo.",
       "update": "O OpenMesh não conseguiu verificar ou instalar a atualização.",
       "vault": "O OpenMesh não conseguiu acessar o cofre do sistema."
     },

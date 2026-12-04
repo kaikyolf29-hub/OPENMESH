@@ -1,9 +1,11 @@
 import { ArrowDown, ArrowUp, Check, Copy, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { syncAccount } from "./account-sync.js";
 import { toggleChoice } from "./choices.js";
 import type { PageProps } from "./dashboard.js";
 import {
+  type AccountInfo,
   type BudgetState,
   type CatalogModel,
   type DesktopClient,
@@ -1301,6 +1303,7 @@ export function SettingsPage({ data, client, act }: PageProps) {
           </div>
         </section>
       )}
+      {data.cloudUrl && <AccountPanel data={data} client={client} act={act} />}
       <section className="mesh-panel">
         <h2>{t("ui.license.activation")}</h2>
         <p>{t(`ui.license.${data.license}`)}</p>
@@ -1329,5 +1332,84 @@ export function SettingsPage({ data, client, act }: PageProps) {
         )}
       </section>
     </div>
+  );
+}
+
+/** Sign-in to the OpenMesh account, which brings the Pro license and syncs profiles and limits. */
+function AccountPanel({ data, client, act }: PageProps) {
+  const { t } = useTranslation();
+  const [account, setAccount] = useState<AccountInfo>();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  useEffect(() => {
+    if (!data.signedIn) return setAccount(undefined);
+    let active = true;
+    client.run("account", undefined).then(
+      (value) => active && setAccount(value),
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, [data.signedIn, client]);
+  return (
+    <section className="mesh-panel">
+      <h2>{t("ui.account.title")}</h2>
+      {data.signedIn ? (
+        <>
+          <p>{account ? t("ui.account.signedInAs", { email: account.email }) : t("ui.common.loading")}</p>
+          <p className="mesh-muted">
+            {t(account?.license ? "ui.account.proFromAccount" : "ui.account.description")}
+          </p>
+          <div className="mesh-actions">
+            <button type="button" onClick={() => void act(() => syncAccount(client))}>
+              {t("ui.account.syncNow")}
+            </button>
+            <button type="button" onClick={() => void act(() => client.run("account_sign_out", undefined))}>
+              {t("ui.account.signOut")}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="mesh-muted">{t("ui.account.description")}</p>
+          <form
+            className="mesh-toolbar"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void act(async () => {
+                await client.run("account_sign_in", { email, password });
+                setPassword("");
+              });
+            }}
+          >
+            <label>
+              {t("ui.account.email")}
+              <input
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            </label>
+            <label>
+              {t("ui.account.password")}
+              <input
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </label>
+            <button type="submit" className="mesh-primary">
+              {t("ui.account.signIn")}
+            </button>
+          </form>
+          <p className="mesh-hint">{t("ui.account.create", { url: data.cloudUrl })}</p>
+        </>
+      )}
+    </section>
   );
 }
