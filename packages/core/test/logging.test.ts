@@ -7,6 +7,7 @@ import {
   redact,
   registerSecret,
 } from "../src/logging/index.js";
+import { createOpenAIAdapter } from "../src/providers/openai/index.js";
 import {
   classifyCommonError,
   httpErrorFrom,
@@ -121,6 +122,34 @@ describe("logger", () => {
     const failure = classifyCommonError(err);
     expect(failure.kind).toBe("auth");
     expect(JSON.stringify(failure)).not.toContain(KEYS[0]);
+  });
+
+  it("redacts a registered key echoed in an in-stream provider error", async () => {
+    const secret = "custompro0123456789abcdefghij";
+    registerSecret(secret);
+    const error = { message: `${"x".repeat(470)}${secret}`, code: "server_error" };
+    const adapter = createOpenAIAdapter({
+      fetch: async () =>
+        new Response(`data: ${JSON.stringify({ error })}\n\n`, {
+          headers: { "content-type": "text/event-stream" },
+        }),
+    });
+    const err = await (async () => {
+      try {
+        for await (const _ of adapter.chat(
+          { model: "m", messages: [] },
+          { id: "c", provider: "openai", tier: "paid", getSecret: async () => "k" },
+          new AbortController().signal,
+        )) {
+          // drain
+        }
+      } catch (e) {
+        return e as ProviderHttpError;
+      }
+      throw new Error("expected failure");
+    })();
+    expect(err.body).not.toContain(secret.slice(0, 10));
+    expect(JSON.stringify(adapter.classifyError(err))).not.toContain(secret.slice(0, 10));
   });
 
   it("redacts a registered key that crosses the detail length limit", () => {

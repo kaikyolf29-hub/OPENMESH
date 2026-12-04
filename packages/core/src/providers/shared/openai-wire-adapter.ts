@@ -15,6 +15,7 @@ import {
   joinUrl,
   ProviderHttpError,
   ProviderStreamError,
+  safeDetail,
 } from "./http.js";
 import {
   type OpenAIStreamChunk,
@@ -130,7 +131,7 @@ export function createOpenAIWireAdapter(options: OpenAIWireAdapterOptions): Prov
         if (chunk.error) {
           const status = typeof chunk.error.code === "number" ? chunk.error.code : 500;
           const code = typeof chunk.error.code === "string" ? chunk.error.code : chunk.error.type;
-          throw new ProviderHttpError(status, JSON.stringify(chunk.error).slice(0, 500), new Headers(), code);
+          throw new ProviderHttpError(status, safeDetail(JSON.stringify(chunk.error)), new Headers(), code);
         }
         for (const piece of parser.push(chunk)) yield piece;
       }

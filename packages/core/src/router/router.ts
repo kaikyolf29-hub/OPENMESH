@@ -96,7 +96,21 @@ function reasoningFor(effort: Effort): boolean | undefined {
 interface StreamState {
   text: string;
   tools: ToolCallAccumulator;
-  usage: TokenUsage | undefined;
+}
+
+/** Adds up the tokens of every attempt that reported them, failed or cancelled ones included. */
+function totalUsage(attempts: readonly AttemptRecord[]): TokenUsage | undefined {
+  let total: TokenUsage | undefined;
+  for (const { usage } of attempts) {
+    if (!usage) continue;
+    total ??= { inputTokens: 0, outputTokens: 0 };
+    total.inputTokens += usage.inputTokens;
+    total.outputTokens += usage.outputTokens;
+    if (usage.cachedInputTokens !== undefined) {
+      total.cachedInputTokens = (total.cachedInputTokens ?? 0) + usage.cachedInputTokens;
+    }
+  }
+  return total;
 }
 
 /**
@@ -213,6 +227,8 @@ export class Router {
         ...extra,
       };
       if (budgetAction) record.budgetAction = budgetAction;
+      const usage = totalUsage(attempts);
+      if (usage && !record.usage) record.usage = usage;
       try {
         await this.hooks.afterRequest?.(record);
       } catch (err) {
@@ -323,7 +339,6 @@ export class Router {
             const record = await finish("ok", {
               finalProvider: final.provider,
               finalModel: final.model,
-              ...(result.usage ? { usage: result.usage } : {}),
             });
             yield { type: "end", record };
             return;
@@ -441,7 +456,7 @@ export class Router {
     attempts: AttemptRecord[];
   }): AsyncGenerator<
     RouterEvent,
-    | { ok: true; usage: TokenUsage | undefined; finalCandidate: Candidate }
+    | { ok: true; finalCandidate: Candidate }
     | {
         ok: false;
         failure: ProviderFailure;
@@ -450,7 +465,7 @@ export class Router {
       }
   > {
     const { attempts } = args;
-    const state: StreamState = { text: "", tools: new ToolCallAccumulator(), usage: undefined };
+    const state: StreamState = { text: "", tools: new ToolCallAccumulator() };
     let { adapter, credential, candidate, request } = args;
     let streamed = false;
     /** True after a stateful-failover switch: the new credential still needs its circuit slot. */
@@ -476,6 +491,8 @@ export class Router {
       }
       /** Set once the breaker heard success or failure; otherwise a half-open probe must be given back. */
       let settled = false;
+      /** Usage reported by this attempt only, so a resumed provider never inherits another's counts. */
+      let attemptUsage: TokenUsage | undefined;
       const controller = new AbortController();
       const onClientAbort = (): void => controller.abort(args.input.signal?.reason);
       args.input.signal?.addEventListener("abort", onClientAbort, { once: true });
@@ -497,7 +514,8 @@ export class Router {
           latencyMs: this.clock.now() - started,
         };
         if (failure?.httpStatus !== undefined) rec.httpStatus = failure.httpStatus;
-        if (outcome === "ok" && state.usage) rec.usage = state.usage;
+        // Tokens already reported are billed even when the attempt fails or is cancelled.
+        if (attemptUsage) rec.usage = attemptUsage;
         attempts.push(rec);
       };
 
@@ -529,14 +547,14 @@ export class Router {
           }
           if (chunk.type === "text") state.text += chunk.text;
           else if (chunk.type === "tool_call") state.tools.push(chunk);
-          else if (chunk.type === "usage") state.usage = chunk.usage;
+          else if (chunk.type === "usage") attemptUsage = chunk.usage;
           streamed = true;
           yield { type: "chunk", chunk };
         }
         this.breaker.recordSuccess(credential.id);
         settled = true;
         record("ok");
-        return { ok: true, usage: state.usage, finalCandidate: candidate };
+        return { ok: true, finalCandidate: candidate };
       } catch (err) {
         const cancelled = args.input.signal?.aborted === true;
         const failure = this.classifyFailure(adapter, err, timedOut && !gotFirst, cancelled);

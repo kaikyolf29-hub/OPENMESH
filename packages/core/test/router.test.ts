@@ -483,6 +483,27 @@ describe("router cancellation and timeouts", () => {
     expect(adapter.calls).toHaveLength(0);
   });
 
+  it("keeps the tokens a failed attempt already reported", async () => {
+    const usage = { type: "usage" as const, usage: { inputTokens: 12, outputTokens: 3 } };
+    const adapter = mockAdapter("mock", {
+      "m-a": [{ chunks: [{ type: "text", text: "partial" }, usage, ...textChunks("more")], failAfter: 2 }],
+    });
+    const records: RequestRecord[] = [];
+    const router = routerWith(adapter, threeFree, {
+      hooks: {
+        afterRequest: async (record) => {
+          records.push(record);
+        },
+      },
+    });
+    await expect(
+      collect(router.route({ virtualModel: "modal-m1.0-pro", request: ask, effort: "balanced" })),
+    ).rejects.toMatchObject({ code: "stream_interrupted" });
+    expect(records[0]?.status).toBe("failed");
+    expect(records[0]?.attempts[0]?.usage).toEqual({ inputTokens: 12, outputTokens: 3 });
+    expect(records[0]?.usage).toEqual({ inputTokens: 12, outputTokens: 3 });
+  });
+
   it("reports the request to afterRequest when the consumer closes the stream early", async () => {
     const adapter = mockAdapter("mock", { "m-a": [{ chunks: textChunks("a b c d") }] });
     const records: RequestRecord[] = [];

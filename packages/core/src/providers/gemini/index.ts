@@ -23,6 +23,7 @@ import {
   joinUrl,
   ProviderHttpError,
   ProviderStreamError,
+  safeDetail,
 } from "../shared/http.js";
 import type { ResponseObserver } from "../shared/openai-wire-adapter.js";
 import { LruCache } from "../shared/signature-cache.js";
@@ -255,7 +256,7 @@ export class GeminiStreamParser {
     if (chunk.error) {
       throw new ProviderHttpError(
         chunk.error.code ?? 500,
-        JSON.stringify(chunk.error).slice(0, 500),
+        safeDetail(JSON.stringify(chunk.error)),
         new Headers(),
         chunk.error.status,
       );
