@@ -187,8 +187,13 @@ export function toolsToWire(tools: readonly ToolDefinition[]): OpenAITool[] {
   });
 }
 
-export interface ToWireOptions extends WireContentOptions {
+export interface ToWireOptions {
   stream?: boolean;
+  /**
+   * The server reads PDFs as `file` parts: for every model (true) or for the models this returns
+   * true for (PDF input needs a vision model on OpenAI). Others get the text or a note.
+   */
+  documents?: boolean | ((model: string) => boolean);
   /** OpenAI's own API wants `max_completion_tokens`; most compatible servers still want `max_tokens`. */
   maxTokensField?: "max_tokens" | "max_completion_tokens";
   /**
@@ -200,10 +205,13 @@ export interface ToWireOptions extends WireContentOptions {
 
 /** Builds an OpenAI Chat Completions body from a normalized request. `extra` fields pass through. */
 export function toOpenAIChatBody(req: NormalizedChatRequest, options: ToWireOptions = {}): OpenAIChatBody {
+  const documents =
+    typeof options.documents === "function" ? options.documents(req.model) : options.documents === true;
+  const content: WireContentOptions = { documents };
   const body: OpenAIChatBody = {
     ...(req.extra ?? {}),
     model: req.model,
-    messages: req.messages.map((m) => messageToWireWith(m, options)),
+    messages: req.messages.map((m) => messageToWireWith(m, content)),
   };
   if (options.stream) {
     body.stream = true;

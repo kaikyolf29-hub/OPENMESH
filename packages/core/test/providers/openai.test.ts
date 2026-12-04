@@ -6,6 +6,7 @@ import {
   failureFromStatus,
   messageFromWire,
   messageToWire,
+  openAIReadsPdf,
   openAIReasoningEffort,
   parseSse,
   readOpenAIRateLimitHeaders,
@@ -363,6 +364,28 @@ describe("documents on the OpenAI wire", () => {
         text: '[Content of type "document application/pdf" was left out: the model answering this request cannot read it.]',
       },
     ]);
+  });
+
+  it("sends file parts from the OpenAI preset only to models that read PDFs", async () => {
+    const bodies: { messages: { content: { type: string }[] }[] }[] = [];
+    const adapter = createOpenAIAdapter({
+      fetch: async (_url, init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return sseResponse(fixture("openai/stream-text-tool.sse"));
+      },
+    });
+    const signal = new AbortController().signal;
+    for (const model of ["gpt-4o", "gpt-4"]) {
+      await collectChunks(adapter.chat({ ...request, model }, cred("openai"), signal));
+    }
+    expect(bodies.map((b) => b.messages[0]?.content[0]?.type)).toEqual(["file", "text"]);
+  });
+
+  it("knows which OpenAI models read PDFs", () => {
+    const reads = ["gpt-4o-mini", "gpt-4.1", "gpt-4-turbo-2024-04-09", "gpt-5", "o1", "o3", "o4-mini"];
+    const textOnly = ["gpt-4", "gpt-4-0613", "gpt-4-turbo-preview", "gpt-3.5-turbo", "o1-mini", "o3-mini"];
+    expect(reads.filter((m) => !openAIReadsPdf(m))).toEqual([]);
+    expect(textOnly.filter((m) => openAIReadsPdf(m))).toEqual([]);
   });
 
   it("gives servers without file support a note in place of the PDF", () => {

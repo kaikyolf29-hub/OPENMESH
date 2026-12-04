@@ -30,6 +30,18 @@ export function openAIReasoningEffort(model: string, effort: Effort): string | u
   return OPENAI_REASONING_EFFORT[effort];
 }
 
+/**
+ * Models that read PDFs: OpenAI parses PDF pages as images, so only vision models take `file`
+ * parts. Text-only models (gpt-3.5, the original gpt-4, o1-mini/o1-preview, o3-mini) get the note.
+ * https://developers.openai.com/api/docs/guides/file-inputs
+ */
+const PDF_MODEL =
+  /^(?:chatgpt-4o|gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo(?!-preview)|gpt-(?:[5-9]|\d{2,})|o1(?!-mini|-preview)|o3(?!-mini)|o[4-9])/;
+
+export function openAIReadsPdf(model: string): boolean {
+  return PDF_MODEL.test(model);
+}
+
 export interface OpenAIAdapterOptions {
   fetch?: FetchLike;
   onResponse?: ResponseObserver;
@@ -37,8 +49,7 @@ export interface OpenAIAdapterOptions {
 
 /**
  * OpenAI's own API (paid key). Uses `max_completion_tokens`, which reasoning models require, sends
- * the effort as `reasoning_effort` and PDFs as `file` parts
- * (https://developers.openai.com/api/docs/guides/file-inputs).
+ * the effort as `reasoning_effort` and PDFs as `file` parts to models that read them.
  */
 export function createOpenAIAdapter(options: OpenAIAdapterOptions = {}): ProviderAdapter {
   return createOpenAIWireAdapter({
@@ -46,7 +57,7 @@ export function createOpenAIAdapter(options: OpenAIAdapterOptions = {}): Provide
     tier: "paid",
     defaultBaseUrl: OPENAI_BASE_URL,
     maxTokensField: "max_completion_tokens",
-    documents: true,
+    documents: openAIReadsPdf,
     reasoningEffort: openAIReasoningEffort,
     mapModel: (entry, provider) =>
       CHAT_MODEL.test(entry.id) && !NON_CHAT.test(entry.id) ? { id: entry.id, provider } : undefined,
