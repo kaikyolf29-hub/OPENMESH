@@ -3,13 +3,17 @@
  * References (checked 2026-12): https://platform.claude.com/docs/en/api/messages ,
  * https://platform.claude.com/docs/en/build-with-claude/streaming ,
  * https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking ,
- * https://platform.claude.com/docs/en/api/rate-limits
+ * https://platform.claude.com/docs/en/api/rate-limits ,
+ * https://platform.claude.com/docs/en/build-with-claude/effort ,
+ * https://platform.claude.com/docs/en/build-with-claude/pdf-support ,
+ * https://platform.claude.com/docs/en/build-with-claude/structured-outputs
  */
 import Anthropic from "@anthropic-ai/sdk";
 import type {
   ChatMessage,
   ContentPart,
   Credential,
+  Effort,
   FinishReason,
   NormalizedChatRequest,
   NormalizedChunk,
@@ -19,6 +23,13 @@ import type {
   RealModel,
 } from "../../contracts/index.js";
 import { quotaResetAt } from "../../resilience/quota.js";
+import {
+  type DocumentPart,
+  documentFallbackText,
+  documentText,
+  isPdf,
+  omittedContentNote,
+} from "../shared/content.js";
 import {
   classifyCommonError,
   type FetchLike,
@@ -38,6 +49,23 @@ const MODERN_MODEL =
 
 export function isModernClaudeModel(model: string): boolean {
   return MODERN_MODEL.test(model);
+}
+
+/** Claude Opus 4.5 takes `effort` too, but not its `max` level. Older models have no effort control. */
+const OPUS_4_5 = /claude-opus-4-5/;
+
+const ANTHROPIC_EFFORT: Readonly<Record<Effort, NonNullable<Anthropic.OutputConfig["effort"]>>> = {
+  instant: "low",
+  balanced: "medium",
+  deep: "high",
+  max: "max",
+};
+
+/** The `output_config.effort` to send for this model and OpenMesh effort, or undefined. */
+export function anthropicEffort(model: string, effort: Effort): Anthropic.OutputConfig["effort"] | undefined {
+  if (isModernClaudeModel(model)) return ANTHROPIC_EFFORT[effort];
+  if (OPUS_4_5.test(model)) return effort === "max" ? "high" : ANTHROPIC_EFFORT[effort];
+  return undefined;
 }
 
 type ThinkingBlocks = (Anthropic.ThinkingBlockParam | Anthropic.RedactedThinkingBlockParam)[];
@@ -85,21 +113,58 @@ function imageBlock(part: Extract<ContentPart, { type: "image" }>): Anthropic.Im
   return { type: "image", source: { type: "url", url: part.url } };
 }
 
+/** PDFs and text documents go as document blocks; other types become a note for the model. */
+function documentBlock(part: DocumentPart): Anthropic.DocumentBlockParam | Anthropic.TextBlockParam {
+  let block: Anthropic.DocumentBlockParam;
+  if (isPdf(part)) {
+    block = { type: "document", source: { type: "base64", media_type: "application/pdf", data: part.data } };
+  } else {
+    const text = documentText(part);
+    if (text === undefined) return { type: "text", text: omittedContentNote(`document ${part.mediaType}`) };
+    block = { type: "document", source: { type: "text", media_type: "text/plain", data: text } };
+  }
+  if (part.name) block.title = part.name;
+  return block;
+}
+
 function userBlocks(content: ChatMessage["content"]): Anthropic.ContentBlockParam[] {
   if (content === null) return [];
   if (typeof content === "string") return content === "" ? [] : [{ type: "text", text: content }];
   return content.map((part): Anthropic.ContentBlockParam => {
     if (part.type === "text") return { type: "text", text: part.text };
     if (part.type === "image") return imageBlock(part);
+    if (part.type === "document") return documentBlock(part);
     // Audio must be transcribed first (chaining rule, docs/SPEC.md section 5).
     throw new UnsupportedInputError("audio input");
+  });
+}
+
+type ToolResultContent = Exclude<Anthropic.ToolResultBlockParam["content"], string | undefined>;
+
+/** Tool results keep their images and documents (a PDF Claude Code read with its Read tool). */
+function toolResultContent(content: ChatMessage["content"]): string | ToolResultContent {
+  if (content === null || typeof content === "string") return content ?? "";
+  if (content.every((p) => p.type === "text")) return textOf(content);
+  return content.map((part): ToolResultContent[number] => {
+    if (part.type === "text") return { type: "text", text: part.text };
+    if (part.type === "document") return documentBlock(part);
+    if (part.type === "image") {
+      try {
+        return imageBlock(part);
+      } catch {
+        return { type: "text", text: omittedContentNote("image") };
+      }
+    }
+    return { type: "text", text: omittedContentNote(part.type) };
   });
 }
 
 function textOf(content: ChatMessage["content"]): string {
   if (content === null) return "";
   if (typeof content === "string") return content;
-  return content.map((p) => (p.type === "text" ? p.text : "")).join("");
+  return content
+    .map((p) => (p.type === "text" ? p.text : p.type === "document" ? documentFallbackText(p) : ""))
+    .join("");
 }
 
 export interface AnthropicRequestParts {
@@ -158,7 +223,7 @@ export function toAnthropicMessages(
         const result: Anthropic.ToolResultBlockParam = {
           type: "tool_result",
           tool_use_id: message.toolCallId ?? "",
-          content: textOf(message.content),
+          content: toolResultContent(message.content),
         };
         push("user", [result]);
         break;
@@ -194,6 +259,8 @@ export function toAnthropicRequest(
         input_schema: { type: "object", ...tool.parameters } as Anthropic.Tool.InputSchema,
       };
       if (tool.description) def.description = tool.description;
+      // Strict tool use: https://platform.claude.com/docs/en/build-with-claude/structured-outputs
+      if (tool.strict !== undefined) def.strict = tool.strict;
       return def;
     });
   }
@@ -220,11 +287,16 @@ export function toAnthropicRequest(
       body.thinking = { type: "enabled", budget_tokens: Math.min(8000, maxTokens - 1) };
     }
   }
+  const outputConfig: Anthropic.OutputConfig = {};
+  const effort = req.effort ? anthropicEffort(req.model, req.effort) : undefined;
+  if (effort) outputConfig.effort = effort;
   if (req.responseFormat?.type === "json_schema") {
-    body.output_config = {
-      format: { type: "json_schema", schema: req.responseFormat.schema as Record<string, unknown> },
+    outputConfig.format = {
+      type: "json_schema",
+      schema: req.responseFormat.schema as Record<string, unknown>,
     };
   }
+  if (Object.keys(outputConfig).length > 0) body.output_config = outputConfig;
   return body;
 }
 

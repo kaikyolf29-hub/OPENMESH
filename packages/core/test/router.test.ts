@@ -189,6 +189,8 @@ describe("router fallback", () => {
       router.route({ virtualModel: "modal-m1.0-pro", request: { ...ask, reasoning: false }, effort: "max" }),
     );
     expect(adapter.calls.map((c) => c.request.reasoning)).toEqual([false, true, false]);
+    // The resolved effort reaches the adapter, which maps it to the provider's own control.
+    expect(adapter.calls.map((c) => c.request.effort)).toEqual(["instant", "deep", "max"]);
   });
 });
 

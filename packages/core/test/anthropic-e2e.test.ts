@@ -9,6 +9,7 @@ import OpenAI from "openai";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RequestRecord } from "../src/contracts/index.js";
 import { silentLogger } from "../src/logging/index.js";
+import { omittedContentNote } from "../src/providers/shared/content.js";
 import { Router } from "../src/router/index.js";
 import { createApp, type RunningServer, startServer } from "../src/server/index.js";
 import { credentialsOf, makeConfig, mockAdapter, textChunks } from "./helpers.js";
@@ -238,7 +239,8 @@ describe("Anthropic SDK against om serve", () => {
     expect(empty).toBeInstanceOf(Anthropic.BadRequestError);
     expect((empty as Error).message).toContain('"messages"');
 
-    // A PDF cannot be carried yet: the model gets a note instead and the request goes through.
+    // A PDF reaches the adapter as a document part (each adapter sends it its own way), and a
+    // document stored elsewhere (URL) becomes a note: the request goes through either way.
     await client.messages.create({
       model: "titan-t1-ultra",
       max_tokens: 8,
@@ -246,13 +248,22 @@ describe("Anthropic SDK against om serve", () => {
         {
           role: "user",
           content: [
-            { type: "document", source: { type: "base64", media_type: "application/pdf", data: "JVBE" } },
+            {
+              type: "document",
+              title: "report.pdf",
+              source: { type: "base64", media_type: "application/pdf", data: "JVBE" },
+            },
+            { type: "document", source: { type: "url", url: "https://example.com/a.pdf" } },
             { type: "text", text: "Summarize it." },
           ],
         },
       ],
     });
-    expect(adapter.calls.at(-1)?.request.messages[0]?.content).toContain("application/pdf");
+    expect(adapter.calls.at(-1)?.request.messages[0]?.content).toEqual([
+      { type: "document", mediaType: "application/pdf", data: "JVBE", name: "report.pdf" },
+      { type: "text", text: omittedContentNote("document url") },
+      { type: "text", text: "Summarize it." },
+    ]);
 
     const media = await client.messages
       .create({ model: "studio-v1-max", max_tokens: 8, messages: [{ role: "user", content: "x" }] })

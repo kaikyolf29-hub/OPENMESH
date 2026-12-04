@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { omittedContentNote } from "../src/providers/shared/content.js";
 import {
   effortHintFromMessages,
   estimateInputTokens,
   MessagesBlockBuilder,
   messagesBodySchema,
   messagesResponse,
-  omittedContentNote,
   toRouteRequestFromMessages,
   usageToMessages,
 } from "../src/server/anthropic-api.js";
@@ -156,7 +156,39 @@ describe("Messages request -> normalized request", () => {
     expect(req.messages).toEqual([
       { role: "user", content: `notes and ${omittedContentNote("container_upload")}` },
       { role: "assistant", content: "Found it." },
-      { role: "tool", toolCallId: "toolu_9", content: omittedContentNote("document application/pdf") },
+      {
+        role: "tool",
+        toolCallId: "toolu_9",
+        content: [{ type: "document", mediaType: "application/pdf", data: "JVBE" }],
+      },
+    ]);
+  });
+
+  it("carries strict tools and base64 documents with their title", () => {
+    const req = toRouteRequestFromMessages(
+      parse({
+        model: "titan-t1-ultra",
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "document",
+                title: "notes.txt",
+                source: { type: "base64", media_type: "text/plain", data: "aGk=" },
+              },
+            ],
+          },
+        ],
+        tools: [{ name: "a", input_schema: { type: "object" }, strict: true }],
+      }),
+    );
+    expect(req.tools).toEqual([{ name: "a", parameters: { type: "object" }, strict: true }]);
+    expect(req.messages).toEqual([
+      {
+        role: "user",
+        content: [{ type: "document", mediaType: "text/plain", data: "aGk=", name: "notes.txt" }],
+      },
     ]);
   });
 

@@ -20,6 +20,7 @@ interface ou config, e sinalize no PR.
 | D15 | A API do OpenMesh (local e chave `om-...` da nuvem) fala os dois formatos padrão: OpenAI (`/v1/chat/completions`) e Anthropic (`/v1/messages`), com a chave em `Authorization: Bearer` ou `x-api-key`, para plugar em qualquer cliente, inclusive o Claude Code | Kaiky |
 | D16 | Nomes `claude-*` são mapeados para modelos virtuais por `server.modelAliases` (padrão: Haiku → Modal M1.0 Pro, o resto → Titan T1 Ultra); a resposta sempre mostra o nome virtual | Este plano (F1-13) |
 | D17 | Levantamento de provedores aplicado sem esperar decisão: presets pagos na Titan, presets grátis extras na Modal, política de dados por provedor com o interruptor "só provedores que não treinam com meus dados", e Bedrock/Vertex/Azure na Etapa 3. Tudo dentro das 3 etapas | Kaiky |
+| D18 | O esforço resolvido chega a cada adaptador e vira o controle nativo do provedor, só nos modelos que têm um: `reasoning_effort` na OpenAI (low/medium/high), `output_config.effort` na Anthropic (low/medium/high/max), `thinkingLevel` no Gemini 3 (LOW/HIGH). Documentos (PDF, texto) entram no contrato como parte própria: o provedor que lê recebe o arquivo, o que não lê recebe o texto ou um aviso. `strict` das ferramentas e do JSON Schema também fazem parte do contrato | Este plano (PR de contrato da Etapa 1) |
 
 ## Pendentes
 

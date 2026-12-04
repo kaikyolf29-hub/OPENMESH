@@ -6,6 +6,7 @@ import {
   failureFromStatus,
   messageFromWire,
   messageToWire,
+  openAIReasoningEffort,
   parseSse,
   readOpenAIRateLimitHeaders,
   toOpenAIChatBody,
@@ -13,6 +14,8 @@ import {
 import { chatCompletionBodySchema, toRouteRequest } from "../../src/server/index.js";
 import { sseResponse } from "../helpers.js";
 import { collectChunks, conversation, cred, fixture } from "./fixtures.js";
+
+const b64 = (text: string): string => Buffer.from(text, "utf8").toString("base64");
 
 describe("OpenAI wire conversion", () => {
   it("round-trips messages, images and tool calls", () => {
@@ -233,10 +236,166 @@ describe("structured output settings", () => {
       },
     });
     const routed = toRouteRequest(body);
+    // The settings travel in the contract itself, not in `extra`.
+    expect(routed.responseFormat).toEqual({
+      type: "json_schema",
+      name: "person",
+      strict: true,
+      schema: { type: "object" },
+    });
+    expect(routed.extra).toBeUndefined();
     const wire = toOpenAIChatBody({ ...routed, model: "gpt-x" });
     expect(wire.response_format).toEqual({
       type: "json_schema",
       json_schema: { name: "person", strict: true, schema: { type: "object" } },
     });
+  });
+
+  it("sends the schema description and per-tool strict flags from the contract", () => {
+    const wire = toOpenAIChatBody({
+      model: "gpt-x",
+      messages: [{ role: "user", content: "hi" }],
+      tools: [
+        { name: "a", parameters: { type: "object" }, strict: true },
+        { name: "b", parameters: { type: "object" } },
+      ],
+      responseFormat: {
+        type: "json_schema",
+        schema: {},
+        name: "out",
+        description: "The answer",
+        strict: false,
+      },
+    });
+    expect(wire.tools?.map((t) => t.function.strict)).toEqual([true, undefined]);
+    expect(wire.response_format).toEqual({
+      type: "json_schema",
+      json_schema: { name: "out", description: "The answer", strict: false, schema: {} },
+    });
+  });
+
+  it("reads strict tools from an OpenAI-format client", () => {
+    const routed = toRouteRequest(
+      chatCompletionBodySchema.parse({
+        model: "modal-m1.0-pro",
+        messages: [{ role: "user", content: "hi" }],
+        tools: [{ type: "function", function: { name: "a", parameters: { type: "object" }, strict: true } }],
+      }),
+    );
+    expect(routed.tools).toEqual([{ name: "a", parameters: { type: "object" }, strict: true }]);
+  });
+});
+
+describe("effort as reasoning_effort", () => {
+  it("maps efforts to the low/medium/high values every reasoning model accepts", () => {
+    for (const model of ["gpt-5", "gpt-5.2-pro", "o3", "o4-mini", "o3-mini-2025-01-31", "gpt-10"]) {
+      expect(
+        ["instant", "balanced", "deep", "max"].map((e) => openAIReasoningEffort(model, e as never)),
+      ).toEqual(["low", "medium", "high", "high"]);
+    }
+  });
+
+  it("leaves it out for models without the control", () => {
+    for (const model of ["gpt-4o", "gpt-4.1-mini", "o1-mini", "o1-preview-2024-09-12", "gpt-5-chat-latest"]) {
+      expect(openAIReasoningEffort(model, "deep")).toBeUndefined();
+    }
+  });
+
+  it("is sent by the OpenAI preset and not by a plain OpenAI-compatible server", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fakeFetch = async (_url: unknown, init?: RequestInit): Promise<Response> => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return sseResponse(fixture("openai/stream-text-tool.sse"));
+    };
+    const request: NormalizedChatRequest = {
+      model: "gpt-5",
+      messages: [{ role: "user", content: "hi" }],
+      effort: "deep",
+    };
+    const signal = new AbortController().signal;
+    await collectChunks(createOpenAIAdapter({ fetch: fakeFetch }).chat(request, cred("openai"), signal));
+    const compat = createOpenAIWireAdapter({
+      id: "compat",
+      tier: "free",
+      defaultBaseUrl: "https://compat.example/v1",
+      fetch: fakeFetch,
+    });
+    await collectChunks(compat.chat(request, cred("compat"), signal));
+    await collectChunks(
+      createOpenAIAdapter({ fetch: fakeFetch }).chat({ ...request, model: "gpt-4o" }, cred("openai"), signal),
+    );
+    expect(bodies.map((b) => b.reasoning_effort)).toEqual(["high", undefined, undefined]);
+  });
+});
+
+describe("documents on the OpenAI wire", () => {
+  const pdf = {
+    type: "document",
+    mediaType: "application/pdf",
+    data: "JVBERi0=",
+    name: "report.pdf",
+  } as const;
+  const notes = { type: "document", mediaType: "text/markdown", data: b64("# Notes\nok") } as const;
+  const zip = { type: "document", mediaType: "application/zip", data: "UEsDBA==" } as const;
+  const request: NormalizedChatRequest = {
+    model: "gpt-5",
+    messages: [
+      { role: "user", content: [pdf, notes, zip, { type: "text", text: "Compare them." }] },
+      { role: "tool", toolCallId: "call_1", content: [pdf] },
+    ],
+  };
+
+  it("sends PDFs as file parts where the server reads them, and text documents as text", () => {
+    const wire = toOpenAIChatBody(request, { documents: true });
+    expect(wire.messages[0]?.content).toEqual([
+      { type: "file", file: { file_data: "data:application/pdf;base64,JVBERi0=", filename: "report.pdf" } },
+      { type: "text", text: "# Notes\nok" },
+      {
+        type: "text",
+        text: '[Content of type "document application/zip" was left out: the model answering this request cannot read it.]',
+      },
+      { type: "text", text: "Compare them." },
+    ]);
+    // Tool messages take text only, so the PDF becomes a note there.
+    expect(wire.messages[1]?.content).toEqual([
+      {
+        type: "text",
+        text: '[Content of type "document application/pdf" was left out: the model answering this request cannot read it.]',
+      },
+    ]);
+  });
+
+  it("gives servers without file support a note in place of the PDF", () => {
+    const wire = toOpenAIChatBody(request);
+    const parts = wire.messages[0]?.content as { type: string; text?: string }[];
+    expect(parts.map((p) => p.type)).toEqual(["text", "text", "text", "text"]);
+    expect(parts[0]?.text).toContain("document application/pdf");
+  });
+
+  it("reads file parts from OpenAI-format clients as documents", () => {
+    const routed = toRouteRequest(
+      chatCompletionBodySchema.parse({
+        model: "titan-t1-ultra",
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "file",
+                file: { file_data: "data:application/pdf;base64,JVBERi0=", filename: "a.pdf" },
+              },
+              { type: "file", file: { file_id: "file-abc" } },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(routed.messages[0]?.content).toEqual([
+      { type: "document", mediaType: "application/pdf", data: "JVBERi0=", name: "a.pdf" },
+      {
+        type: "text",
+        text: '[Content of type "file" was left out: the model answering this request cannot read it.]',
+      },
+    ]);
   });
 });

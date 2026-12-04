@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createGeminiAdapter,
   GEMINI_SKIP_SIGNATURE,
+  geminiThinkingLevel,
   LruCache,
   toGeminiRequest,
 } from "../../src/providers/index.js";
@@ -54,6 +55,46 @@ describe("Gemini request conversion", () => {
       responseMimeType: "application/json",
       thinkingConfig: { includeThoughts: true },
     });
+  });
+});
+
+describe("Gemini thinking level and documents", () => {
+  it("sets LOW/HIGH thinking levels on Gemini 3 models and keeps the default at balanced", () => {
+    const levelOf = (model: string, effort: "instant" | "balanced" | "deep" | "max") =>
+      toGeminiRequest({ model, messages: [{ role: "user", content: "x" }], effort }).generationConfig
+        ?.thinkingConfig?.thinkingLevel;
+    expect(
+      ["instant", "balanced", "deep", "max"].map((e) => levelOf("gemini-3-pro-preview", e as never)),
+    ).toEqual(["LOW", undefined, "HIGH", "HIGH"]);
+    expect(levelOf("models/gemini-3.1-flash", "instant")).toBe("LOW");
+    // Gemini 2.5 uses thinking budgets: its default stays.
+    expect(geminiThinkingLevel("gemini-2.5-flash", "deep")).toBeUndefined();
+    const deep = toGeminiRequest({
+      model: "gemini-3-pro-preview",
+      messages: [{ role: "user", content: "x" }],
+      effort: "deep",
+      reasoning: true,
+    });
+    expect(deep.generationConfig?.thinkingConfig).toEqual({ includeThoughts: true, thinkingLevel: "HIGH" });
+  });
+
+  it("inlines PDFs and sends text documents as text", () => {
+    const body = toGeminiRequest({
+      model: "gemini-3-pro-preview",
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "document", mediaType: "application/pdf", data: "JVBERi0=" },
+            { type: "document", mediaType: "text/plain", data: Buffer.from("hello").toString("base64") },
+          ],
+        },
+      ],
+    });
+    expect(body.contents[0]?.parts).toEqual([
+      { inlineData: { mimeType: "application/pdf", data: "JVBERi0=" } },
+      { text: "hello" },
+    ]);
   });
 });
 

@@ -16,6 +16,15 @@ const contentPart = z.union([
     type: z.literal("input_audio"),
     input_audio: z.object({ data: z.string(), format: z.enum(["wav", "mp3"]) }),
   }),
+  // https://developers.openai.com/api/docs/guides/file-inputs
+  z.object({
+    type: z.literal("file"),
+    file: z.object({
+      file_data: z.string().optional(),
+      file_id: z.string().optional(),
+      filename: z.string().optional(),
+    }),
+  }),
 ]);
 
 const message = z.object({
@@ -60,6 +69,7 @@ export const chatCompletionBodySchema = z
             name: z.string().min(1),
             description: z.string().optional(),
             parameters: z.record(z.string(), z.unknown()).optional(),
+            strict: z.boolean().nullish(),
           }),
         }),
       )
@@ -84,6 +94,7 @@ export const chatCompletionBodySchema = z
           json_schema: z
             .object({
               name: z.string().optional(),
+              description: z.string().optional(),
               schema: z.unknown().optional(),
               strict: z.boolean().nullish(),
             })
@@ -107,6 +118,7 @@ export function toRouteRequest(body: ChatCompletionBody): RouteRequest {
         parameters: t.function.parameters ?? { type: "object", properties: {} },
       };
       if (t.function.description) def.description = t.function.description;
+      if (typeof t.function.strict === "boolean") def.strict = t.function.strict;
       return def;
     });
   }
@@ -119,19 +131,21 @@ export function toRouteRequest(body: ChatCompletionBody): RouteRequest {
   if (body.temperature !== undefined && body.temperature !== null) req.temperature = body.temperature;
   if (body.top_p !== undefined && body.top_p !== null) req.topP = body.top_p;
   if (body.stop) req.stop = typeof body.stop === "string" ? [body.stop] : body.stop;
-  if (body.response_format) {
-    req.responseFormat =
-      body.response_format.type === "json_schema"
-        ? { type: "json_schema", schema: body.response_format.json_schema.schema }
-        : body.response_format;
+  const format = body.response_format;
+  if (format?.type === "json_schema") {
+    const spec = format.json_schema;
+    const out: NonNullable<RouteRequest["responseFormat"]> = { type: "json_schema", schema: spec.schema };
+    if (spec.name) out.name = spec.name;
+    if (spec.description) out.description = spec.description;
+    if (typeof spec.strict === "boolean") out.strict = spec.strict;
+    req.responseFormat = out;
+  } else if (format) {
+    req.responseFormat = format;
   }
   const extra: Record<string, unknown> = {};
   for (const key of PASS_THROUGH) {
     if (body[key] !== undefined) extra[key] = body[key];
   }
-  // The normalized contract only carries the schema; OpenAI-format providers also get the client's
-  // name/strict/description back from the original (see toOpenAIChatBody).
-  if (body.response_format?.type === "json_schema") extra.response_format = body.response_format;
   if (Object.keys(extra).length > 0) req.extra = extra;
   return req;
 }

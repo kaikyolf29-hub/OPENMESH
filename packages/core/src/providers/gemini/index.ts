@@ -2,13 +2,17 @@
  * Google Gemini API adapter (native REST, streamed with `alt=sse`).
  * References (checked 2026-12): https://ai.google.dev/api/generate-content ,
  * https://ai.google.dev/gemini-api/docs/function-calling ,
- * https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures
+ * https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures ,
+ * https://ai.google.dev/gemini-api/docs/thinking (thinking levels; the generateContent field is
+ * `thinkingConfig.thinkingLevel` with LOW/MEDIUM/HIGH values, as typed in the official @google/genai SDK),
+ * https://ai.google.dev/gemini-api/docs/document-processing (inline PDFs)
  */
 import { randomUUID } from "node:crypto";
 import type {
   ChatMessage,
   ContentPart,
   Credential,
+  Effort,
   FinishReason,
   NormalizedChatRequest,
   NormalizedChunk,
@@ -16,6 +20,7 @@ import type {
   ProviderFailure,
   RealModel,
 } from "../../contracts/index.js";
+import { documentFallbackText, isPdf } from "../shared/content.js";
 import {
   classifyCommonError,
   type FetchLike,
@@ -68,7 +73,7 @@ export interface GeminiRequest {
     stopSequences?: string[];
     responseMimeType?: string;
     responseJsonSchema?: unknown;
-    thinkingConfig?: { includeThoughts?: boolean };
+    thinkingConfig?: { includeThoughts?: boolean; thinkingLevel?: GeminiThinkingLevel };
   };
 }
 
@@ -84,6 +89,22 @@ export interface GeminiStreamChunk {
   error?: { code?: number; message?: string; status?: string };
 }
 
+export type GeminiThinkingLevel = "MINIMAL" | "LOW" | "MEDIUM" | "HIGH";
+
+/** Gemini 3 onward take a thinking level and cannot turn thinking off; 2.5 models use budgets. */
+const THINKING_LEVEL_MODEL = /(?:^|\/)gemini-(?:[3-9]|\d{2,})/;
+
+/**
+ * The thinking level for this model and OpenMesh effort, or undefined to keep the model's default.
+ * Only LOW and HIGH are used: every Gemini 3 model takes them (gemini-3-pro-preview takes no other).
+ */
+export function geminiThinkingLevel(model: string, effort: Effort): GeminiThinkingLevel | undefined {
+  if (!THINKING_LEVEL_MODEL.test(model)) return undefined;
+  if (effort === "instant") return "LOW";
+  if (effort === "deep" || effort === "max") return "HIGH";
+  return undefined;
+}
+
 // --- conversion --------------------------------------------------------------
 
 const DATA_URL = /^data:([^;,]+);base64,(.*)$/s;
@@ -95,6 +116,11 @@ class UnsupportedInputError extends Error {
 function partToGemini(part: ContentPart): GeminiPart {
   if (part.type === "text") return { text: part.text };
   if (part.type === "audio") return { inlineData: { mimeType: `audio/${part.format}`, data: part.data } };
+  if (part.type === "document") {
+    return isPdf(part)
+      ? { inlineData: { mimeType: part.mediaType, data: part.data } }
+      : { text: documentFallbackText(part) };
+  }
   const match = DATA_URL.exec(part.url);
   if (match?.[1] && match[2] !== undefined) return { inlineData: { mimeType: match[1], data: match[2] } };
   // Gemini only fetches file URIs it knows (Files API, Cloud Storage); public URLs need inlining upstream.
@@ -104,7 +130,9 @@ function partToGemini(part: ContentPart): GeminiPart {
 function textOf(content: ChatMessage["content"]): string {
   if (content === null) return "";
   if (typeof content === "string") return content;
-  return content.map((p) => (p.type === "text" ? p.text : "")).join("");
+  return content
+    .map((p) => (p.type === "text" ? p.text : p.type === "document" ? documentFallbackText(p) : ""))
+    .join("");
 }
 
 function parseArgs(json: string): Record<string, unknown> {
@@ -220,7 +248,11 @@ export function toGeminiRequest(req: NormalizedChatRequest, signatures?: LruCach
     gen.responseMimeType = "application/json";
     gen.responseJsonSchema = req.responseFormat.schema;
   }
-  if (req.reasoning === true) gen.thinkingConfig = { includeThoughts: true };
+  const thinking: NonNullable<typeof gen.thinkingConfig> = {};
+  if (req.reasoning === true) thinking.includeThoughts = true;
+  const level = req.effort ? geminiThinkingLevel(req.model, req.effort) : undefined;
+  if (level) thinking.thinkingLevel = level;
+  if (Object.keys(thinking).length > 0) gen.thinkingConfig = thinking;
   if (Object.keys(gen).length > 0) body.generationConfig = gen;
   return body;
 }
