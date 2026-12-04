@@ -194,4 +194,22 @@ describe("OpenAI-compatible adapter", () => {
     });
     expect(readOpenAIQuota(headers, 1000)).toMatchObject({ resetAt: 61_000 });
   });
+
+  it.each(["context_length_exceeded", "private-upstream-value"])(
+    "copies only the public context overflow code from an HTTP 400 response",
+    async (code) => {
+      const adapter = new OpenAICompatibleAdapter({
+        baseUrl: "https://example.test/v1",
+        fetch: async () =>
+          Response.json({ error: { code, message: "private upstream body" } }, { status: 400 }),
+      });
+      const overflow = code === "context_length_exceeded";
+      await expect(
+        readChunks(adapter.chat(req, credential, new AbortController().signal)),
+      ).rejects.toMatchObject({
+        message: overflow ? code : "bad_request",
+        failure: { kind: "bad_request", httpStatus: 400, ...(overflow && { code }) },
+      });
+    },
+  );
 });

@@ -13,8 +13,8 @@ import {
   type OpenAICompatibleOptions,
   ProviderRequestError,
   providerEndpoint,
+  readProviderErrorCode,
 } from "../openai-compatible/index.js";
-import { readRetryAfter } from "../openai-compatible/quota.js";
 import { asRecord, tokenCount } from "../openai-compatible/wire.js";
 import { documentFallbackText } from "../shared/content.js";
 
@@ -139,17 +139,15 @@ export class IgnisAdapter extends OpenAICompatibleAdapter {
   }
 
   protected override async responseFailure(response: Response): Promise<ProviderFailure> {
-    const retryAfterMs = readRetryAfter(response.headers);
-    const payload = asRecord(await response.json().catch(() => undefined));
-    const code = asRecord(payload?.error)?.code ?? payload?.code;
+    const code = await readProviderErrorCode(response);
+    const failure = this.httpFailure(response, code);
     if (!isIgnisFailureCode(code) || failureCodes[code][0] !== response.status) {
-      return super.responseFailure(response);
+      return failure;
     }
     return {
+      ...failure,
       kind: failureCodes[code][1],
       code,
-      httpStatus: response.status,
-      ...(retryAfterMs !== undefined && { retryAfterMs }),
     };
   }
 
@@ -218,7 +216,7 @@ export class IgnisAdapter extends OpenAICompatibleAdapter {
         : models.find((entry) => entry.id === req.model);
     const context = tokenCount(model?.meta?.loadedContext);
     if (context && estimatePromptTokens(req) > context) {
-      throw new ProviderRequestError({ kind: "bad_request", code: "ignis_context_exceeded" });
+      throw new ProviderRequestError({ kind: "bad_request", code: "context_length_exceeded" });
     }
     yield* super.chat(model ? { ...req, model: model.id } : req, resolvedCredential, signal);
   }

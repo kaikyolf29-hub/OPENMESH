@@ -110,7 +110,7 @@ describe("Ignis API v1", () => {
             signal,
           ),
         ),
-      ).rejects.toMatchObject({ failure: { kind: "bad_request", code: "ignis_context_exceeded" } });
+      ).rejects.toMatchObject({ failure: { kind: "bad_request", code: "context_length_exceeded" } });
       expect(chatRequests).toBe(0);
       expect(
         await collect(

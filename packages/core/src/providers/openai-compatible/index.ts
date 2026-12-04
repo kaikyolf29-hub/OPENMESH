@@ -40,6 +40,11 @@ function classifyStatus(status: number): ProviderFailure["kind"] {
   return "bad_request";
 }
 
+export async function readProviderErrorCode(response: Response): Promise<unknown> {
+  const payload = asRecord(await response.json().catch(() => undefined));
+  return asRecord(payload?.error)?.code ?? payload?.code;
+}
+
 export function providerEndpoint(baseUrl: string | undefined, path: string): URL {
   const url = URL.parse(baseUrl ?? "");
   if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) {
@@ -117,11 +122,18 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   }
 
   protected async responseFailure(response: Response): Promise<ProviderFailure> {
-    const retryAfterMs = readRetryAfter(response.headers);
+    if (response.status === 400) return this.httpFailure(response, await readProviderErrorCode(response));
     await response.body?.cancel().catch(() => {});
+    return this.httpFailure(response);
+  }
+
+  protected httpFailure(response: Response, providerCode?: unknown): ProviderFailure {
+    const retryAfterMs = readRetryAfter(response.headers);
     return {
       kind: classifyStatus(response.status),
       httpStatus: response.status,
+      // Forward the routing hint only. The rest of the upstream error may contain secrets.
+      ...(providerCode === "context_length_exceeded" && { code: providerCode }),
       ...(retryAfterMs !== undefined && { retryAfterMs }),
     };
   }
