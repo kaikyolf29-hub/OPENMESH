@@ -87,7 +87,12 @@ export type ChatRole = "system" | "user" | "assistant" | "tool";
 export type ContentPart =
   | { type: "text"; text: string }
   | { type: "image"; url: string; detail?: "low" | "high" | "auto" }
-  | { type: "audio"; data: string; format: "wav" | "mp3" };
+  | { type: "audio"; data: string; format: "wav" | "mp3" }
+  /**
+   * A file the model reads as a document (PDF, plain text...). `data` is base64. Adapters whose
+   * provider cannot read the type send its text (text types) or a short note in its place.
+   */
+  | { type: "document"; mediaType: string; data: string; name?: string };
 
 export interface ToolCall {
   id: string;
@@ -115,6 +120,11 @@ export interface ToolDefinition {
   description?: string;
   /** JSON Schema of the arguments. */
   parameters: Record<string, unknown>;
+  /**
+   * Ask the provider to guarantee arguments that match the schema (OpenAI `strict`, Anthropic
+   * strict tool use). Providers without it ignore the flag.
+   */
+  strict?: boolean;
 }
 
 export interface NormalizedChatRequest {
@@ -129,7 +139,24 @@ export interface NormalizedChatRequest {
   stop?: string[];
   /** Ask thinking models to reason (true) or answer directly (false). Undefined = provider default. */
   reasoning?: boolean;
-  responseFormat?: { type: "text" } | { type: "json_object" } | { type: "json_schema"; schema: unknown };
+  /**
+   * The OpenMesh effort resolved for this request (the router sets it on every attempt). Adapters
+   * map it to the provider's own control (OpenAI `reasoning_effort`, Anthropic `effort`, Gemini
+   * thinking level) where the model has one, and ignore it otherwise.
+   */
+  effort?: Effort;
+  responseFormat?:
+    | { type: "text" }
+    | { type: "json_object" }
+    | {
+        type: "json_schema";
+        schema: unknown;
+        /** Name of the schema, required by OpenAI-format providers (default `response`). */
+        name?: string;
+        description?: string;
+        /** Ask for output that matches the schema exactly, where the provider supports it. */
+        strict?: boolean;
+      };
   /** Fields passed through untouched to providers that understand them. */
   extra?: Record<string, unknown>;
 }

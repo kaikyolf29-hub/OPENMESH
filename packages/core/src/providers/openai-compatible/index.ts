@@ -8,16 +8,20 @@ import type {
   ProviderTier,
   RealModel,
 } from "../../contracts/index.js";
+import type { FetchLike } from "../shared/http.js";
+import { toOpenAIChatBody } from "../shared/openai-wire.js";
+import type { ResponseObserver } from "../shared/openai-wire-adapter.js";
+import { parseSse } from "../shared/sse.js";
 import { readOpenAIQuota, readRetryAfter } from "./quota.js";
-import { asRecord, decodeChat, encodeChat, readEvents, tokenCount } from "./wire.js";
+import { asRecord, decodeChat, tokenCount } from "./wire.js";
 
 export interface OpenAICompatibleOptions {
   id?: string;
   tier?: ProviderTier;
   baseUrl?: string;
   suggestedModels?: readonly string[];
-  fetch?: typeof fetch;
-  onQuota?: (credential: Credential, headers: Headers) => void;
+  fetch?: FetchLike;
+  onResponse?: ResponseObserver;
 }
 
 export class ProviderRequestError extends Error {
@@ -51,7 +55,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   readonly kind = "text";
   readonly tier: ProviderTier;
   readonly suggestedModels: readonly string[];
-  private readonly fetcher: typeof fetch;
+  private readonly fetcher: FetchLike;
 
   constructor(private readonly options: OpenAICompatibleOptions = {}) {
     this.id = options.id ?? "openai-compatible";
@@ -107,7 +111,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       redirect: "error",
       ...(body && { method: "POST", body: JSON.stringify(body) }),
     });
-    this.options.onQuota?.(credential, response.headers);
+    this.options.onResponse?.({ credential, headers: response.headers });
     if (!response.ok) throw new ProviderRequestError(await this.responseFailure(response));
     return response;
   }
@@ -147,7 +151,8 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   }
 
   protected requestBody(req: NormalizedChatRequest): Record<string, unknown> {
-    return encodeChat(req);
+    // Some compatible providers reject stream_options (including include_usage).
+    return { ...toOpenAIChatBody(req), stream: true };
   }
 
   async *chat(
@@ -167,18 +172,23 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
         yield { type: "done", finishReason: result.finish };
         return;
       }
-      if (!response.body) throw new ProviderRequestError({ kind: "server", code: "missing_response_body" });
+      const body = response.body;
+      if (!body) throw new ProviderRequestError({ kind: "server", code: "missing_response_body" });
       let finish: FinishReason | undefined;
       let terminated = false;
-      for await (const event of readEvents(response.body)) {
-        signal.throwIfAborted();
-        if (event === "[DONE]") {
-          terminated = true;
-          break;
+      try {
+        for await (const { data } of parseSse(body)) {
+          signal.throwIfAborted();
+          if (data === "[DONE]") {
+            terminated = true;
+            break;
+          }
+          const decoded = this.decodePayload(JSON.parse(data));
+          yield* decoded.chunks;
+          finish = decoded.finish ?? finish;
         }
-        const decoded = this.decodePayload(JSON.parse(event));
-        yield* decoded.chunks;
-        finish = decoded.finish ?? finish;
+      } finally {
+        await body.cancel().catch(() => {});
       }
       signal.throwIfAborted();
       if (!terminated && !finish)

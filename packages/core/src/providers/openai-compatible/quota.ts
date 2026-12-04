@@ -1,4 +1,5 @@
 import type { QuotaSnapshot } from "../../contracts/index.js";
+import { parseRetryAfter } from "../../resilience/backoff.js";
 
 function headerNumber(headers: Headers, ...names: string[]): number | undefined {
   for (const name of names) {
@@ -10,12 +11,7 @@ function headerNumber(headers: Headers, ...names: string[]): number | undefined 
 }
 
 export function readRetryAfter(headers: Headers, now = Date.now()): number | undefined {
-  const value = headers.get("retry-after");
-  if (!value) return;
-  const seconds = Number(value);
-  if (Number.isFinite(seconds)) return seconds >= 0 ? seconds * 1000 : undefined;
-  const date = Date.parse(value);
-  if (Number.isFinite(date)) return Math.max(0, date - now);
+  return parseRetryAfter(headers.get("retry-after"), now);
 }
 
 function resetTimestamp(value: string | null, now: number): number | undefined {

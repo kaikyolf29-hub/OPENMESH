@@ -37,7 +37,7 @@ export function isFreeProviderPreset(id: string): id is FreeProviderPreset {
 
 export function createFreeProvider(
   id: FreeProviderPreset,
-  options: Pick<OpenAICompatibleOptions, "fetch" | "onQuota"> = {},
+  options: Pick<OpenAICompatibleOptions, "fetch" | "onResponse"> = {},
 ): OpenAICompatibleAdapter {
   return new OpenAICompatibleAdapter({ ...options, ...FREE_PROVIDER_PRESETS[id], id, tier: "free" });
 }

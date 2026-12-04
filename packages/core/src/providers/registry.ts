@@ -1,0 +1,48 @@
+import type { ProviderAdapter } from "../contracts/index.js";
+import { createAnthropicAdapter } from "./anthropic/index.js";
+import { createGeminiAdapter } from "./gemini/index.js";
+import { IgnisAdapter } from "./ignis/index.js";
+import { OllamaAdapter } from "./ollama/index.js";
+import { createOpenAIAdapter } from "./openai/index.js";
+import { OpenAICompatibleAdapter } from "./openai-compatible/index.js";
+import { createFreeProvider, FREE_PROVIDER_PRESETS, isFreeProviderPreset } from "./presets.js";
+import type { FetchLike } from "./shared/http.js";
+import type { ResponseObserver } from "./shared/openai-wire-adapter.js";
+
+export interface AdapterFactoryOptions {
+  fetch?: FetchLike;
+  onResponse?: ResponseObserver;
+}
+
+export type AdapterFactory = (options: AdapterFactoryOptions) => ProviderAdapter;
+
+/**
+ * Built-in adapter factories by id. Other packages register more with `registerAdapterFactory`.
+ */
+const factories = new Map<string, AdapterFactory>([
+  ["openai", (o) => createOpenAIAdapter(o)],
+  ["anthropic", (o) => createAnthropicAdapter(o)],
+  ["gemini", (o) => createGeminiAdapter(o)],
+  ["ignis", (o) => new IgnisAdapter(o)],
+  ["ollama", (o) => new OllamaAdapter(o)],
+  ["openai-compatible", (o) => new OpenAICompatibleAdapter(o)],
+]);
+
+for (const id of Object.keys(FREE_PROVIDER_PRESETS)) {
+  if (isFreeProviderPreset(id)) factories.set(id, (options) => createFreeProvider(id, options));
+}
+
+export function registerAdapterFactory(id: string, factory: AdapterFactory): void {
+  factories.set(id, factory);
+}
+
+export function adapterFactoryIds(): string[] {
+  return [...factories.keys()];
+}
+
+/** Instantiates every registered adapter, keyed by adapter id. */
+export function createAdapters(options: AdapterFactoryOptions = {}): Map<string, ProviderAdapter> {
+  const out = new Map<string, ProviderAdapter>();
+  for (const [id, factory] of factories) out.set(id, factory(options));
+  return out;
+}

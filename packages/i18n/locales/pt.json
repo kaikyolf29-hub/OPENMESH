@@ -54,6 +54,7 @@
     "duplicateCredential": "id de credencial repetido \"{id}\"",
     "fileNotFound": "Arquivo de configuração não encontrado: {path}",
     "invalid": "Configuração inválida:",
+    "invalidAliasTarget": "precisa ser um modelo virtual ({models}), com :esforço opcional no fim",
     "invalidField": "{path}: {message}",
     "lockedModelRequired": "obrigatório quando o modo é \"direct\"",
     "missingSecret": "A credencial \"{id}\" precisa da variável de ambiente {env}, que não está definida.",
@@ -83,6 +84,25 @@
   "language": {
     "en": "English",
     "pt": "Português (Brasil)"
+  },
+  "server": {
+    "error": {
+      "allFailed": "Nenhum provedor conseguiu responder pelo {model} agora. Tente de novo em instantes.",
+      "badRequestUpstream": "Os provedores do {model} recusaram este pedido. Confira as mensagens, as ferramentas e os parâmetros.",
+      "cancelled": "O pedido foi cancelado.",
+      "internal": "Erro interno no servidor do OpenMesh.",
+      "invalidBody": "Corpo do pedido inválido: o campo \"{path}\" está faltando ou tem tipo ou valor errado.",
+      "invalidJson": "O corpo do pedido não é um JSON válido.",
+      "missingApiKey": "A chave de API do servidor não está definida: defina a variável de ambiente {env}.",
+      "modelNotChat": "O {model} gera mídia e não responde chat completions. Use a API de jobs de mídia.",
+      "modelNotFound": "O modelo \"{model}\" não existe. Use um destes: {models}.",
+      "noCandidates": "Nenhum provedor disponível para o {model}: nenhum está configurado, ou todos estão pausados por erros ou sem cota.",
+      "notFound": "Rota não encontrada.",
+      "promptTooLong": "A conversa ficou longa demais para os modelos por trás de {model}. Encurte a conversa ou comece outra.",
+      "promptTooLongCompact": "prompt is too long (capability_rejected: prompt_too_long). A conversa ficou longa demais para os modelos por trás de {model}. Encurte a conversa ou comece outra.",
+      "streamInterrupted": "O provedor parou no meio da resposta e nenhum outro provedor conseguiu continuar.",
+      "unauthorized": "Chave de API ausente ou inválida. Envie como \"Authorization: Bearer <chave>\" ou \"x-api-key: <chave>\"."
+    }
   },
   "virtualModel": {
     "modal": {

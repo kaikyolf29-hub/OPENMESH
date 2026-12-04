@@ -54,6 +54,7 @@
     "duplicateCredential": "duplicate credential id \"{id}\"",
     "fileNotFound": "Config file not found: {path}",
     "invalid": "Invalid configuration:",
+    "invalidAliasTarget": "must be a virtual model ({models}), optionally followed by :effort",
     "invalidField": "{path}: {message}",
     "lockedModelRequired": "required when mode is \"direct\"",
     "missingSecret": "Credential \"{id}\" needs the environment variable {env}, which is not set.",
@@ -83,6 +84,25 @@
   "language": {
     "en": "English",
     "pt": "Português (Brasil)"
+  },
+  "server": {
+    "error": {
+      "allFailed": "No provider could answer for {model} right now. Try again in a moment.",
+      "badRequestUpstream": "The providers behind {model} rejected this request. Check the messages, tools and parameters.",
+      "cancelled": "The request was cancelled.",
+      "internal": "Internal error in the OpenMesh server.",
+      "invalidBody": "Invalid request body: the field \"{path}\" is missing or has the wrong type or value.",
+      "invalidJson": "The request body is not valid JSON.",
+      "missingApiKey": "The server API key is not set: define the environment variable {env}.",
+      "modelNotChat": "{model} generates media and does not answer chat completions. Use the media jobs API.",
+      "modelNotFound": "The model \"{model}\" does not exist. Use one of: {models}.",
+      "noCandidates": "No provider is available for {model}: none is configured, or all are paused after errors or out of quota.",
+      "notFound": "Route not found.",
+      "promptTooLong": "The conversation is too long for the models behind {model}. Shorten it or start a new one.",
+      "promptTooLongCompact": "prompt is too long (capability_rejected: prompt_too_long). The conversation is too long for the models behind {model}. Shorten it or start a new one.",
+      "streamInterrupted": "The provider stopped in the middle of the answer and no other provider could continue it.",
+      "unauthorized": "Missing or invalid API key. Send it as \"Authorization: Bearer <key>\" or \"x-api-key: <key>\"."
+    }
   },
   "virtualModel": {
     "modal": {

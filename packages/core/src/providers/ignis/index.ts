@@ -16,6 +16,7 @@ import {
 } from "../openai-compatible/index.js";
 import { readRetryAfter } from "../openai-compatible/quota.js";
 import { asRecord, tokenCount } from "../openai-compatible/wire.js";
+import { documentFallbackText } from "../shared/content.js";
 
 export const IGNIS_DEFAULT_PORT = 11470;
 
@@ -87,6 +88,7 @@ function estimatePromptTokens(req: NormalizedChatRequest): number {
     if (typeof message.content === "string") tokens += estimate(message.content);
     for (const part of Array.isArray(message.content) ? message.content : []) {
       if (part.type === "text") tokens += estimate(part.text);
+      if (part.type === "document") tokens += estimate(documentFallbackText(part));
     }
     if (message.name) tokens += estimate(message.name);
     if (message.reasoning) tokens += estimate(message.reasoning);
@@ -182,7 +184,7 @@ export class IgnisAdapter extends OpenAICompatibleAdapter {
       if (encoded && message.reasoning !== undefined) encoded.reasoning_content = message.reasoning;
     }
     const { effort, ...providerPayload } = payload;
-    if (req.reasoning === false || effort === "instant") {
+    if (req.reasoning === false || req.effort === "instant" || effort === "instant") {
       providerPayload.chat_template_kwargs = {
         ...asRecord(payload.chat_template_kwargs),
         enable_thinking: false,

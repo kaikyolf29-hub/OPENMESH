@@ -80,7 +80,7 @@ describe("OpenAI-compatible adapter", () => {
     const quotas: Headers[] = [];
     const adapter = new OpenAICompatibleAdapter({
       baseUrl: "https://example.test/v1",
-      onQuota: (_cred, headers) => quotas.push(headers),
+      onResponse: ({ headers }) => quotas.push(headers),
       fetch: async () =>
         new Response(
           [
@@ -142,5 +142,45 @@ describe("OpenAI-compatible adapter", () => {
     await expect(readChunks(adapter.chat(req, custom, new AbortController().signal))).rejects.toMatchObject({
       failure: { kind: "timeout" },
     });
+  });
+
+  it("carries document text and strict schemas through the shared request format", async () => {
+    let sentBody: unknown;
+    const adapter = new OpenAICompatibleAdapter({
+      baseUrl: "https://example.test/v1",
+      fetch: async (_url, init) => {
+        if (typeof init?.body !== "string") throw new Error("Missing request body");
+        sentBody = JSON.parse(init.body);
+        return Response.json({ choices: [{ message: { content: "{}" }, finish_reason: "stop" }] });
+      },
+    });
+    const schema = { type: "object" };
+    await readChunks(
+      adapter.chat(
+        {
+          ...req,
+          messages: [
+            {
+              role: "user",
+              content: [{ type: "document", mediaType: "text/plain", data: "c2hhcmVkIGNvbnRyYWN0" }],
+            },
+          ],
+          tools: [{ name: "validate", parameters: schema, strict: true }],
+          responseFormat: { type: "json_schema", name: "checked_result", schema, strict: true },
+        },
+        credential,
+        new AbortController().signal,
+      ),
+    );
+    expect(sentBody).toMatchObject({
+      stream: true,
+      messages: [{ content: [{ type: "text", text: expect.stringContaining("shared contract") }] }],
+      tools: [{ type: "function", function: { name: "validate", strict: true } }],
+      response_format: {
+        type: "json_schema",
+        json_schema: { name: "checked_result", schema, strict: true },
+      },
+    });
+    expect(sentBody).not.toHaveProperty("stream_options");
   });
 });

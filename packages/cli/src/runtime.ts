@@ -1,36 +1,12 @@
 import { appendFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { join } from "node:path";
-import {
-  createConfiguredAdapter,
-  createLogger,
-  FREE_PROVIDER_PRESETS,
-  type LoadedConfig,
-  redact,
-  registerAdapterFactory,
-  startServer,
-} from "@openmesh/core";
+import { createLogger, type LoadedConfig, redact, startServer } from "@openmesh/core";
 import { CliError, hasErrorCode } from "./errors.js";
 
 const LOG_FILE = ".openmesh.log";
 const REQUEST_FILE = ".openmesh-requests.log";
 const loopbackHosts = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
-
-function registerProviders() {
-  for (const id of ["openai-compatible", "ignis", "ollama", ...Object.keys(FREE_PROVIDER_PRESETS)]) {
-    registerAdapterFactory(id, ({ fetch, onResponse }) => {
-      const adapter = createConfiguredAdapter(
-        { id, provider: id, tier: "paid" },
-        {
-          ...(fetch && { fetch }),
-          ...(onResponse && { onQuota: (credential, headers) => onResponse({ credential, headers }) }),
-        },
-      );
-      if (!adapter) throw new Error("Unknown OpenMesh adapter factory");
-      return adapter;
-    });
-  }
-}
 
 function appendLine(cwd: string, filename: string, line: string) {
   appendFileSync(join(cwd, filename), `${line}\n`, { encoding: "utf8", mode: 0o600 });
@@ -42,7 +18,6 @@ export async function startCliServer(cwd: string, loaded: LoadedConfig, writeLog
   if (!loopbackHosts.has(host) && !apiKeyEnv) throw new CliError("cli.error.remoteHostNeedsKey");
   if (apiKeyEnv && !env[apiKeyEnv]) throw new CliError("cli.error.apiKeyMissing", { env: apiKeyEnv });
 
-  registerProviders();
   const logger = createLogger({
     level: config.logging.level,
     format: config.logging.format,

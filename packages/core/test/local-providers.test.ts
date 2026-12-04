@@ -4,9 +4,9 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { configSchema, toCredential } from "../src/config/index.js";
 import type { Credential, NormalizedChunk } from "../src/contracts/index.js";
-import { createConfiguredAdapter } from "../src/providers/free-and-local.js";
 import { discoverIgnisPort, IGNIS_DEFAULT_PORT, IgnisAdapter } from "../src/providers/ignis/index.js";
 import { OllamaAdapter } from "../src/providers/ollama/index.js";
+import { createAdapters } from "../src/providers/registry.js";
 import { providerServer } from "./provider-server.js";
 
 const ignisCredential: Credential = { id: "ignis", provider: "ignis", tier: "local" };
@@ -118,7 +118,8 @@ describe("Ignis API v1", () => {
             {
               model: "default",
               messages: [{ role: "assistant", content: "prior", reasoning: "prior reasoning" }],
-              extra: { effort: "instant", chat_template_kwargs: { keep: true } },
+              effort: "instant",
+              extra: { chat_template_kwargs: { keep: true } },
             },
             cred,
             signal,
@@ -224,8 +225,8 @@ describe("Providers from config", () => {
       expect(source).toBeDefined();
       if (!source) throw new Error("Missing configured credential");
       const credential = toCredential(source, { MY_PROXY_KEY: "test-custom" });
-      const adapter = createConfiguredAdapter(credential);
-      expect(adapter?.tier).toBe("free");
+      const adapter = createAdapters().get(credential.provider);
+      expect(adapter?.id).toBe("openai-compatible");
       expect(await adapter?.listModels(credential)).toEqual([
         { id: "example", provider: "openai-compatible" },
       ]);
@@ -249,7 +250,7 @@ describe("Providers from config", () => {
         tier: "local",
         baseUrl: server.origin,
       };
-      const adapter = createConfiguredAdapter(credential);
+      const adapter = createAdapters().get(credential.provider);
       expect(adapter).toBeInstanceOf(OllamaAdapter);
       if (!adapter) throw new Error("Missing Ollama adapter");
       expect(await adapter.health?.(credential)).toEqual({ ok: true });
