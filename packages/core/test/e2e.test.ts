@@ -2,6 +2,7 @@
  * End-to-end (F1-11): official OpenAI SDK -> OpenMesh server (startServer, what `om serve` runs)
  * -> mock providers answering 429 / 503 / stream -> fallback -> response with the virtual id.
  */
+import { setLocale } from "@openmesh/i18n";
 import OpenAI from "openai";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { silentLogger } from "../src/logging/index.js";
@@ -183,6 +184,17 @@ describe("OpenAI SDK against om serve", () => {
       .create({ model: "modal-m1.0-pro", messages: [] })
       .catch((e: unknown) => e);
     expect(empty).toBeInstanceOf(OpenAI.BadRequestError);
+    expect((empty as Error).message).toContain('"messages"');
+
+    setLocale("pt");
+    try {
+      const pt = await client.chat.completions
+        .create({ model: "modal-m1.0-pro", messages: [] })
+        .catch((e: unknown) => e);
+      expect((pt as Error).message).toContain('Corpo do pedido inválido: o campo "messages"');
+    } finally {
+      setLocale("en");
+    }
   });
 });
 

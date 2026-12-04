@@ -39,7 +39,7 @@
       "badRequestUpstream": "Os provedores do {model} recusaram este pedido. Confira as mensagens, as ferramentas e os parâmetros.",
       "cancelled": "O pedido foi cancelado.",
       "internal": "Erro interno no servidor do OpenMesh.",
-      "invalidBody": "Corpo do pedido inválido: {message}",
+      "invalidBody": "Corpo do pedido inválido: o campo \"{path}\" está faltando ou tem tipo ou valor errado.",
       "invalidJson": "O corpo do pedido não é um JSON válido.",
       "missingApiKey": "A chave de API do servidor não está definida: defina a variável de ambiente {env}.",
       "modelNotChat": "O {model} gera mídia e não responde chat completions. Use a API de jobs de mídia.",

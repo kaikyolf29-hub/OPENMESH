@@ -310,6 +310,70 @@ describe("router hooks", () => {
   });
 });
 
+describe("review fixes", () => {
+  const config = makeConfig({
+    credentials: [
+      { id: "paid", provider: "mock", tier: "paid" },
+      { id: "free", provider: "mock", tier: "free" },
+    ],
+    profiles: {
+      "titan-t1-ultra": { candidates: [{ credential: "paid", model: "big" }] },
+      "modal-m1.0-pro": { candidates: [{ credential: "free", model: "small" }] },
+    },
+  });
+
+  it("runs the spending preflight before resuming on a replacement candidate", async () => {
+    const checked: string[] = [];
+    const hooks: RouterHooks = {
+      beforeAttempt: async (ctx) => {
+        checked.push(ctx.candidate.model);
+        return ctx.candidate.model === "pricey"
+          ? { block: { reasonKey: "server.error.allFailed" } }
+          : "proceed";
+      },
+      onStreamFailure: async (ctx) => ({
+        candidate: { credentialId: "paid", provider: "mock", model: "pricey", tier: "paid" },
+        request: { ...(ctx.request as NormalizedChatRequest), model: "pricey" },
+      }),
+    };
+    const adapter = mockAdapter("mock", {
+      big: [{ chunks: textChunks("one two three"), failAfter: 1 }],
+      pricey: [{ chunks: textChunks("should not run") }],
+    });
+    const router = routerWith(adapter, config, { hooks });
+    await expect(
+      collect(router.route({ virtualModel: "titan-t1-ultra", request: ask, effort: "balanced" })),
+    ).rejects.toMatchObject({
+      code: "stream_interrupted",
+    });
+    expect(checked).toEqual(["big", "pricey"]);
+    expect(adapter.calls.map((c) => c.model)).toEqual(["big"]);
+  });
+
+  it("gives back a half-open probe when the consumer closes the stream early", async () => {
+    const clock = new FakeClock(0);
+    const adapter = mockAdapter("mock", { small: [{ fail: 503 }, { chunks: textChunks("a b c d") }] });
+    const router = routerWith(adapter, config, { clock });
+    router.breaker.recordFailure("free", { kind: "unavailable" });
+    clock.advance(60_000);
+    expect(router.breaker.state("free")).toBe("half_open");
+
+    const gen = router.route({ virtualModel: "modal-m1.0-pro", request: ask, effort: "balanced" });
+    // The first route attempt fails (503) while probing; probe is settled by the failure.
+    await expect(collect(gen)).rejects.toBeInstanceOf(RouterError);
+    clock.advance(600_000);
+    expect(router.breaker.state("free")).toBe("half_open");
+
+    const gen2 = router.route({ virtualModel: "modal-m1.0-pro", request: ask, effort: "balanced" });
+    const first = await gen2.next();
+    expect(first.value).toMatchObject({ type: "start" });
+    await gen2.return(undefined);
+    // Closed mid-stream without a verdict: the probe is free again for the next request.
+    expect(router.breaker.isAvailable("free")).toBe(true);
+    expect(router.limiter.inFlight("free")).toBe(0);
+  });
+});
+
 describe("router cancellation and timeouts", () => {
   it("treats a provider that never answers as a timeout and moves on", async () => {
     const adapter = mockAdapter("mock", { "m-a": [{ hang: true }], "m-b": [{ chunks: textChunks("b") }] });

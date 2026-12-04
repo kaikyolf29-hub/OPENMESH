@@ -39,7 +39,7 @@
       "badRequestUpstream": "The providers behind {model} rejected this request. Check the messages, tools and parameters.",
       "cancelled": "The request was cancelled.",
       "internal": "Internal error in the OpenMesh server.",
-      "invalidBody": "Invalid request body: {message}",
+      "invalidBody": "Invalid request body: the field \"{path}\" is missing or has the wrong type or value.",
       "invalidJson": "The request body is not valid JSON.",
       "missingApiKey": "The server API key is not set: define the environment variable {env}.",
       "modelNotChat": "{model} generates media and does not answer chat completions. Use the media jobs API.",

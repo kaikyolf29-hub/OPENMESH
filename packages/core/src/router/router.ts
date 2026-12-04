@@ -437,9 +437,24 @@ export class Router {
     const state: StreamState = { text: "", tools: new ToolCallAccumulator(), usage: undefined };
     let { adapter, credential, candidate, request } = args;
     let streamed = false;
+    /** True after a stateful-failover switch: the new credential still needs its circuit slot. */
+    let resumed = false;
+    let attemptNo = args.ctx.attempt;
 
     while (true) {
       const started = this.clock.now();
+      const attemptCredentialId = credential.id;
+      if (resumed && !this.breaker.tryAcquire(attemptCredentialId)) {
+        return {
+          ok: false,
+          attempts,
+          failure: { kind: "unavailable", code: "circuit_open" },
+          streamed,
+          cancelled: false,
+        };
+      }
+      /** Set once the breaker heard success or failure; otherwise a half-open probe must be given back. */
+      let settled = false;
       const controller = new AbortController();
       const onClientAbort = (): void => controller.abort(args.input.signal?.reason);
       args.input.signal?.addEventListener("abort", onClientAbort, { once: true });
@@ -454,7 +469,7 @@ export class Router {
       let gotFirst = false;
       const record = (outcome: AttemptRecord["outcome"], failure?: ProviderFailure): void => {
         const rec: AttemptRecord = {
-          seq: args.ctx.attempt + attempts.length,
+          seq: attemptNo,
           provider: candidate.provider,
           model: candidate.model,
           outcome,
@@ -492,6 +507,7 @@ export class Router {
           yield { type: "chunk", chunk };
         }
         this.breaker.recordSuccess(credential.id);
+        settled = true;
         record("ok");
         return { ok: true, attempts, usage: state.usage, finalCandidate: candidate };
       } catch (err) {
@@ -499,6 +515,7 @@ export class Router {
         const failure = this.classifyFailure(adapter, err, timedOut && !gotFirst, cancelled);
         if (cancelled || failure.kind === "cancelled") this.breaker.release(credential.id);
         else this.recordFailure(credential.id, failure);
+        settled = true;
         record(failure.kind, failure);
         if (cancelled || !streamed || !this.hooks.onStreamFailure) {
           return { ok: false, attempts, failure, streamed, cancelled };
@@ -517,12 +534,28 @@ export class Router {
         const nextAdapter = plan && this.options.adapters.get(plan.candidate.provider);
         const nextCred = plan && this.credentials.get(plan.candidate.credentialId);
         if (!plan || !nextAdapter || !nextCred) return { ok: false, attempts, failure, streamed, cancelled };
+        // The replacement goes through the same spending preflight as any other attempt.
+        attemptNo += 1;
+        if (this.hooks.beforeAttempt) {
+          const decision = await this.hooks
+            .beforeAttempt({
+              ...args.ctx,
+              candidate: plan.candidate,
+              request: plan.request,
+              attempt: attemptNo,
+            })
+            .catch(() => undefined);
+          if (decision !== "proceed") return { ok: false, attempts, failure, streamed, cancelled };
+        }
         adapter = nextAdapter;
         credential = nextCred;
         candidate = plan.candidate;
         request = plan.request;
+        resumed = true;
         yield { type: "switch", candidate };
       } finally {
+        // Ended without a verdict (e.g. the consumer closed the generator): free a half-open probe.
+        if (!settled) this.breaker.release(attemptCredentialId);
         clearTimeout(timer);
         args.input.signal?.removeEventListener("abort", onClientAbort);
         controller.abort();

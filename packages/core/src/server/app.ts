@@ -219,7 +219,7 @@ export function createApp(options: AppOptions): Hono {
       return c.json(
         errorBody(
           "server.error.invalidBody",
-          { message: `${where}: ${issue?.message ?? ""}` },
+          { path: where || "body" },
           "invalid_request_error",
           "invalid_body",
           where || null,
