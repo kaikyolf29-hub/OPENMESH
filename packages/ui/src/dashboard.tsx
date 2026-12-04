@@ -1,15 +1,4 @@
-import {
-  Activity,
-  Blocks,
-  Cable,
-  CircleGauge,
-  Database,
-  History,
-  PanelTop,
-  Settings2,
-  Shield,
-  SunMoon,
-} from "lucide-react";
+import { Blocks, Cable, Database, History, PanelTop, Settings2, Shield, SunMoon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DesktopClient, EngineMetrics, Locale, ModelId, Snapshot } from "./desktop-client.js";
@@ -31,13 +20,31 @@ const modelNames: Record<ModelId, string> = {
   "mesh-s1": "virtualModel.s1.name",
 };
 
-const getSetting = (key: string) => globalThis.localStorage?.getItem(key);
-const saveSetting = (key: string, value: string) => globalThis.localStorage?.setItem(key, value);
+const getSetting = (key: string) => {
+  try {
+    return globalThis.localStorage?.getItem(key) ?? undefined;
+  } catch {
+    return undefined;
+  }
+};
+const saveSetting = (key: string, value: string) => {
+  try {
+    globalThis.localStorage?.setItem(key, value);
+  } catch {
+    // Storage can be unavailable (private mode); the setting then lasts for this session only.
+  }
+};
+/** Follows the system theme until the user picks one. */
+const prefersDark = () => {
+  const saved = getSetting("openmesh-theme");
+  if (saved) return saved !== "light";
+  return !globalThis.matchMedia?.("(prefers-color-scheme: light)").matches;
+};
 
 export function Dashboard({ client }: { client: DesktopClient }) {
   const { t, i18n } = useTranslation();
   const [view, setView] = useState<View>("overview");
-  const [dark, setDark] = useState(() => getSetting("openmesh-theme") !== "light");
+  const [dark, setDark] = useState(prefersDark);
   const [data, setData] = useState<Snapshot>();
   const [transparent, setTransparent] = useState(() => getSetting("openmesh-transparent") === "true");
   const [error, setError] = useState<string>();
@@ -69,8 +76,13 @@ export function Dashboard({ client }: { client: DesktopClient }) {
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
-    saveSetting("openmesh-theme", dark ? "dark" : "light");
   }, [dark]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(false), 2600);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   useEffect(() => {
     saveSetting("openmesh-transparent", String(transparent));
@@ -128,7 +140,7 @@ export function Dashboard({ client }: { client: DesktopClient }) {
     <div className="mesh-shell">
       <aside className="mesh-sidebar">
         <div className="mesh-brand">
-          <span className="mesh-mark" aria-hidden="true" />
+          <MeshMark />
           {t("ui.app.title")}
         </div>
         <nav className="mesh-nav" aria-label={t("ui.app.title")}>
@@ -143,19 +155,16 @@ export function Dashboard({ client }: { client: DesktopClient }) {
                 setNotice(false);
               }}
             >
-              <Icon size={18} aria-hidden="true" />
+              <Icon size={17} aria-hidden="true" />
               <span>{t(`ui.nav.${id}`)}</span>
             </button>
           ))}
         </nav>
-        <div className="mesh-sidebar-status">
-          <span className={data?.online ? "mesh-dot is-live" : "mesh-dot"} />
-          {t(data?.online ? "ui.common.online" : "ui.common.offline")}
-        </div>
-      </aside>
-      <main className="mesh-main">
-        <header className="mesh-topbar">
-          {client.preview && <span className="mesh-preview">{t("ui.app.preview")}</span>}
+        <div className="mesh-sidebar-foot">
+          <div className="mesh-status">
+            <span className={data?.online ? "mesh-dot is-live" : "mesh-dot"} />
+            {t(data?.online ? "ui.common.online" : "ui.common.offline")}
+          </div>
           <div className="mesh-preferences">
             <label className="mesh-language">
               <span className="mesh-visually-hidden">{t("ui.app.language")}</span>
@@ -172,14 +181,22 @@ export function Dashboard({ client }: { client: DesktopClient }) {
               className="mesh-icon-button"
               aria-label={t("ui.app.theme")}
               title={t(dark ? "ui.app.light" : "ui.app.dark")}
-              onClick={() => setDark(!dark)}
+              onClick={() => {
+                saveSetting("openmesh-theme", dark ? "light" : "dark");
+                setDark(!dark);
+              }}
             >
-              <SunMoon size={19} aria-hidden="true" />
+              <SunMoon size={17} aria-hidden="true" />
             </button>
           </div>
-        </header>
+        </div>
+      </aside>
+      <main className="mesh-main">
         <div className="mesh-content">
-          <h1>{t(`ui.nav.${view}`)}</h1>
+          <header className="mesh-page-head">
+            <h1>{t(`ui.nav.${view}`)}</h1>
+            {client.preview && <span className="mesh-preview">{t("ui.app.preview")}</span>}
+          </header>
           <div className="mesh-feedback" aria-live="polite">
             {error && <p className="mesh-error">{t(error)}</p>}
             {!error && notice && <p>{t("ui.common.saved")}</p>}
@@ -190,6 +207,24 @@ export function Dashboard({ client }: { client: DesktopClient }) {
         </div>
       </main>
     </div>
+  );
+}
+
+/** Three linked nodes: the mesh that routes one request to a real model. */
+function MeshMark() {
+  return (
+    <svg className="mesh-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M5 18 12 5.5 19 18Z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+        opacity="0.55"
+      />
+      <circle cx="12" cy="5.5" r="2.6" fill="currentColor" />
+      <circle cx="5" cy="18" r="2.6" fill="currentColor" />
+      <circle cx="19" cy="18" r="2.6" fill="var(--canvas)" stroke="currentColor" strokeWidth="1.6" />
+    </svg>
   );
 }
 
@@ -219,38 +254,46 @@ function Overview({
         engine?.readingTokensPerSecond === undefined ? undefined : `${engine.readingTokensPerSecond} t/s`,
     },
   ];
+  const showReal = transparent && !!latest?.realModel;
   return (
     <div className="mesh-stack">
-      <div className="mesh-toolbar">
-        <label className="mesh-switch">
-          <input
-            type="checkbox"
-            checked={transparent}
-            onChange={(event) => setTransparent(event.target.checked)}
-          />
-          <span>{t(transparent ? "ui.overview.inspect" : "ui.overview.unified")}</span>
-        </label>
-      </div>
       <section className="mesh-route">
         <div className="mesh-route-top">
-          <Activity size={18} aria-hidden="true" />
           <h2>{t("ui.overview.activeRoute")}</h2>
+          <label className="mesh-switch">
+            <input
+              type="checkbox"
+              role="switch"
+              aria-checked={transparent}
+              checked={transparent}
+              onChange={(event) => setTransparent(event.target.checked)}
+            />
+            <span>{t("ui.overview.inspect")}</span>
+          </label>
         </div>
-        <div className="mesh-route-flow">
-          <div className="mesh-route-node">
-            <span>{t("ui.overview.route")}</span>
+        <div className="mesh-route-flow" key={`${latest?.model}/${showReal ? latest?.realModel : ""}`}>
+          <div
+            className={
+              latest ? "mesh-route-node mesh-route-virtual" : "mesh-route-node mesh-route-virtual is-empty"
+            }
+          >
+            <span className="mesh-visually-hidden">{t("ui.overview.route")}</span>
             <strong>{latest ? t(modelNames[latest.model]) : t("ui.common.empty")}</strong>
+            {latest && (
+              <span>
+                {t("ui.overview.effort")}: {t(`effort.${latest.effort}.label`)}
+              </span>
+            )}
           </div>
-          <div className="mesh-route-node">
-            <span>{t("ui.overview.effort")}</span>
-            <strong>{latest ? t(`effort.${latest.effort}.label`) : t("ui.common.unknown")}</strong>
-          </div>
-          {transparent && latest?.realModel && (
-            <div className="mesh-route-node mesh-route-real">
-              <span>{t("ui.overview.realModel")}</span>
-              <strong>{latest.realModel}</strong>
-              <small>{latest.provider}</small>
-            </div>
+          {showReal && latest && (
+            <>
+              <div className="mesh-route-link" aria-hidden="true" />
+              <div className="mesh-route-node mesh-route-real">
+                <span>{t("ui.overview.realModel")}</span>
+                <strong>{latest.realModel}</strong>
+                {latest.provider && <small>{latest.provider}</small>}
+              </div>
+            </>
           )}
         </div>
       </section>
@@ -279,10 +322,12 @@ function Overview({
           </ul>
         </section>
         <section className="mesh-panel mesh-endpoint">
-          <CircleGauge size={23} aria-hidden="true" />
           <h2>{t("ui.overview.endpoint")}</h2>
           <code>{`http://127.0.0.1:${data.port}/v1`}</code>
-          <span className="mesh-muted">{t(data.online ? "ui.common.online" : "ui.common.offline")}</span>
+          <span className="mesh-status">
+            <span className={data.online ? "mesh-dot is-live" : "mesh-dot"} />
+            {t(data.online ? "ui.common.online" : "ui.common.offline")}
+          </span>
         </section>
       </div>
       {engine && (transparent || engine.needsPreparation) && (
@@ -371,8 +416,16 @@ function Trend({ value, max, stamp }: { value: number; max: number | undefined; 
     if (!ctx) return;
     const ceiling = Math.max(max ?? 0, 1, ...points.current);
     ctx.clearRect(0, 0, width, height);
-    ctx.strokeStyle = getComputedStyle(canvas.current).getPropertyValue("--accent");
-    ctx.lineWidth = 2;
+    const style = getComputedStyle(canvas.current);
+    // A faint baseline keeps the chart readable before the first readings arrive.
+    ctx.strokeStyle = style.getPropertyValue("--line");
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, height - 1.5);
+    ctx.lineTo(width, height - 1.5);
+    ctx.stroke();
+    ctx.strokeStyle = style.getPropertyValue("--chart");
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     points.current.forEach((point, index) => {
       const x = width - ((points.current.length - 1 - index) * width) / 29 - 1;
