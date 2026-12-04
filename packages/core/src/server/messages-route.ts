@@ -38,12 +38,6 @@ export interface MessagesRouteOptions {
   pingIntervalMs?: number;
 }
 
-/**
- * Token that tells Claude Code the conversation must be compacted before retrying. The wording
- * also contains Anthropic's own "prompt is too long" for clients that match on that.
- */
-const PROMPT_TOO_LONG_PREFIX = "prompt is too long (capability_rejected: prompt_too_long).";
-
 interface ErrorReply {
   status: number;
   type: MessagesErrorType;
@@ -64,11 +58,10 @@ export function messagesRouterError(err: RouterError): ErrorReply {
       return reply(402, "billing_error");
     case "bad_request":
       if (isPromptTooLong(last)) {
-        return reply(
-          400,
-          "invalid_request_error",
-          `${PROMPT_TOO_LONG_PREFIX} ${t("server.error.promptTooLong", err.params)}`,
-        );
+        // The message starts with markers that stay literal in every language:
+        // `capability_rejected: prompt_too_long` tells Claude Code to compact the conversation,
+        // and "prompt is too long" is Anthropic's own wording that other clients match on.
+        return reply(400, "invalid_request_error", t("server.error.promptTooLongCompact", err.params));
       }
       return reply(400, "invalid_request_error");
     case "cancelled":

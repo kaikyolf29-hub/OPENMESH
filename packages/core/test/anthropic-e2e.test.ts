@@ -4,6 +4,7 @@
  * https://code.claude.com/docs/en/llm-gateway-protocol
  */
 import Anthropic from "@anthropic-ai/sdk";
+import { setLocale } from "@openmesh/i18n";
 import OpenAI from "openai";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RequestRecord } from "../src/contracts/index.js";
@@ -345,6 +346,23 @@ describe("Anthropic format: auth and failures", () => {
       expect(message.error.type).toBe("invalid_request_error");
       expect(message.error.message).toContain("capability_rejected: prompt_too_long");
       expect(message.error.message).toContain("prompt is too long");
+
+      // The compatibility markers stay literal in every language; the rest is translated.
+      setLocale("pt");
+      try {
+        const pt = await c.messages
+          .create({ model: "modal-m1.0-pro", max_tokens: 8, messages: [{ role: "user", content: "x" }] })
+          .catch((e: unknown) => e);
+        const ptMessage = (
+          (pt as InstanceType<typeof Anthropic.BadRequestError>).error as {
+            error: { message: string };
+          }
+        ).error.message;
+        expect(ptMessage).toContain("capability_rejected: prompt_too_long");
+        expect(ptMessage).toContain("A conversa ficou longa demais");
+      } finally {
+        setLocale("en");
+      }
 
       const o = new OpenAI({ baseURL: `${s.url}/v1`, apiKey: "x", maxRetries: 0 });
       const oerr = await o.chat.completions

@@ -7,6 +7,7 @@ import {
   messagesResponse,
   omittedContentNote,
   toRouteRequestFromMessages,
+  usageToMessages,
 } from "../src/server/anthropic-api.js";
 import { aliasMatches, isPromptTooLong, resolveRequestedModel } from "../src/server/routing.js";
 import { makeConfig } from "./helpers.js";
@@ -192,6 +193,38 @@ describe("Messages request -> normalized request", () => {
       "none",
     );
     expect(effortHintFromMessages(parse({ ...body, output_config: { effort: "low" } }))).toBe("low");
+  });
+
+  it("rejects malformed known blocks instead of treating them as unknown", () => {
+    const bad = messagesBodySchema.safeParse({
+      model: "titan-t1-ultra",
+      messages: [{ role: "user", content: [{ type: "image" }] }],
+    });
+    expect(bad.success).toBe(false);
+    const badTool = messagesBodySchema.safeParse({
+      model: "titan-t1-ultra",
+      messages: [{ role: "user", content: [{ type: "tool_result" }] }],
+    });
+    expect(badTool.success).toBe(false);
+    // Genuinely unknown types still pass validation (and become a note for the model).
+    expect(
+      messagesBodySchema.safeParse({
+        model: "titan-t1-ultra",
+        messages: [{ role: "user", content: [{ type: "search_result", source: "x" }] }],
+      }).success,
+    ).toBe(true);
+  });
+
+  it("reports cache reads apart from the rest of the input, as Anthropic does", () => {
+    expect(usageToMessages({ inputTokens: 1000, outputTokens: 50, cachedInputTokens: 800 })).toEqual({
+      input_tokens: 200,
+      output_tokens: 50,
+      cache_read_input_tokens: 800,
+    });
+    expect(usageToMessages({ inputTokens: 10, outputTokens: 5 })).toEqual({
+      input_tokens: 10,
+      output_tokens: 5,
+    });
   });
 
   it("estimates input tokens from text and images", () => {

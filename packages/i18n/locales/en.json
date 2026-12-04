@@ -48,6 +48,7 @@
       "noCandidates": "No provider is available for {model}: none is configured, or all are paused after errors or out of quota.",
       "notFound": "Route not found.",
       "promptTooLong": "The conversation is too long for the models behind {model}. Shorten it or start a new one.",
+      "promptTooLongCompact": "prompt is too long (capability_rejected: prompt_too_long). The conversation is too long for the models behind {model}. Shorten it or start a new one.",
       "streamInterrupted": "The provider stopped in the middle of the answer and no other provider could continue it.",
       "unauthorized": "Missing or invalid API key. Send it as \"Authorization: Bearer <key>\" or \"x-api-key: <key>\"."
     }

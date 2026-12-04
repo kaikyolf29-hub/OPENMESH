@@ -64,8 +64,21 @@ const toolResultBlock = z
 /** Thinking blocks the client sends back. Signatures belong to the provider that made them, so they are dropped. */
 const thinkingBlock = z.object({ type: z.enum(["thinking", "redacted_thinking"]) }).loose();
 
-/** Any block type this server does not know yet: rejected with a clear message instead of silently dropped. */
-const unknownBlock = z.object({ type: z.string() }).loose();
+/** Block types with their own schema above: a malformed one must fail validation, not fall through. */
+const KNOWN_BLOCK_TYPES: readonly string[] = [
+  "text",
+  "image",
+  "document",
+  "tool_use",
+  "tool_result",
+  "thinking",
+  "redacted_thinking",
+];
+
+/** Any block type this server does not know yet: it becomes a note for the model. */
+const unknownBlock = z
+  .object({ type: z.string().refine((type) => !KNOWN_BLOCK_TYPES.includes(type)) })
+  .loose();
 
 const block = z.union([
   textBlock,
@@ -341,11 +354,13 @@ export function stopReasonFor(reason: FinishReason): StopReason {
 }
 
 export function usageToMessages(usage: TokenUsage | undefined): Record<string, number> {
+  // Normalized input counts include cache reads; Anthropic reports them apart from input_tokens.
+  const cached = usage?.cachedInputTokens;
   const out: Record<string, number> = {
-    input_tokens: usage?.inputTokens ?? 0,
+    input_tokens: Math.max(0, (usage?.inputTokens ?? 0) - (cached ?? 0)),
     output_tokens: usage?.outputTokens ?? 0,
   };
-  if (usage?.cachedInputTokens !== undefined) out.cache_read_input_tokens = usage.cachedInputTokens;
+  if (cached !== undefined) out.cache_read_input_tokens = cached;
   return out;
 }
 
