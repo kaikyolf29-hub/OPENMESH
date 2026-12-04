@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import type { Credential, NormalizedChatRequest, NormalizedChunk } from "../src/contracts/index.js";
 import { OpenAICompatibleAdapter } from "../src/providers/openai-compatible/index.js";
+import { readOpenAIQuota } from "../src/providers/openai-compatible/quota.js";
 import {
   createFreeProvider,
   FREE_PROVIDER_PRESETS,
@@ -182,5 +183,15 @@ describe("OpenAI-compatible adapter", () => {
       },
     });
     expect(sentBody).not.toHaveProperty("stream_options");
+  });
+
+  it("waits for the last exhausted quota window to reset", () => {
+    const headers = new Headers({
+      "x-ratelimit-remaining-requests": "0",
+      "x-ratelimit-remaining-tokens": "0",
+      "x-ratelimit-reset-requests": "1s",
+      "x-ratelimit-reset-tokens": "60s",
+    });
+    expect(readOpenAIQuota(headers, 1000)).toMatchObject({ resetAt: 61_000 });
   });
 });

@@ -169,6 +169,17 @@ describe("Ignis API v1", () => {
     }
   });
 
+  it("resolves an unloaded default to the model selected in Ignis", async () => {
+    const adapter = new IgnisAdapter({
+      fetch: async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/motor/config") return Response.json({ modelo_padrao: "selected" });
+        return Response.json({ data: [{ id: "first" }, { id: "selected" }] });
+      },
+    });
+    expect(await adapter.resolvePreferredModel(ignisCredential)).toMatchObject({ id: "selected" });
+  });
+
   it("cancels the Ignis connection when the caller aborts", async () => {
     let notifyClose = () => {};
     const closed = new Promise<void>((resolve) => {

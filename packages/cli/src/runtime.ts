@@ -1,7 +1,14 @@
 import { appendFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { join } from "node:path";
-import { createLogger, type LoadedConfig, redact, startServer } from "@openmesh/core";
+import {
+  createLogger,
+  IgnisAdapter,
+  type LoadedConfig,
+  redact,
+  startServer,
+  toCredential,
+} from "@openmesh/core";
 import { CliError, hasErrorCode } from "./errors.js";
 
 const LOG_FILE = ".openmesh.log";
@@ -18,6 +25,7 @@ export async function startCliServer(cwd: string, loaded: LoadedConfig, writeLog
   if (!loopbackHosts.has(host) && !apiKeyEnv) throw new CliError("cli.error.remoteHostNeedsKey");
   if (apiKeyEnv && !env[apiKeyEnv]) throw new CliError("cli.error.apiKeyMissing", { env: apiKeyEnv });
 
+  const ignis = new IgnisAdapter();
   const logger = createLogger({
     level: config.logging.level,
     format: config.logging.format,
@@ -31,6 +39,20 @@ export async function startCliServer(cwd: string, loaded: LoadedConfig, writeLog
     env,
     logger,
     hooks: {
+      async beforeAttempt({ candidate, request }) {
+        if (candidate.provider !== "ignis" || candidate.model !== "default") return "proceed";
+        const entry = config.credentials.find((credential) => credential.id === candidate.credentialId);
+        if (!entry) return "proceed";
+        const model = await ignis
+          .resolvePreferredModel(toCredential(entry, env), AbortSignal.timeout(3000))
+          .catch(() => undefined);
+        if (model) {
+          // Both values belong to this attempt. Keep the routed model and metadata in agreement.
+          candidate.model = model.id;
+          request.model = model.id;
+        }
+        return "proceed";
+      },
       async afterRequest(record) {
         if (record.status !== "ok" || !record.finalProvider || !record.finalModel) return;
         appendLine(

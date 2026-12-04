@@ -138,4 +138,67 @@ describe("OpenMesh CLI", () => {
       await once(upstream, "close");
     }
   });
+
+  it("reports the loaded Ignis model when the route uses its default alias", async () => {
+    const upstream = createServer(async (request, response) => {
+      response.setHeader("Content-Type", "application/json");
+      if (request.url === "/v1/models") {
+        response.end(
+          JSON.stringify({
+            data: [{ id: "cold" }, { id: "warm", ignis: { carregado: true, contexto_carregado: 4096 } }],
+          }),
+        );
+        return;
+      }
+      request.setEncoding("utf8");
+      let body = "";
+      for await (const part of request) body += part;
+      expect(JSON.parse(body)).toMatchObject({ model: "warm" });
+      response.end('{"choices":[{"message":{"content":"hello"},"finish_reason":"stop"}]}');
+    });
+    upstream.listen(0, "127.0.0.1");
+    await once(upstream, "listening");
+    const address = upstream.address();
+    if (!address || typeof address === "string") throw new Error("Missing mock Ignis address");
+    let server: Awaited<ReturnType<typeof startCliServer>> | undefined;
+    try {
+      await writeFile(
+        join(cwd, "openmesh.config.json"),
+        JSON.stringify({
+          server: { port: 0 },
+          credentials: [
+            {
+              id: "ignis",
+              provider: "ignis",
+              tier: "local",
+              baseUrl: `http://127.0.0.1:${address.port}`,
+            },
+          ],
+          profiles: { "modal-m1.0-pro": { candidates: [{ credential: "ignis", model: "default" }] } },
+        }),
+      );
+      server = await startCliServer(cwd, loadConfig({ cwd, env: {} }), () => {});
+      const reply = await fetch(`${server.url}/v1/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          model: "modal-m1.0-pro",
+          messages: [{ role: "user", content: "hello" }],
+        }),
+        signal: AbortSignal.timeout(5000),
+      });
+      expect(reply.headers.get("X-OpenMesh-Provider")).toBe("ignis");
+      expect(reply.headers.get("X-OpenMesh-Model")).toBe("warm");
+      expect(await reply.json()).toMatchObject({ model: "modal-m1.0-pro" });
+      expect(await cli(["status"], { OPENMESH_PORT: String(server.port) })).toMatchObject({
+        status: 0,
+        out: expect.stringContaining("Last response: ignis / warm"),
+      });
+    } finally {
+      await server?.close();
+      upstream.closeAllConnections();
+      upstream.close();
+      await once(upstream, "close");
+    }
+  });
 });

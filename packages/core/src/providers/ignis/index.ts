@@ -176,6 +176,18 @@ export class IgnisAdapter extends OpenAICompatibleAdapter {
     return models.sort((a, b) => Number(b.meta?.loaded === true) - Number(a.meta?.loaded === true));
   }
 
+  private async preferredModel(models: RealModel[], credential: Credential, signal?: AbortSignal) {
+    const [first] = models;
+    if (!first || first.meta?.loaded === true || models.length === 1) return first;
+    const configuration = await this.motorStatus(credential, "/motor/config", signal).catch(() => undefined);
+    return models.find((model) => model.id === configuration?.modelo_padrao) ?? first;
+  }
+
+  /** Resolves the same preference order as Ignis: loaded model, configured default, first chat model. */
+  async resolvePreferredModel(credential: Credential, signal?: AbortSignal): Promise<RealModel | undefined> {
+    return this.preferredModel(await this.listModels(credential, signal), credential, signal);
+  }
+
   protected override requestBody(req: NormalizedChatRequest) {
     const payload = super.requestBody(req);
     const messages = payload.messages as Record<string, unknown>[];
@@ -202,7 +214,7 @@ export class IgnisAdapter extends OpenAICompatibleAdapter {
     const models = await this.listModels(resolvedCredential, signal);
     const model =
       !req.model || req.model === "default"
-        ? models.find((entry) => entry.meta?.loaded === true)
+        ? await this.preferredModel(models, resolvedCredential, signal)
         : models.find((entry) => entry.id === req.model);
     const context = tokenCount(model?.meta?.loadedContext);
     if (context && estimatePromptTokens(req) > context) {

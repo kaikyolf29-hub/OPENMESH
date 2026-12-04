@@ -1,5 +1,6 @@
 import type { QuotaSnapshot } from "../../contracts/index.js";
 import { parseRetryAfter } from "../../resilience/backoff.js";
+import { quotaResetAt } from "../../resilience/quota.js";
 
 function headerNumber(headers: Headers, ...names: string[]): number | undefined {
   for (const name of names) {
@@ -59,8 +60,12 @@ export function readOpenAIQuota(headers: Headers, now = Date.now()): QuotaSnapsh
   const requestReset = resetTimestamp(headers.get("x-ratelimit-reset-requests"), now);
   const tokenReset = resetTimestamp(headers.get("x-ratelimit-reset-tokens"), now);
   const sharedReset = resetTimestamp(headers.get("x-ratelimit-reset") ?? headers.get("ratelimit-reset"), now);
-  const reset = requestsRemaining === 0 ? requestReset : tokensRemaining === 0 ? tokenReset : undefined;
-  const resetAt = reset ?? sharedReset ?? requestReset ?? tokenReset;
+  const resetAt = quotaResetAt({
+    requestsRemaining,
+    tokensRemaining,
+    requestsResetAt: requestReset ?? sharedReset,
+    tokensResetAt: tokenReset ?? sharedReset,
+  });
   if (resetAt !== undefined) snapshot.resetAt = resetAt;
   return Object.keys(snapshot).length > 0 ? snapshot : undefined;
 }
