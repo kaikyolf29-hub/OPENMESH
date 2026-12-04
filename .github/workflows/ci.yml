@@ -23,6 +23,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
+          # pnpm is enabled by corepack in the next step; the pnpm store is cached below.
+          package-manager-cache: false
       - name: Enable pnpm (version from packageManager)
         run: corepack enable
       - name: Cache pnpm store and Turborepo
