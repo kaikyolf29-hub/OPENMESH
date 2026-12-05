@@ -38,3 +38,35 @@ export function signIn(email: string, password: string) {
 export function signUp(name: string, email: string, password: string) {
   return call("/api/auth/sign-up/email", { method: "POST", body: JSON.stringify({ name, email, password }) });
 }
+
+/** Emails a reset link that comes back to /reset-password?token=… (Better Auth). */
+export function requestPasswordReset(email: string) {
+  const redirectTo = `${location.origin}/reset-password`;
+  return call("/api/auth/request-password-reset", {
+    method: "POST",
+    body: JSON.stringify({ email, redirectTo }),
+  });
+}
+
+export function resetPassword(token: string, newPassword: string) {
+  return call("/api/auth/reset-password", { method: "POST", body: JSON.stringify({ token, newPassword }) });
+}
+
+export function changePassword(currentPassword: string, newPassword: string) {
+  return call("/api/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify({ currentPassword, newPassword, revokeOtherSessions: true }),
+  });
+}
+
+export type Currency = "usd" | "brl";
+let region: Promise<Currency> | undefined;
+/** The currency to show this visitor: the server's country lookup, else the browser language. */
+export function getCurrency(): Promise<Currency> {
+  const guess: Currency = navigator.language.toLowerCase() === "pt-br" ? "brl" : "usd";
+  region ??= call<{ currency: Currency }>("/v1/region").then(
+    (data) => data.currency,
+    () => guess,
+  );
+  return region;
+}

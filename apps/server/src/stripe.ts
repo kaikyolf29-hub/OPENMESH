@@ -11,6 +11,8 @@ export interface CheckoutInput {
   email: string;
   /** Public origin of the site, for the return URLs. */
   origin: string;
+  /** The price's currency option to charge in, matching what the site showed (see cloud.ts). */
+  currency?: "usd" | "brl";
   fetch?: typeof fetch;
 }
 
@@ -25,7 +27,10 @@ export async function createCheckout(input: CheckoutInput): Promise<string> {
     client_reference_id: input.userId,
     customer_email: input.email,
     success_url: `${input.origin}/account?paid=1`,
-    cancel_url: `${input.origin}/account`,
+    cancel_url: `${input.origin}/account/license`,
+    // Forces one of the price's currency_options instead of Stripe's own location guess:
+    // https://docs.stripe.com/payments/checkout/localize-prices/manual-currency-prices
+    ...(input.currency && { currency: input.currency }),
   });
   const response = await (input.fetch ?? fetch)("https://api.stripe.com/v1/checkout/sessions", {
     method: "POST",

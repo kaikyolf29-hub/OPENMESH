@@ -78,6 +78,9 @@ importers:
       '@openmesh/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@openmesh/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
       '@openmesh/pro-features':
         specifier: workspace:*
         version: link:../../packages/pro-features
@@ -115,6 +118,9 @@ importers:
       '@openmesh/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      lucide-react:
+        specifier: ^1.87.0
+        version: 1.87.0(@types/react@19.3.3)(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
