@@ -643,20 +643,28 @@
         "title": "Funcionando em três passos"
       },
       "models": {
+        "costLabel": "Custo",
         "go": {
-          "body": "APIs gratuitas da nuvem mais modelos locais rodando no seu computador. Conversa, código e rascunhos do dia a dia sem custo.",
-          "tag": "Grátis"
+          "body": "Modelos grátis da nuvem e modelos locais no seu computador, escolhidos a cada pedido.",
+          "cost": "Grátis",
+          "tag": "Grátis",
+          "use": "Conversa, código e rascunhos"
         },
         "kanata": {
-          "body": "Geração de vídeo, 3D e outras mídias no mesmo app e com a mesma chave.",
-          "tag": "Mídia"
+          "body": "Cria vídeos e modelos 3D a partir do que você descreve, no mesmo app e com a mesma chave.",
+          "cost": "Sua chave da fal.ai",
+          "tag": "Mídia",
+          "use": "Vídeo e 3D"
         },
         "pro": {
-          "body": "Modelos de ponta da OpenAI, Anthropic e Gemini com as suas chaves, sempre protegidos pela Trava de Gastos.",
-          "tag": "Suas chaves"
+          "body": "Modelos de ponta da OpenAI, Anthropic e Google com as suas chaves, sempre protegidos pela Trava de Gastos.",
+          "cost": "Suas chaves de API",
+          "tag": "Ponta",
+          "use": "Tarefas difíceis e contexto longo"
         },
         "subtitle": "Seus apps sempre veem o mesmo nome. O OpenMesh escolhe o modelo real pela tarefa, pelo esforço e pela cota, e mostra qual respondeu.",
-        "title": "Três modelos virtuais. O melhor modelo real por trás de cada um."
+        "title": "Três modelos virtuais. O melhor modelo real por trás de cada um.",
+        "useLabel": "Ideal para"
       },
       "nav": {
         "faq": "Dúvidas",
