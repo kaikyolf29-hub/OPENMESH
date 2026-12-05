@@ -117,7 +117,7 @@ describe("cloud worker (Stage 3)", { timeout: 30_000 }, () => {
   });
 
   it("sells Pro through Stripe Checkout and issues one license per paid session", async () => {
-    const { call, stripeCalls } = await setup();
+    const { call, db, stripeCalls } = await setup();
     const user = await signIn(call);
     const account = async () =>
       (await (await call("/v1/account", { headers: user })).json()) as {
@@ -131,6 +131,7 @@ describe("cloud worker (Stage 3)", { timeout: 30_000 }, () => {
     const form = new URLSearchParams(stripeCalls[0]?.body);
     expect(form.get("mode")).toBe("payment");
     expect(form.get("line_items[0][price]")).toBe("price_pro");
+    expect(form.get("allow_promotion_codes")).toBe("true");
     const userId = form.get("client_reference_id");
     expect(userId).toBeTruthy();
 
@@ -155,6 +156,24 @@ describe("cloud worker (Stage 3)", { timeout: 30_000 }, () => {
     expect(license?.plan).toBe("pro");
     expect(license?.key).toMatch(/^OM-[0-9A-Z]{5}(-[0-9A-Z]{5}){3}$/);
     expect((await call("/v1/account/checkout", { method: "POST", headers: user })).status).toBe(409);
+
+    // A 100% promotion code makes a free order: still a Pro license.
+    const other = await signIn(call, "bia@example.com");
+    const otherId = (
+      await db.prepare("select id from user where email = ?").bind("bia@example.com").first<{ id: string }>()
+    )?.id;
+    await call(
+      "/v1/stripe/webhook",
+      stripeEvent("checkout.session.completed", {
+        id: "cs_free",
+        client_reference_id: otherId,
+        payment_status: "no_payment_required",
+      }),
+    );
+    const free = (await (await call("/v1/account", { headers: other })).json()) as {
+      license: { plan: string };
+    };
+    expect(free.license?.plan).toBe("pro");
   });
 
   it("activates the account's license on the Desktop with the existing client", async () => {

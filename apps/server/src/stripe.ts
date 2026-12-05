@@ -20,6 +20,8 @@ export async function createCheckout(input: CheckoutInput): Promise<string> {
     mode: "payment",
     "line_items[0][price]": input.priceId,
     "line_items[0][quantity]": "1",
+    // Coupons from the Stripe dashboard (including 100% ones, which make a free order).
+    allow_promotion_codes: "true",
     client_reference_id: input.userId,
     customer_email: input.email,
     success_url: `${input.origin}/account?paid=1`,
@@ -73,7 +75,9 @@ export function verifyStripeEvent(
 export function paidSession(event: StripeEvent): { id: string; userId: string } | undefined {
   const session = event.data.object;
   const paid =
-    (event.type === "checkout.session.completed" && session.payment_status === "paid") ||
+    // `no_payment_required`: a 100% promotion code brought the total to zero.
+    (event.type === "checkout.session.completed" &&
+      (session.payment_status === "paid" || session.payment_status === "no_payment_required")) ||
     event.type === "checkout.session.async_payment_succeeded";
   if (!paid || typeof session.id !== "string" || typeof session.client_reference_id !== "string") return;
   return { id: session.id, userId: session.client_reference_id };
