@@ -98,11 +98,12 @@ const REPO = "https://github.com/kaikyolf29-hub/OPENMESH";
 // Code samples and provider names are not translated.
 const CODE_SAMPLE = `# Claude Code
 export ANTHROPIC_BASE_URL=http://127.0.0.1:11471
+export ANTHROPIC_AUTH_TOKEN="<OPENMESH_LOCAL_KEY>"
 export ANTHROPIC_MODEL=mesh-pro
 claude
 
 # OpenAI SDK
-client = OpenAI(base_url="http://127.0.0.1:11471/v1")
+client = OpenAI(base_url="http://127.0.0.1:11471/v1", api_key="<OPENMESH_LOCAL_KEY>")
 client.chat.completions.create(model="mesh-go", ...)`;
 const DEMO_ROUTE = [
   { provider: "NVIDIA NIM", state: "limited" },
@@ -140,7 +141,7 @@ const PLAN_ROWS = [
 const FAQ = ["free", "claudeCode", "keys", "lifetime", "payment", "gpu", "systems"] as const;
 const DOT: Record<string, string> = { limited: "is-limited", down: "is-offline", ok: "is-live" };
 
-function Landing() {
+export function Landing() {
   const { t } = useTranslation();
   const toAccount = (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();

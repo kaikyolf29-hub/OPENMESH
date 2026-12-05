@@ -456,7 +456,7 @@
       },
       "faq": {
         "claudeCode": {
-          "a": "Sim. O OpenMesh fala as APIs da OpenAI e da Anthropic, com streaming e tool calls. Aponte a URL base para o OpenMesh, use a chave da tela Conectar e escolha um modelo virtual. No Claude Code basta o ANTHROPIC_BASE_URL.",
+          "a": "Sim. O OpenMesh fala as APIs da OpenAI e da Anthropic, com streaming e tool calls. Aponte a URL base para o OpenMesh, use a chave da tela Conectar e escolha um modelo virtual. No Claude Code, defina ANTHROPIC_BASE_URL e ANTHROPIC_AUTH_TOKEN.",
           "q": "Funciona com Claude Code, Cursor e os SDKs oficiais?"
         },
         "free": {
@@ -525,7 +525,7 @@
         "note": "Pagamento único · Sem assinatura · Suas chaves nunca saem do seu computador"
       },
       "how": {
-        "code": "Claude Code, o SDK da OpenAI ou qualquer app compatível: só troque a URL base.",
+        "code": "Claude Code, o SDK da OpenAI ou qualquer app compatível: troque a URL base e use a chave da tela Conectar.",
         "step1": {
           "body": "Baixe o app Desktop. Os modelos locais já vêm embutidos, nada mais para configurar.",
           "title": "Instale o OpenMesh"
