@@ -223,3 +223,31 @@ describe("cloud worker (Stage 3)", { timeout: 30_000 }, () => {
     });
   });
 });
+
+describe("desktop downloads", { timeout: 30_000 }, () => {
+  it("serves the installer named by the manifest and 404s the rest", async () => {
+    const mf = new Miniflare({ modules: true, script: "export default {}", r2Buckets: ["DOWNLOADS"] });
+    workers.push(mf);
+    const bucket = await mf.getR2Bucket("DOWNLOADS");
+    const app = createCloudApp();
+    const env = { DOWNLOADS: bucket } as unknown as CloudEnv;
+    expect((await app.request("/download/windows", {}, env)).status).toBe(404);
+
+    const key = "desktop/0.1.0/abc1234/OpenMesh-0.1.0-windows-x64-setup.exe";
+    await bucket.put(key, "MZ-installer");
+    const files = { windows: { key, name: "OpenMesh-0.1.0-windows-x64-setup.exe" } };
+    await bucket.put("desktop/latest.json", JSON.stringify({ version: "0.1.0", files }));
+
+    const res = await app.request("/download/windows", {}, env);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-disposition")).toBe(
+      'attachment; filename="OpenMesh-0.1.0-windows-x64-setup.exe"',
+    );
+    expect(await res.text()).toBe("MZ-installer");
+    expect(await (await app.request("/download/latest.json", {}, env)).json()).toEqual({ files });
+    for (const name of ["linux", "constructor", "__proto__"])
+      expect((await app.request(`/download/${name}`, {}, env)).status).toBe(404);
+    // Without the binding (deploy token lacked R2) the route answers 404, not 500.
+    expect((await app.request("/download/windows", {}, {} as CloudEnv)).status).toBe(404);
+  });
+});

@@ -20,7 +20,18 @@ export interface CloudEnv {
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   STRIPE_PRICE_ID?: string;
+  /** Optional R2 bucket with the Desktop installers (scripts/publish-downloads.mjs fills it). */
+  DOWNLOADS?: R2Bucket;
 }
+
+/** The part of Cloudflare's R2 binding the download route uses (local type, see d1.ts). */
+export interface R2Bucket {
+  get(key: string): Promise<{ body: ReadableStream; size: number; text(): Promise<string> } | null>;
+}
+
+/** Written last by scripts/publish-downloads.mjs, so it only names files that are uploaded. */
+const DOWNLOAD_MANIFEST = "desktop/latest.json";
+type DownloadManifest = { files: Record<string, { key: string; name: string }> };
 
 /** Origins of the Desktop webview (Tauri on macOS/Linux and on Windows). */
 const DESKTOP_ORIGINS = ["tauri://localhost", "http://tauri.localhost"];
@@ -166,6 +177,27 @@ export function createCloudApp(options: { fetch?: typeof fetch; now?: () => numb
       licenseRoutes(licensesFor(c.env)).fetch(c.req.raw),
     ),
   );
+
+  // /download/windows, /download/linux, /download/linux-deb: the newest tested installer.
+  app.get("/download/:platform", async (c) => {
+    const missing = () => c.json({ code: "not_found" }, 404);
+    const manifest = await c.env.DOWNLOADS?.get(DOWNLOAD_MANIFEST);
+    if (!manifest) return missing();
+    const { files } = JSON.parse(await manifest.text()) as DownloadManifest;
+    const platform = c.req.param("platform");
+    if (platform === "latest.json") return c.json({ files });
+    const file = Object.hasOwn(files, platform) ? files[platform] : undefined;
+    const object = file && (await c.env.DOWNLOADS?.get(file.key));
+    if (!file || !object) return missing();
+    return new Response(object.body, {
+      headers: {
+        "content-type": "application/octet-stream",
+        "content-length": String(object.size),
+        "content-disposition": `attachment; filename="${file.name}"`,
+        "cache-control": "no-store",
+      },
+    });
+  });
 
   app.all("/v1/*", (c) => c.json({ code: "not_found" }, 404));
   return app;

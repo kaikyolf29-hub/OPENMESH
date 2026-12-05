@@ -1,0 +1,157 @@
+name: Desktop publish
+
+# Builds the Windows and Linux installers, INSTALLS each one on a clean runner and checks that it
+# starts (local API on 127.0.0.1:11471, embedded Ignis answering) and that the live cloud matches the
+# license key baked into the app. Only when every check passes on main are the installers uploaded to
+# Cloudflare R2, where the site's Download button (/download/*) serves them. Pull requests run the
+# same build and checks without publishing. Unsigned on purpose (D22): no secrets besides the
+# existing CLOUDFLARE_API_TOKEN, which needs "Workers R2 Storage: Edit".
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/desktop/**"
+      - "packages/core/**"
+      - "packages/i18n/**"
+      - "packages/ui/**"
+      - "pnpm-lock.yaml"
+      - "apps/server/scripts/publish-downloads.mjs"
+      - ".github/workflows/desktop-publish.yml"
+  pull_request:
+    paths:
+      - "apps/desktop/**"
+      - "apps/server/scripts/publish-downloads.mjs"
+      - ".github/workflows/desktop-publish.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-publish-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  cloud:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: The live cloud signs licenses with the key the app trusts
+        shell: bash
+        run: |
+          src=apps/desktop/src-tauri/src/desktop.rs
+          origin="$(grep -oP 'CLOUD_ORIGIN: &str = "\K[^"]+' "$src")"
+          baked="$(printf '%b' "$(grep -oP 'CLOUD_PUBLIC_KEY: &str = "\K[^"]+' "$src")")"
+          served="$(curl -fsS --retry 3 "$origin/v1/licenses/public-key")"
+          [[ -n "$baked" && "$served" == "$baked" ]] || { echo "::error::$origin serves a different license key than the app"; exit 1; }
+          curl -fsS --retry 3 "$origin/api/auth/ok" | grep -q '"ok":true'
+          echo "Cloud $origin: license key matches, accounts API is up"
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v4
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libxdo-dev patchelf libfuse2 xvfb
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm --filter @openmesh/desktop sidecars
+      - run: pnpm --filter @openmesh/desktop tauri build
+      - name: Name the installers
+        run: |
+          version="$(jq -r .version apps/desktop/src-tauri/tauri.conf.json)"
+          bundle=apps/desktop/src-tauri/target/release/bundle
+          shopt -s failglob
+          mkdir out
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp $bundle/nsis/*-setup.exe "out/OpenMesh-$version-windows-x64-setup.exe"
+          else
+            cp $bundle/appimage/*.AppImage "out/OpenMesh-$version-linux-x86_64.AppImage"
+            cp $bundle/deb/*.deb "out/OpenMesh-$version-linux-amd64.deb"
+          fi
+          ls -l out
+      - name: Install and start the Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-Item out/*-windows-x64-setup.exe
+          $install = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installer exited with $($install.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA 'OpenMesh'
+          $exe = @(Get-ChildItem $dir -Filter *.exe | Where-Object { $_.Name -notmatch '^(uninstall|openmesh-core|openmesh-ignis)' })
+          if ($exe.Count -ne 1) { throw "Expected one app executable in $dir" }
+          foreach ($part in 'openmesh-core.exe', 'openmesh-ignis.exe', 'vcrt\vcruntime140.dll') {
+            if (!(Test-Path (Join-Path $dir $part))) { throw "Installed app is missing $part" }
+          }
+          node apps/desktop/scripts/smoke-test.mjs $exe[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Smoke test failed' }
+      - name: Install and start the Linux .deb, then the AppImage
+        if: runner.os == 'Linux'
+        run: |
+          deb="$(ls out/*.deb)"
+          sudo apt-get install -y "./$deb"
+          bin="$(dpkg -L "$(dpkg-deb -f "$deb" Package)" | grep '^/usr/bin/' | grep -v 'openmesh-core\|openmesh-ignis')"
+          [[ "$(wc -l <<< "$bin")" == 1 ]] || { echo "Expected one app binary, got: $bin"; exit 1; }
+          xvfb-run -a node apps/desktop/scripts/smoke-test.mjs "$bin"
+          sudo apt-get remove -y "$(dpkg-deb -f "$deb" Package)"
+          image="$(ls "$PWD"/out/*.AppImage)"
+          chmod +x "$image"
+          xvfb-run -a node apps/desktop/scripts/smoke-test.mjs "$image"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ runner.os }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [cloud, build]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile --filter @openmesh/server
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          path: downloads
+          merge-multiple: true
+      - name: Upload to R2
+        working-directory: apps/server
+        shell: bash
+        run: |
+          [[ -n "$CLOUDFLARE_API_TOKEN" ]] || { echo "::error::Add the CLOUDFLARE_API_TOKEN repository secret"; exit 1; }
+          VERSION="$(jq -r .version ../desktop/src-tauri/tauri.conf.json)" node scripts/publish-downloads.mjs ../../downloads
+      - name: The site serves the new installers
+        shell: bash
+        run: |
+          origin="$(grep -oP 'CLOUD_ORIGIN: &str = "\K[^"]+' apps/desktop/src-tauri/src/desktop.rs)"
+          for platform in windows linux linux-deb; do
+            curl -fsS -o /dev/null -w "$platform: %{http_code}, %{size_download} bytes\n" "$origin/download/$platform"
+          done
+          curl -fsS "$origin/download/latest.json" | jq -e --arg sha "$GITHUB_SHA" '[.files[].key | contains($sha[0:12])] | all' >/dev/null
+          echo "Download: $origin/download/windows and $origin/download/linux" >> "$GITHUB_STEP_SUMMARY"

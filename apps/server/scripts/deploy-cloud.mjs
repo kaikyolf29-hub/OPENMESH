@@ -52,6 +52,26 @@ writeFileSync(
   config,
   readFileSync(config, "utf8").replace(/"database_id": "[^"]*"/, `"database_id": "${databaseId}"`),
 );
+// The bucket for Desktop installers. A token without "Workers R2 Storage: Edit" still deploys the
+// site and API: the binding is dropped and /download/* answers 404 until the token is fixed.
+// https://developers.cloudflare.com/api/resources/r2/subresources/buckets/methods/create/
+const bucket = "openmesh-downloads";
+const hasBucket =
+  (await cf(`/accounts/${accountId}/r2/buckets/${bucket}`)).ok ||
+  (await cf(`/accounts/${accountId}/r2/buckets`, { method: "POST", body: JSON.stringify({ name: bucket }) }))
+    .ok;
+if (!hasBucket) {
+  log(
+    `::warning::No R2 access for ${bucket}: give the token "Workers R2 Storage: Edit" to publish downloads.`,
+  );
+  writeFileSync(
+    config,
+    readFileSync(config, "utf8").replace(
+      /\n\s*\/\/ Desktop installers[^\n]*\n[^\n]*\n\s*"r2_buckets": \[[^\n]*\],/,
+      "",
+    ),
+  );
+}
 const wrangler = (args, options = {}) =>
   execFileSync("pnpm", ["exec", "wrangler", ...args], { env: wranglerEnv, stdio: "inherit", ...options });
 

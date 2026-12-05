@@ -8,7 +8,7 @@
   "assets": {
     "directory": "../web/dist",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/v1/*"]
+    "run_worker_first": ["/api/*", "/v1/*", "/download/*"]
   },
   "d1_databases": [
     {
@@ -19,6 +19,9 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Desktop installers, uploaded by scripts/publish-downloads.mjs. deploy-cloud.mjs creates the
+  // bucket, or drops this binding when the token has no R2 access.
+  "r2_buckets": [{ "binding": "DOWNLOADS", "bucket_name": "openmesh-downloads" }],
   // Secrets: BETTER_AUTH_SECRET, LICENSE_PRIVATE_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and
   // STRIPE_PRICE_ID. scripts/deploy-cloud.mjs creates the missing ones and sets PUBLIC_URL.
   "vars": {
