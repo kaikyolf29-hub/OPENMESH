@@ -30,8 +30,13 @@ const INSPECTOR_ROUTES: [(&str, &str); 6] = [
     ("POST", "license"),
 ];
 
-/// Where the Pro license server lives. Runtime env wins over the value baked in at build time;
-/// without both, Pro stays off and the dashboard says activation is unavailable.
+/// The production cloud (apps/server, deployed by the Cloud deploy workflow). The public key is
+/// served at `{CLOUD_ORIGIN}/v1/licenses/public-key`; it only checks license tokens.
+const CLOUD_ORIGIN: &str = "https://openmesh.trama-kaiky.workers.dev";
+const CLOUD_PUBLIC_KEY: &str = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA4fqKg6IJ3KC3IgjTzjScuVCjTdEfF+BJxHRONEfadZM=\n-----END PUBLIC KEY-----\n";
+
+/// Where the Pro license server lives. Runtime env wins over the value baked in at build time,
+/// which wins over the production cloud.
 fn license_server() -> Option<Value> {
     let read = |name: &str, baked: Option<&str>| {
         std::env::var(name)
@@ -41,11 +46,11 @@ fn license_server() -> Option<Value> {
     };
     let public_key = read(
         "OPENMESH_LICENSE_PUBLIC_KEY",
-        option_env!("OPENMESH_LICENSE_PUBLIC_KEY"),
+        option_env!("OPENMESH_LICENSE_PUBLIC_KEY").or(Some(CLOUD_PUBLIC_KEY)),
     )?;
     let server_url = read(
         "OPENMESH_LICENSE_SERVER",
-        option_env!("OPENMESH_LICENSE_SERVER"),
+        option_env!("OPENMESH_LICENSE_SERVER").or(Some(CLOUD_ORIGIN)),
     )?;
     Some(json!({ "publicKey": public_key, "serverUrl": server_url }))
 }
