@@ -12,7 +12,13 @@ import {
   startCheckout,
 } from "./api.js";
 
-const RELEASES = "https://github.com/kaikyolf29-hub/OPENMESH/releases/latest";
+// The newest tested installer from R2 (apps/server /download/*); AppImage for Linux, else Windows.
+const DOWNLOAD =
+  typeof navigator !== "undefined" &&
+  /Linux/.test(navigator.userAgent) &&
+  !/Android/.test(navigator.userAgent)
+    ? "/download/linux"
+    : "/download/windows";
 /** Server error codes (ours and Better Auth's) as keys under `web.error`. */
 function errorKey(reason: unknown): string {
   if (reason === "INVALID_EMAIL_OR_PASSWORD") return "credentials";
@@ -149,7 +155,7 @@ export function Landing() {
   };
   const actions = (
     <div className="mesh-actions site-actions">
-      <a className="mesh-primary site-button site-button-lg" href={RELEASES}>
+      <a className="mesh-primary site-button site-button-lg" href={DOWNLOAD}>
         {t("web.hero.download")}
       </a>
       <a className="site-button site-button-lg" href="/account" onClick={toAccount}>
