@@ -54,9 +54,6 @@ jobs:
         os: [windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -74,6 +71,7 @@ jobs:
       - run: pnpm --filter @openmesh/desktop sidecars
       - run: pnpm --filter @openmesh/desktop tauri build
       - name: Name the installers
+        shell: bash
         run: |
           version="$(jq -r .version apps/desktop/src-tauri/tauri.conf.json)"
           bundle=apps/desktop/src-tauri/target/release/bundle
