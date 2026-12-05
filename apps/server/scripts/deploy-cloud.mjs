@@ -28,8 +28,12 @@ async function cf(path, init = {}) {
   return { ok: res.ok && body.success, result: body.result, errors: body.errors };
 }
 
-const accountId = env.CLOUDFLARE_ACCOUNT_ID || (await cf("/accounts")).result?.[0]?.id;
-if (!accountId) throw new Error("The Cloudflare token cannot see any account");
+// A token for "all accounts" may see several: the first is used unless CLOUDFLARE_ACCOUNT_ID says.
+const accounts = (await cf("/accounts")).result ?? [];
+const account = accounts.find((a) => a.id === env.CLOUDFLARE_ACCOUNT_ID) ?? accounts[0];
+if (!account) throw new Error("The Cloudflare token cannot see any account");
+const accountId = account.id;
+log(`Cloudflare account: ${account.name} (${accounts.length} visible to the token)`);
 const wranglerEnv = { ...env, CLOUDFLARE_ACCOUNT_ID: accountId };
 
 // The database lives in whatever account the token belongs to: find it by name or create it.
