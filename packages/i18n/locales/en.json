@@ -397,7 +397,7 @@
   },
   "virtualModel": {
     "go": {
-      "description": "Free and local: free cloud APIs plus the local Ignis engine.",
+      "description": "Free and local: free cloud APIs plus models running on your own computer.",
       "name": "Mesh Go"
     },
     "kanata": {
@@ -437,9 +437,170 @@
     "footer": "OpenMesh. Your keys stay on your machine.",
     "hero": {
       "download": "Download for Windows and Linux",
-      "getPro": "Get Pro",
-      "subtitle": "OpenMesh puts free cloud models, your local engine and your paid keys behind one OpenAI- and Anthropic-compatible API. It switches providers on its own when one fails, and never spends past your limit.",
-      "title": "One API for every AI model you use"
+      "getPro": "Get Pro, lifetime",
+      "subtitle": "OpenMesh puts free cloud models, built-in local models and your own paid keys behind one API that speaks OpenAI and Anthropic. When a provider fails or hits its limit, it switches on its own, and it never spends past the cap you set.",
+      "title": "One key. Every AI model. No more getting stuck."
+    },
+    "landing": {
+      "cta": {
+        "body": "Install OpenMesh in a minute and let it pick the best available model for every request.",
+        "title": "Stop losing work to rate limits."
+      },
+      "demo": {
+        "answered": "Answered by",
+        "asked": "Your app asked for",
+        "down": "error 503, skipped",
+        "example": "Example",
+        "limited": "limit reached, skipped",
+        "ok": "answered in 0.8 s"
+      },
+      "faq": {
+        "claudeCode": {
+          "a": "Yes. OpenMesh speaks the OpenAI and Anthropic APIs, streaming and tool calls included. Point the base URL at OpenMesh, use the key from the Connect screen and pick a virtual model. Claude Code only needs ANTHROPIC_BASE_URL.",
+          "q": "Does it work with Claude Code, Cursor and the official SDKs?"
+        },
+        "free": {
+          "a": "No. Mesh Go uses free cloud APIs and local models at no cost. You only pay a provider if you add your own paid keys for Mesh Pro or Kanata 3.1.",
+          "q": "Do I need to pay for AI models?"
+        },
+        "gpu": {
+          "a": "No. OpenMesh picks local models that fit your computer, and the free cloud line works without any GPU. A GPU only makes local answers faster.",
+          "q": "Do I need a powerful GPU?"
+        },
+        "keys": {
+          "a": "They stay on your computer. The web account only syncs routing profiles and spending limits, never provider keys.",
+          "q": "Where do my API keys go?"
+        },
+        "lifetime": {
+          "a": "You pay once and keep Pro for good, on Desktop and Web, with the same account. No subscription and no renewal.",
+          "q": "What does lifetime mean?"
+        },
+        "payment": {
+          "a": "By card through Stripe. Customers in Brazil see the price in reais. Coupon codes are accepted at checkout.",
+          "q": "How do I pay?"
+        },
+        "systems": {
+          "a": "Windows and Linux today. macOS is planned.",
+          "q": "Which systems are supported?"
+        },
+        "title": "Frequently asked questions"
+      },
+      "features": {
+        "budget": {
+          "body": "Set daily or monthly limits per provider. Near the limit, OpenMesh moves to the free line or stops. No surprise bills.",
+          "title": "Spending Cap"
+        },
+        "compatible": {
+          "body": "Speaks the OpenAI and Anthropic APIs, with streaming and tool calls. Change one URL and your app keeps working.",
+          "title": "Drop-in compatible"
+        },
+        "effort": {
+          "body": "Choose Instant, Balanced, Deep or Max, and OpenMesh matches the model to the job.",
+          "title": "Effort levels"
+        },
+        "failover": {
+          "body": "If a provider drops in the middle of a reply, OpenMesh resumes on the next one from where it stopped. Your app never notices.",
+          "title": "Stateful Failover"
+        },
+        "history": {
+          "body": "See every request, which real model answered, how long it took and what it cost, to the cent.",
+          "title": "History with costs"
+        },
+        "local": {
+          "body": "Private models run on your own hardware, even offline. No separate engine to install or manage.",
+          "title": "Local models built in"
+        },
+        "privacy": {
+          "body": "One switch keeps your requests on providers that do not train on your data.",
+          "title": "No-training filter"
+        },
+        "sync": {
+          "body": "Sign in on both and your routing profiles and limits follow you. Provider keys stay on your computer.",
+          "title": "Desktop and Web, one account"
+        },
+        "title": "Everything you need to use AI without surprises"
+      },
+      "hero": {
+        "eyebrow": "Works with the OpenAI and Anthropic APIs",
+        "note": "One-time payment · No subscription · Your keys never leave your computer"
+      },
+      "how": {
+        "code": "Claude Code, the OpenAI SDK or any compatible app: just change the base URL.",
+        "step1": {
+          "body": "Download the Desktop app. Local models come built in, nothing else to set up.",
+          "title": "Install OpenMesh"
+        },
+        "step2": {
+          "body": "Start with the free line at no cost. Add your OpenAI, Anthropic or Gemini keys when you want frontier models.",
+          "title": "Add free or paid providers"
+        },
+        "step3": {
+          "body": "Use Mesh Go, Mesh Pro or Kanata 3.1 as the model name. OpenMesh picks the real model, and switches when one fails.",
+          "title": "Point any app at it"
+        },
+        "title": "Up and running in three steps"
+      },
+      "models": {
+        "go": {
+          "body": "Free cloud APIs plus local models running on your computer. Everyday chat, code and drafts at zero cost.",
+          "tag": "Free"
+        },
+        "kanata": {
+          "body": "Video, 3D and other media generation from the same app and the same key.",
+          "tag": "Media"
+        },
+        "pro": {
+          "body": "Frontier models from OpenAI, Anthropic and Gemini with your own keys, always behind the Spending Cap.",
+          "tag": "Your keys"
+        },
+        "subtitle": "Your apps always see the same name. OpenMesh picks the real model by task, effort and quota, and shows you which one answered.",
+        "title": "Three virtual models. The best real model behind each one."
+      },
+      "nav": {
+        "faq": "FAQ",
+        "features": "Features",
+        "how": "How it works",
+        "pricing": "Pricing"
+      },
+      "pricing": {
+        "badge": "Lifetime",
+        "coupon": "Have a coupon? Enter it at checkout.",
+        "freeCta": "Get it on GitHub",
+        "freeNote": "Open source, forever",
+        "freePrice": "Free",
+        "included": "Included",
+        "notIncluded": "Not included",
+        "proPrice": "US$ 39 · R$ 149",
+        "row": {
+          "api": "Local API compatible with OpenAI and Anthropic",
+          "budget": "Spending Cap",
+          "desktop": "One-click Desktop app",
+          "failover": "Stateful Failover",
+          "fallback": "Automatic fallback and circuit breaker",
+          "freeModels": "Free cloud models",
+          "history": "History, costs and quotas dashboard",
+          "local": "Built-in local models, no setup",
+          "sync": "Web account synced with Desktop",
+          "virtual": "Mesh Go, Mesh Pro and Kanata 3.1"
+        },
+        "subtitle": "Start free. Upgrade when you want the app, the safety net and the dashboard.",
+        "title": "Simple pricing. Pay once, keep it forever."
+      },
+      "problem": {
+        "bills": {
+          "body": "One runaway agent loop can burn a month of budget overnight.",
+          "title": "Surprise invoices"
+        },
+        "keys": {
+          "body": "Every provider has its own key, its own format and its own dashboard.",
+          "title": "Too many keys and bills"
+        },
+        "limits": {
+          "body": "Free tiers run out mid-task and paid APIs throw errors at the worst moment.",
+          "title": "Rate limits break your flow"
+        },
+        "title": "Stop babysitting AI providers"
+      }
     },
     "nav": {
       "account": "Account"

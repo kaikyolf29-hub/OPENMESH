@@ -397,7 +397,7 @@
   },
   "virtualModel": {
     "go": {
-      "description": "Grátis e local: APIs gratuitas da nuvem mais o motor local Ignis.",
+      "description": "Grátis e local: APIs gratuitas da nuvem mais modelos rodando no seu computador.",
       "name": "Mesh Go"
     },
     "kanata": {
@@ -437,9 +437,170 @@
     "footer": "OpenMesh. Suas chaves ficam na sua máquina.",
     "hero": {
       "download": "Baixar para Windows e Linux",
-      "getPro": "Quero o Pro",
-      "subtitle": "O OpenMesh junta modelos grátis na nuvem, o seu motor local e as suas chaves pagas atrás de uma única API compatível com OpenAI e Anthropic. Ele troca de provedor sozinho quando um falha e nunca gasta além do seu limite.",
-      "title": "Uma API para todos os modelos de IA que você usa"
+      "getPro": "Quero o Pro vitalício",
+      "subtitle": "O OpenMesh junta modelos grátis na nuvem, modelos locais embutidos e as suas chaves pagas atrás de uma única API compatível com OpenAI e Anthropic. Quando um provedor falha ou bate o limite, ele troca sozinho, e nunca gasta além da trava que você definiu.",
+      "title": "Uma chave. Todos os modelos de IA. Sem ficar na mão."
+    },
+    "landing": {
+      "cta": {
+        "body": "Instale o OpenMesh em um minuto e deixe ele escolher o melhor modelo disponível a cada pedido.",
+        "title": "Pare de perder trabalho por limite de uso."
+      },
+      "demo": {
+        "answered": "Quem respondeu",
+        "asked": "Seu app pediu",
+        "down": "erro 503, pulado",
+        "example": "Exemplo",
+        "limited": "limite atingido, pulado",
+        "ok": "respondeu em 0,8 s"
+      },
+      "faq": {
+        "claudeCode": {
+          "a": "Sim. O OpenMesh fala as APIs da OpenAI e da Anthropic, com streaming e tool calls. Aponte a URL base para o OpenMesh, use a chave da tela Conectar e escolha um modelo virtual. No Claude Code basta o ANTHROPIC_BASE_URL.",
+          "q": "Funciona com Claude Code, Cursor e os SDKs oficiais?"
+        },
+        "free": {
+          "a": "Não. O Mesh Go usa APIs gratuitas da nuvem e modelos locais sem custo. Você só paga um provedor se adicionar as suas próprias chaves pagas no Mesh Pro ou no Kanata 3.1.",
+          "q": "Preciso pagar pelos modelos de IA?"
+        },
+        "gpu": {
+          "a": "Não. O OpenMesh escolhe modelos locais que cabem no seu computador, e a linha grátis da nuvem funciona sem placa de vídeo. A GPU só deixa as respostas locais mais rápidas.",
+          "q": "Preciso de uma placa de vídeo forte?"
+        },
+        "keys": {
+          "a": "Ficam no seu computador. A conta na web só sincroniza perfis de roteamento e limites de gasto, nunca as chaves dos provedores.",
+          "q": "Para onde vão as minhas chaves de API?"
+        },
+        "lifetime": {
+          "a": "Você paga uma vez e fica com o Pro para sempre, no Desktop e na Web, com a mesma conta. Sem assinatura e sem renovação.",
+          "q": "O que quer dizer vitalício?"
+        },
+        "payment": {
+          "a": "No cartão, pelo Stripe. Quem está no Brasil vê o preço em reais. O pagamento aceita cupom de desconto.",
+          "q": "Como eu pago?"
+        },
+        "systems": {
+          "a": "Windows e Linux hoje. O macOS está nos planos.",
+          "q": "Quais sistemas são suportados?"
+        },
+        "title": "Perguntas frequentes"
+      },
+      "features": {
+        "budget": {
+          "body": "Defina limites diários ou mensais por provedor. Perto do limite, o OpenMesh passa para a linha grátis ou para. Sem fatura surpresa.",
+          "title": "Trava de Gastos"
+        },
+        "compatible": {
+          "body": "Fala as APIs da OpenAI e da Anthropic, com streaming e tool calls. Troque uma URL e o seu app continua funcionando.",
+          "title": "Compatível de cara"
+        },
+        "effort": {
+          "body": "Escolha Instant, Equilibrado, Profundo ou Max, e o OpenMesh ajusta o modelo à tarefa.",
+          "title": "Níveis de esforço"
+        },
+        "failover": {
+          "body": "Se um provedor cair no meio de uma resposta, o OpenMesh continua no próximo de onde parou. O seu app nem percebe.",
+          "title": "Stateful Failover"
+        },
+        "history": {
+          "body": "Veja cada pedido, qual modelo real respondeu, quanto demorou e quanto custou, até o centavo.",
+          "title": "Histórico com custos"
+        },
+        "local": {
+          "body": "Modelos privados rodando no seu hardware, até sem internet. Nenhum motor separado para instalar ou cuidar.",
+          "title": "Modelos locais embutidos"
+        },
+        "privacy": {
+          "body": "Um botão mantém seus pedidos só em provedores que não treinam com os seus dados.",
+          "title": "Filtro sem treino"
+        },
+        "sync": {
+          "body": "Entre nos dois e seus perfis de roteamento e limites vão junto. As chaves dos provedores ficam no seu computador.",
+          "title": "Desktop e Web, uma conta"
+        },
+        "title": "Tudo para usar IA sem surpresas"
+      },
+      "hero": {
+        "eyebrow": "Compatível com as APIs da OpenAI e da Anthropic",
+        "note": "Pagamento único · Sem assinatura · Suas chaves nunca saem do seu computador"
+      },
+      "how": {
+        "code": "Claude Code, o SDK da OpenAI ou qualquer app compatível: só troque a URL base.",
+        "step1": {
+          "body": "Baixe o app Desktop. Os modelos locais já vêm embutidos, nada mais para configurar.",
+          "title": "Instale o OpenMesh"
+        },
+        "step2": {
+          "body": "Comece pela linha grátis, sem custo. Adicione suas chaves da OpenAI, Anthropic ou Gemini quando quiser modelos de ponta.",
+          "title": "Adicione provedores grátis ou pagos"
+        },
+        "step3": {
+          "body": "Use Mesh Go, Mesh Pro ou Kanata 3.1 como nome do modelo. O OpenMesh escolhe o modelo real e troca quando um falha.",
+          "title": "Aponte qualquer app para ele"
+        },
+        "title": "Funcionando em três passos"
+      },
+      "models": {
+        "go": {
+          "body": "APIs gratuitas da nuvem mais modelos locais rodando no seu computador. Conversa, código e rascunhos do dia a dia sem custo.",
+          "tag": "Grátis"
+        },
+        "kanata": {
+          "body": "Geração de vídeo, 3D e outras mídias no mesmo app e com a mesma chave.",
+          "tag": "Mídia"
+        },
+        "pro": {
+          "body": "Modelos de ponta da OpenAI, Anthropic e Gemini com as suas chaves, sempre protegidos pela Trava de Gastos.",
+          "tag": "Suas chaves"
+        },
+        "subtitle": "Seus apps sempre veem o mesmo nome. O OpenMesh escolhe o modelo real pela tarefa, pelo esforço e pela cota, e mostra qual respondeu.",
+        "title": "Três modelos virtuais. O melhor modelo real por trás de cada um."
+      },
+      "nav": {
+        "faq": "Dúvidas",
+        "features": "Recursos",
+        "how": "Como funciona",
+        "pricing": "Preços"
+      },
+      "pricing": {
+        "badge": "Vitalício",
+        "coupon": "Tem cupom? Use no pagamento.",
+        "freeCta": "Pegar no GitHub",
+        "freeNote": "Código aberto, para sempre",
+        "freePrice": "Grátis",
+        "included": "Incluído",
+        "notIncluded": "Não incluído",
+        "proPrice": "US$ 39 · R$ 149",
+        "row": {
+          "api": "API local compatível com OpenAI e Anthropic",
+          "budget": "Trava de Gastos",
+          "desktop": "App Desktop com instalação em 1 clique",
+          "failover": "Stateful Failover",
+          "fallback": "Troca automática de provedor e circuit breaker",
+          "freeModels": "Modelos grátis na nuvem",
+          "history": "Painel de histórico, custos e cotas",
+          "local": "Modelos locais embutidos, sem configurar",
+          "sync": "Conta na Web sincronizada com o Desktop",
+          "virtual": "Mesh Go, Mesh Pro e Kanata 3.1"
+        },
+        "subtitle": "Comece grátis. Faça upgrade quando quiser o app, a rede de segurança e o painel.",
+        "title": "Preço simples. Pague uma vez, use para sempre."
+      },
+      "problem": {
+        "bills": {
+          "body": "Um agente em loop pode queimar o orçamento do mês numa noite.",
+          "title": "Fatura surpresa"
+        },
+        "keys": {
+          "body": "Cada provedor tem a sua chave, o seu formato e o seu painel.",
+          "title": "Chaves e contas demais"
+        },
+        "limits": {
+          "body": "A cota grátis acaba no meio da tarefa e as APIs pagas dão erro na pior hora.",
+          "title": "Limite de uso trava o seu trabalho"
+        },
+        "title": "Pare de ficar refém de um provedor de IA"
+      }
     },
     "nav": {
       "account": "Conta"

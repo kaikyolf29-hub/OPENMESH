@@ -1,5 +1,5 @@
 import type { Locale } from "@openmesh/i18n";
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, type MouseEvent, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   type Account,
@@ -56,6 +56,15 @@ export function Site() {
         >
           {t("ui.app.title")}
         </a>
+        {!path.startsWith("/account") && (
+          <nav className="site-nav">
+            {SECTIONS.map((id) => (
+              <a key={id} href={`#${id}`}>
+                {t(`web.landing.nav.${id}`)}
+              </a>
+            ))}
+          </nav>
+        )}
         <nav className="mesh-segmented" aria-label={t("ui.app.language")}>
           {(["en", "pt"] as const).map((locale) => (
             <button
@@ -85,46 +94,226 @@ export function Site() {
   );
 }
 
+const REPO = "https://github.com/kaikyolf29-hub/OPENMESH";
+// Code samples and provider names are not translated.
+const CODE_SAMPLE = `# Claude Code
+export ANTHROPIC_BASE_URL=http://127.0.0.1:11471
+export ANTHROPIC_MODEL=mesh-pro
+claude
+
+# OpenAI SDK
+client = OpenAI(base_url="http://127.0.0.1:11471/v1")
+client.chat.completions.create(model="mesh-go", ...)`;
+const DEMO_ROUTE = [
+  { provider: "NVIDIA NIM", state: "limited" },
+  { provider: "Google AI Studio", state: "down" },
+  { provider: "Groq", state: "ok" },
+] as const;
+const DEMO_MODEL = "gpt-oss-20b";
+const PROBLEMS = ["limits", "keys", "bills"] as const;
+const STEPS = ["step1", "step2", "step3"] as const;
+const LINES = ["go", "pro", "kanata"] as const;
+const FEATURES = [
+  "failover",
+  "budget",
+  "history",
+  "privacy",
+  "local",
+  "effort",
+  "sync",
+  "compatible",
+] as const;
+const SECTIONS = ["how", "features", "pricing", "faq"] as const;
+/** Plan comparison: row key and whether Core has it (Pro has every row). */
+const PLAN_ROWS = [
+  ["api", true],
+  ["virtual", true],
+  ["freeModels", true],
+  ["fallback", true],
+  ["desktop", false],
+  ["local", false],
+  ["failover", false],
+  ["budget", false],
+  ["history", false],
+  ["sync", false],
+] as const;
+const FAQ = ["free", "claudeCode", "keys", "lifetime", "payment", "gpu", "systems"] as const;
+const DOT: Record<string, string> = { limited: "is-limited", down: "is-offline", ok: "is-live" };
+
 function Landing() {
   const { t } = useTranslation();
-  const lines = ["go", "pro", "kanata"] as const;
+  const toAccount = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    go("/account");
+  };
+  const actions = (
+    <div className="mesh-actions site-actions">
+      <a className="mesh-primary site-button site-button-lg" href={RELEASES}>
+        {t("web.hero.download")}
+      </a>
+      <a className="site-button site-button-lg" href="/account" onClick={toAccount}>
+        {t("web.hero.getPro")}
+      </a>
+    </div>
+  );
+  const check = (has: boolean) => (
+    <>
+      <span className="site-check" aria-hidden="true">
+        {has ? "✓" : "—"}
+      </span>
+      <span className="mesh-visually-hidden">
+        {t(has ? "web.landing.pricing.included" : "web.landing.pricing.notIncluded")}
+      </span>
+    </>
+  );
   return (
     <>
       <section className="site-hero">
-        <h1>{t("web.hero.title")}</h1>
-        <p>{t("web.hero.subtitle")}</p>
-        <div className="mesh-actions">
-          <a className="mesh-primary site-button" href={RELEASES}>
-            {t("web.hero.download")}
-          </a>
-          <a
-            className="site-button"
-            href="/account"
-            onClick={(event) => {
-              event.preventDefault();
-              go("/account");
-            }}
-          >
-            {t("web.hero.getPro")}
-          </a>
+        <div>
+          <p className="site-eyebrow">{t("web.landing.hero.eyebrow")}</p>
+          <h1>{t("web.hero.title")}</h1>
+          <p className="site-lead">{t("web.hero.subtitle")}</p>
+          {actions}
+          <p className="site-note">{t("web.landing.hero.note")}</p>
+        </div>
+        <div className="mesh-panel site-demo" aria-hidden="true">
+          <div className="site-demo-top">
+            <span className="mesh-muted">{t("web.landing.demo.asked")}</span>
+            <span className="mesh-preview">{t("web.landing.demo.example")}</span>
+          </div>
+          <div className="mesh-route-flow">
+            <div className="mesh-route-node mesh-route-virtual">
+              <strong>{t("virtualModel.go.name")}</strong>
+            </div>
+            <div className="mesh-route-link" />
+            <div className="mesh-route-node mesh-route-real">
+              <span>{t("web.landing.demo.answered")}</span>
+              <strong>{DEMO_MODEL}</strong>
+            </div>
+          </div>
+          <ul className="site-demo-list">
+            {DEMO_ROUTE.map(({ provider, state }) => (
+              <li key={provider}>
+                <span className={`mesh-dot ${DOT[state]}`} />
+                <span>{provider}</span>
+                <span className="mesh-muted">{t(`web.landing.demo.${state}`)}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
-      <section className="site-grid">
-        {lines.map((line) => (
-          <article key={line} className="mesh-panel">
-            <h2>{t(`virtualModel.${line}.name`)}</h2>
-            <p className="mesh-muted">{t(`virtualModel.${line}.description`)}</p>
-          </article>
+
+      <section className="site-section">
+        <h2 className="site-h2">{t("web.landing.problem.title")}</h2>
+        <div className="site-grid site-grid-3">
+          {PROBLEMS.map((key) => (
+            <article key={key} className="site-card">
+              <h3>{t(`web.landing.problem.${key}.title`)}</h3>
+              <p className="mesh-muted">{t(`web.landing.problem.${key}.body`)}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="site-section" id="how">
+        <h2 className="site-h2">{t("web.landing.how.title")}</h2>
+        <div className="site-grid site-grid-3">
+          {STEPS.map((key, index) => (
+            <article key={key} className="site-card">
+              <span className="site-step">{index + 1}</span>
+              <h3>{t(`web.landing.how.${key}.title`)}</h3>
+              <p className="mesh-muted">{t(`web.landing.how.${key}.body`)}</p>
+            </article>
+          ))}
+        </div>
+        <figure className="site-code">
+          <figcaption className="mesh-muted">{t("web.landing.how.code")}</figcaption>
+          <pre>
+            <code>{CODE_SAMPLE}</code>
+          </pre>
+        </figure>
+      </section>
+
+      <section className="site-section">
+        <h2 className="site-h2">{t("web.landing.models.title")}</h2>
+        <p className="site-sub">{t("web.landing.models.subtitle")}</p>
+        <div className="site-grid site-grid-3">
+          {LINES.map((line) => (
+            <article key={line} className="mesh-panel site-model">
+              <span className="mesh-chip">{t(`web.landing.models.${line}.tag`)}</span>
+              <strong className="site-model-name">{t(`virtualModel.${line}.name`)}</strong>
+              <p className="mesh-muted">{t(`web.landing.models.${line}.body`)}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="site-section" id="features">
+        <h2 className="site-h2">{t("web.landing.features.title")}</h2>
+        <div className="site-grid site-grid-4">
+          {FEATURES.map((key) => (
+            <article key={key} className="site-card">
+              <h3>{t(`web.landing.features.${key}.title`)}</h3>
+              <p className="mesh-muted">{t(`web.landing.features.${key}.body`)}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="site-section" id="pricing">
+        <h2 className="site-h2">{t("web.landing.pricing.title")}</h2>
+        <p className="site-sub">{t("web.landing.pricing.subtitle")}</p>
+        <div className="site-grid site-plans">
+          {(["core", "pro"] as const).map((plan) => {
+            const pro = plan === "pro";
+            return (
+              <article key={plan} className={`mesh-panel site-plan${pro ? " is-pro" : ""}`}>
+                <div className="site-plan-head">
+                  <h3>{t(`web.plan.${plan}.title`)}</h3>
+                  {pro && <span className="mesh-chip">{t("web.landing.pricing.badge")}</span>}
+                </div>
+                <p className="site-price">
+                  {t(pro ? "web.landing.pricing.proPrice" : "web.landing.pricing.freePrice")}
+                </p>
+                <p className="mesh-muted">{t(pro ? "web.plan.pro.price" : "web.landing.pricing.freeNote")}</p>
+                <ul className="site-checks">
+                  {PLAN_ROWS.map(([row, core]) => (
+                    <li key={row} className={pro || core ? "" : "is-off"}>
+                      {check(pro || core)}
+                      {t(`web.landing.pricing.row.${row}`)}
+                    </li>
+                  ))}
+                </ul>
+                {pro ? (
+                  <a className="mesh-primary site-button site-button-lg" href="/account" onClick={toAccount}>
+                    {t("web.hero.getPro")}
+                  </a>
+                ) : (
+                  <a className="site-button site-button-lg" href={REPO}>
+                    {t("web.landing.pricing.freeCta")}
+                  </a>
+                )}
+                {pro && <p className="site-note">{t("web.landing.pricing.coupon")}</p>}
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="site-section site-faq" id="faq">
+        <h2 className="site-h2">{t("web.landing.faq.title")}</h2>
+        {FAQ.map((key) => (
+          <details key={key}>
+            <summary>{t(`web.landing.faq.${key}.q`)}</summary>
+            <p className="mesh-muted">{t(`web.landing.faq.${key}.a`)}</p>
+          </details>
         ))}
       </section>
-      <section className="site-grid site-plans">
-        {(["core", "pro"] as const).map((plan) => (
-          <article key={plan} className="mesh-panel">
-            <h2>{t(`web.plan.${plan}.title`)}</h2>
-            <p className="site-price">{t(`web.plan.${plan}.price`)}</p>
-            <p className="mesh-muted">{t(`web.plan.${plan}.body`)}</p>
-          </article>
-        ))}
+
+      <section className="site-section site-final">
+        <h2 className="site-h2">{t("web.landing.cta.title")}</h2>
+        <p className="site-sub">{t("web.landing.cta.body")}</p>
+        {actions}
       </section>
     </>
   );
