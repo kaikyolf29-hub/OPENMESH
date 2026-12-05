@@ -121,6 +121,13 @@
       "promptTooLongCompact": "prompt is too long (capability_rejected: prompt_too_long). The conversation is too long for the models behind {model}. Shorten it or start a new one.",
       "streamInterrupted": "The provider stopped in the middle of the answer and no other provider could continue it.",
       "unauthorized": "Missing or invalid API key. Send it as \"Authorization: Bearer <key>\" or \"x-api-key: <key>\"."
+    },
+    "resetEmail": {
+      "body": "Someone asked to reset the password of your OpenMesh account. Click the button to choose a new one. The link works for one hour.",
+      "button": "Choose a new password",
+      "greeting": "Hi {name},",
+      "ignore": "If you didn't ask for this, ignore this email. Your password stays the same.",
+      "subject": "Reset your OpenMesh password"
     }
   },
   "ui": {
@@ -420,20 +427,106 @@
       "noTraining": "Only providers that do not train on your data",
       "paid": "Payment received. Your license appears here in a few seconds.",
       "pro": "OpenMesh Pro",
-      "profile": "{mode}, {effort}, {count} models",
       "signUp": "Create account",
       "syncEmpty": "Nothing synced yet. Sign in on OpenMesh Desktop to share your routing profiles and spending limits.",
-      "synced": "Synced settings",
-      "title": "Your account",
-      "toSignIn": "Already have an account? Sign in",
-      "toSignUp": "No account yet? Create one"
+      "synced": "Synced settings"
+    },
+    "auth": {
+      "back": "Back to sign in",
+      "confirmPassword": "Confirm new password",
+      "creating": "Creating account…",
+      "forgot": "Forgot password?",
+      "forgotBody": "Enter the email you signed up with and we'll send you a link to choose a new password.",
+      "forgotTitle": "Reset your password",
+      "haveAccount": "Already have an account?",
+      "hidePassword": "Hide password",
+      "keysNote": "Your provider keys never come to this account. They stay on your computer.",
+      "linkExpiredBody": "This reset link is invalid or has expired. Links work for one hour and only once.",
+      "linkExpiredTitle": "Link expired",
+      "newLink": "Send a new link",
+      "newPassword": "New password",
+      "noAccount": "New to OpenMesh?",
+      "otherEmail": "Use another email",
+      "passwordRule": "At least {count} characters",
+      "resetBody": "Choose a new password for your account. You'll be signed out on every other device.",
+      "resetDoneBody": "Your password was changed. Sign in with the new one.",
+      "resetDoneTitle": "Password changed",
+      "resetTitle": "Choose a new password",
+      "savePassword": "Save password",
+      "sendLink": "Send reset link",
+      "sentBody": "If an account exists for {email}, a reset link is on its way. Check your inbox and spam folder.",
+      "sentTitle": "Check your email",
+      "showPassword": "Show password",
+      "signInBody": "Welcome back. Sign in to manage your license and synced settings.",
+      "signInTitle": "Sign in to OpenMesh",
+      "signUpBody": "One account for the website and the Desktop app. Free to create.",
+      "signUpTitle": "Create your account",
+      "signingIn": "Signing in…"
+    },
+    "common": {
+      "copied": "Copied",
+      "copy": "Copy"
+    },
+    "dashboard": {
+      "anyProvider": "Any provider, including ones that may train on data",
+      "changePassword": "Change password",
+      "coreNote": "Free plan. Upgrade for the Desktop app and the safety net.",
+      "currentPassword": "Current password",
+      "getDesktop": "Download Desktop",
+      "hello": "Hi, {name}",
+      "helloBody": "Everything about your OpenMesh account in one place.",
+      "licenseBody": "Your Pro license turns on the Desktop app, local models, Stateful Failover and the Spending Cap.",
+      "menu": "Account menu",
+      "models": "Models",
+      "nav": {
+        "license": "License",
+        "overview": "Overview",
+        "security": "Security",
+        "sync": "Sync"
+      },
+      "neverSynced": "Not synced yet",
+      "passwordSaved": "Password changed. Other devices were signed out.",
+      "plan": "Plan",
+      "privacy": "Data policy",
+      "profile": "Profile",
+      "profiles": "Routing profiles: {count}",
+      "securityBody": "Your sign-in details and password.",
+      "securityNote": "Password and sessions",
+      "sessionBody": "Sign out of this browser. The Desktop app stays signed in until you sign out there.",
+      "sessionTitle": "This session",
+      "startTitle": "Get started in three steps",
+      "step": {
+        "connect": {
+          "body": "Use this address and the key from the Connect screen in any OpenAI or Anthropic compatible app.",
+          "title": "Point your apps at OpenMesh"
+        },
+        "download": {
+          "body": "Windows and Linux. Local models come built in, nothing else to install.",
+          "title": "Install the Desktop app"
+        },
+        "signIn": {
+          "body": "Open Settings in the app and sign in with this account. Pro and your settings follow you.",
+          "title": "Sign in on the Desktop"
+        }
+      },
+      "stripeNote": "Secure payment by Stripe. One payment, no subscription.",
+      "syncEmptyTitle": "Nothing synced yet",
+      "updated": "Updated {date}",
+      "upsellTitle": "Get the whole safety net with Pro"
     },
     "error": {
       "alreadyPro": "This account already has Pro.",
       "checkoutUnavailable": "Purchases open soon.",
       "credentials": "Wrong e-mail or password.",
+      "currentPassword": "The current password is wrong.",
+      "email": "Enter a valid email address.",
       "exists": "An account with this e-mail already exists. Sign in instead.",
-      "generic": "Something went wrong. Try again in a moment."
+      "generic": "Something went wrong. Try again in a moment.",
+      "mismatch": "The passwords don't match.",
+      "resetUnavailable": "Password reset by email isn't turned on yet. Open an issue on GitHub and we'll help you get back in.",
+      "short": "Use at least 8 characters.",
+      "token": "This reset link is invalid or has expired. Ask for a new one.",
+      "tooMany": "Too many attempts. Wait a minute and try again."
     },
     "footer": "OpenMesh. Your keys stay on your machine.",
     "hero": {
@@ -521,6 +614,14 @@
         },
         "title": "Everything you need to use AI without surprises"
       },
+      "footer": {
+        "download": "Download",
+        "product": "Product",
+        "project": "Project",
+        "rights": "© {year} OpenMesh",
+        "source": "Source code",
+        "support": "Support"
+      },
       "hero": {
         "eyebrow": "Works with the OpenAI and Anthropic APIs",
         "note": "One-time payment · No subscription · Your keys never leave your computer"
@@ -561,6 +662,7 @@
         "faq": "FAQ",
         "features": "Features",
         "how": "How it works",
+        "label": "Sections",
         "pricing": "Pricing"
       },
       "pricing": {
@@ -571,7 +673,8 @@
         "freePrice": "Free",
         "included": "Included",
         "notIncluded": "Not included",
-        "proPrice": "US$ 39 · R$ 149",
+        "proPriceBrl": "R$ 149",
+        "proPriceUsd": "US$ 39",
         "row": {
           "api": "Local API compatible with OpenAI and Anthropic",
           "budget": "Spending Cap",
@@ -601,10 +704,13 @@
           "title": "Rate limits break your flow"
         },
         "title": "Stop babysitting AI providers"
-      }
+      },
+      "providers": "Works with the free and paid providers you already use"
     },
     "nav": {
-      "account": "Account"
+      "account": "Account",
+      "dashboard": "Dashboard",
+      "signUp": "Create account"
     },
     "plan": {
       "core": {

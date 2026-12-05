@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@openmesh/db": "workspace:*",
+    "@openmesh/i18n": "workspace:*",
     "@openmesh/pro-features": "workspace:*",
     "better-auth": "^1.7.29",
     "drizzle-orm": "^0.45.4",

@@ -22,8 +22,10 @@
   // Desktop installers, uploaded by scripts/publish-downloads.mjs. deploy-cloud.mjs creates the
   // bucket, or drops this binding when the token has no R2 access.
   "r2_buckets": [{ "binding": "DOWNLOADS", "bucket_name": "openmesh-downloads" }],
-  // Secrets: BETTER_AUTH_SECRET, LICENSE_PRIVATE_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and
-  // STRIPE_PRICE_ID. scripts/deploy-cloud.mjs creates the missing ones and sets PUBLIC_URL.
+  // Secrets: BETTER_AUTH_SECRET, LICENSE_PRIVATE_KEY, SEAL_PRIVATE_KEY, STRIPE_SECRET_KEY,
+  // STRIPE_WEBHOOK_SECRET and STRIPE_PRICE_ID. scripts/deploy-cloud.mjs creates the missing ones and
+  // sets PUBLIC_URL. Password reset turns on with the vars EMAIL_FROM and RESEND_KEY_SEALED (the
+  // Resend key encrypted to /v1/seal-key, see src/email.ts).
   "vars": {
     "PUBLIC_URL": "http://localhost:8787"
   }

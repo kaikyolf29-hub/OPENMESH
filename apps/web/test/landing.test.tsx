@@ -16,7 +16,7 @@ describe("landing page", () => {
     // An untranslated key renders as its dotted path.
     expect(html).not.toMatch(/web\.landing\.|virtualModel\./);
     expect(html.match(/<details>/g)).toHaveLength(7);
-    expect(html).toContain("US$ 39 · R$ 149");
+    expect(html).toContain("US$ 39");
   });
 
   it("never names the embedded local engine", async () => {

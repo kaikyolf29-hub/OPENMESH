@@ -2,7 +2,8 @@
 // fresh account only needs CLOUDFLARE_API_TOKEN (and STRIPE_SECRET_KEY to sell Pro):
 // - the D1 database `openmesh` (found or created in the token's account), the workers.dev
 //   subdomain, migrations and the Worker itself;
-// - BETTER_AUTH_SECRET and the Ed25519 license key, generated once and kept only in Cloudflare;
+// - BETTER_AUTH_SECRET, the Ed25519 license key and the RSA seal key, generated once and kept only
+//   in Cloudflare;
 // - the Stripe price (US$ 39 or R$ 149, lifetime), a 100% test coupon and the webhook.
 // Optional env: CUSTOM_DOMAIN (a zone in the same Cloudflare account), CLOUDFLARE_ACCOUNT_ID.
 // Run from apps/server after building apps/web: `pnpm deploy` (CI: .github/workflows/cloud-deploy.yml).
@@ -119,6 +120,11 @@ if (!existing.has("LICENSE_PRIVATE_KEY")) {
   // Never replaced once set: every license token issued so far is signed with it.
   const { privateKey } = generateKeyPairSync("ed25519");
   secrets.LICENSE_PRIVATE_KEY = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+}
+if (!existing.has("SEAL_PRIVATE_KEY")) {
+  // Unseals secrets shipped encrypted in wrangler.jsonc (Resend key); public half at /v1/seal-key.
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  secrets.SEAL_PRIVATE_KEY = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 }
 
 if (env.STRIPE_SECRET_KEY) {

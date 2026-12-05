@@ -1,4 +1,4 @@
-import { createHmac, generateKeyPairSync } from "node:crypto";
+import { constants, createHmac, generateKeyPairSync, publicEncrypt } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { openSqlite } from "@openmesh/db";
 import { LicenseManager } from "@openmesh/pro-features";
@@ -132,6 +132,8 @@ describe("cloud worker (Stage 3)", { timeout: 30_000 }, () => {
     expect(form.get("mode")).toBe("payment");
     expect(form.get("line_items[0][price]")).toBe("price_pro");
     expect(form.get("allow_promotion_codes")).toBe("true");
+    // Outside Brazil the site shows and charges US$.
+    expect(form.get("currency")).toBe("usd");
     const userId = form.get("client_reference_id");
     expect(userId).toBeTruthy();
 
@@ -249,5 +251,122 @@ describe("desktop downloads", { timeout: 30_000 }, () => {
       expect((await app.request(`/download/${name}`, {}, env)).status).toBe(404);
     // Without the binding (deploy token lacked R2) the route answers 404, not 500.
     expect((await app.request("/download/windows", {}, {} as CloudEnv)).status).toBe(404);
+  });
+});
+
+describe("account emails and regional price", { timeout: 30_000 }, () => {
+  /** A request as Cloudflare delivers it, with the visitor's country in `cf`. */
+  const fromCountry = (path: string, country: string, init: RequestInit = {}) => {
+    const request = new Request(`${ORIGIN}${path}`, init);
+    Object.defineProperty(request, "cf", { value: { country } });
+    return request;
+  };
+
+  it("shows and charges reais in Brazil and dollars elsewhere", async () => {
+    const { app, env, call, stripeCalls } = await setup();
+    expect(await (await app.request(fromCountry("/v1/region", "BR"), undefined, env)).json()).toEqual({
+      country: "BR",
+      currency: "brl",
+    });
+    expect(await (await call("/v1/region")).json()).toEqual({ country: null, currency: "usd" });
+    const user = await signIn(call);
+    await app.request(
+      fromCountry("/v1/account/checkout", "BR", { method: "POST", headers: user }),
+      undefined,
+      env,
+    );
+    expect(new URLSearchParams(stripeCalls[0]?.body).get("currency")).toBe("brl");
+  });
+
+  it("says password reset is off until a sender is configured", async () => {
+    const { call } = await setup();
+    const response = await call("/api/auth/request-password-reset", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: ORIGIN },
+      body: JSON.stringify({ email: "ana@example.com", redirectTo: `${ORIGIN}/reset-password` }),
+    });
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { code: string }).code).toBe("RESET_PASSWORD_DISABLED");
+  });
+
+  it("emails a reset link with the sealed Resend key and lets the new password in", async () => {
+    const { env, call, stripeCalls } = await setup();
+    const seal = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    env.SEAL_PRIVATE_KEY = seal.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+    env.RESEND_KEY_SEALED = publicEncrypt(
+      { key: seal.publicKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
+      Buffer.from("re_test_key"),
+    ).toString("base64");
+    env.EMAIL_FROM = "OpenMesh <conta@openmesh.test>";
+    const sealKey = await call("/v1/seal-key");
+    expect(await sealKey.text()).toContain("BEGIN PUBLIC KEY");
+
+    await signIn(call);
+    const json = { "content-type": "application/json", origin: ORIGIN };
+    const asked = await call("/api/auth/request-password-reset", {
+      method: "POST",
+      headers: { ...json, "accept-language": "pt-BR,pt;q=0.9" },
+      body: JSON.stringify({ email: "ana@example.com", redirectTo: `${ORIGIN}/reset-password` }),
+    });
+    expect(asked.status).toBe(200);
+    const sent = stripeCalls.find((c) => c.url === "https://api.resend.com/emails");
+    expect(sent).toBeDefined();
+    const email = JSON.parse(sent?.body ?? "{}") as {
+      to: string[];
+      from: string;
+      subject: string;
+      text: string;
+    };
+    expect(email.to).toEqual(["ana@example.com"]);
+    expect(email.from).toBe(env.EMAIL_FROM);
+    expect(email.subject).toBe("Redefina sua senha do OpenMesh");
+    const link = email.text.match(/https:\/\/\S+/)?.[0] ?? "";
+
+    // The link checks the token and lands on the site's reset page with it.
+    const landing = await call(link.replace(ORIGIN, ""), { redirect: "manual" });
+    const target = new URL(landing.headers.get("location") ?? "");
+    expect(target.pathname).toBe("/reset-password");
+    const token = target.searchParams.get("token");
+    const reset = await call("/api/auth/reset-password", {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ token, newPassword: "a brand new password" }),
+    });
+    expect(reset.status).toBe(200);
+    // Used once only.
+    const again = await call("/api/auth/reset-password", {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ token, newPassword: "another password" }),
+    });
+    expect(again.status).toBe(400);
+
+    const signInWith = (password: string) =>
+      call("/api/auth/sign-in/email", {
+        method: "POST",
+        headers: json,
+        body: JSON.stringify({ email: "ana@example.com", password }),
+      });
+    expect((await signInWith("correct horse battery")).status).toBe(401);
+    expect((await signInWith("a brand new password")).status).toBe(200);
+  });
+
+  it("changes the password of a signed-in user only with the current one", async () => {
+    const { call } = await setup();
+    const user = await signIn(call);
+    const change = (currentPassword: string) =>
+      call("/api/auth/change-password", {
+        method: "POST",
+        headers: { ...user, "content-type": "application/json", origin: ORIGIN },
+        body: JSON.stringify({
+          currentPassword,
+          newPassword: "fresh password 123",
+          revokeOtherSessions: true,
+        }),
+      });
+    const wrong = await change("not my password");
+    expect(wrong.status).toBe(400);
+    expect(((await wrong.json()) as { code: string }).code).toBe("INVALID_PASSWORD");
+    expect((await change("correct horse battery")).status).toBe(200);
   });
 });

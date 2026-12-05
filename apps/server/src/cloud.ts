@@ -5,6 +5,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { D1LicenseService } from "./cloud-licenses.js";
 import type { D1Database } from "./d1.js";
+import { localeOf, resetEmail, sendEmail, unseal } from "./email.js";
 import { licenseRoutes } from "./license-routes.js";
 import { createCheckout, paidSession, verifyStripeEvent } from "./stripe.js";
 
@@ -20,6 +21,12 @@ export interface CloudEnv {
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   STRIPE_PRICE_ID?: string;
+  /** RSA private key (PEM) kept only in Cloudflare; unseals RESEND_KEY_SEALED. */
+  SEAL_PRIVATE_KEY?: string;
+  /** Resend API key encrypted to SEAL_PRIVATE_KEY; with EMAIL_FROM it turns on password reset. */
+  RESEND_KEY_SEALED?: string;
+  /** Sender of account emails, e.g. "OpenMesh <conta@openmesh.example>" (a Resend-verified domain). */
+  EMAIL_FROM?: string;
   /** Optional R2 bucket with the Desktop installers (scripts/publish-downloads.mjs fills it). */
   DOWNLOADS?: R2Bucket;
 }
@@ -36,20 +43,42 @@ type DownloadManifest = { files: Record<string, { key: string; name: string }> }
 /** Origins of the Desktop webview (Tauri on macOS/Linux and on Windows). */
 const DESKTOP_ORIGINS = ["tauri://localhost", "http://tauri.localhost"];
 
-const authFor = (env: CloudEnv) =>
-  betterAuth({
+function authFor(env: CloudEnv, fetchImpl?: typeof fetch) {
+  const { SEAL_PRIVATE_KEY: sealKey, RESEND_KEY_SEALED: sealed, EMAIL_FROM: from } = env;
+  return betterAuth({
     database: env.DB,
     baseURL: env.PUBLIC_URL,
     secret: env.BETTER_AUTH_SECRET,
     trustedOrigins: [env.PUBLIC_URL, ...DESKTOP_ORIGINS],
-    emailAndPassword: { enabled: true, minPasswordLength: 8 },
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: 8,
+      revokeSessionsOnPasswordReset: true,
+      // Without a sender, Better Auth answers RESET_PASSWORD_DISABLED and the site says so.
+      ...(sealKey &&
+        sealed &&
+        from && {
+          sendResetPassword: async ({ user, url }, request) => {
+            const message = resetEmail({ name: user.name, url, locale: localeOf(request) });
+            const apiKey = await unseal(sealed, sealKey);
+            await sendEmail({
+              apiKey,
+              from,
+              to: user.email,
+              ...message,
+              ...(fetchImpl && { fetch: fetchImpl }),
+            });
+          },
+        }),
+    },
     // The Desktop signs in without cookies and sends `Authorization: Bearer`.
     plugins: [bearer()],
   });
+}
 
 const auths = new WeakMap<CloudEnv, ReturnType<typeof authFor>>();
-const auth = (env: CloudEnv) => {
-  const value = auths.get(env) ?? authFor(env);
+const auth = (env: CloudEnv, fetchImpl?: typeof fetch) => {
+  const value = auths.get(env) ?? authFor(env, fetchImpl);
   auths.set(env, value);
   return value;
 };
@@ -77,6 +106,10 @@ const syncData = z
   .strict();
 const MAX_SYNC_BYTES = 64 * 1024;
 
+/** Visitors in Brazil see and pay R$; everyone else US$. Cloudflare sets `cf.country` per request. */
+const countryOf = (request: Request) => (request as Request & { cf?: { country?: string } }).cf?.country;
+const currencyOf = (request: Request) => (countryOf(request) === "BR" ? "brl" : "usd");
+
 type Vars = { user: { id: string; email: string; name: string } };
 
 /** The cloud API: accounts, profile and limit sync, Pro checkout and the license server. */
@@ -84,10 +117,10 @@ export function createCloudApp(options: { fetch?: typeof fetch; now?: () => numb
   const now = options.now ?? Date.now;
   const app = new Hono<{ Bindings: CloudEnv; Variables: Vars }>();
 
-  app.on(["GET", "POST"], "/api/auth/*", (c) => auth(c.env).handler(c.req.raw));
+  app.on(["GET", "POST"], "/api/auth/*", (c) => auth(c.env, options.fetch).handler(c.req.raw));
 
   const requireUser: MiddlewareHandler<{ Bindings: CloudEnv; Variables: Vars }> = async (c, next) => {
-    const session = await auth(c.env).api.getSession({ headers: c.req.raw.headers });
+    const session = await auth(c.env, options.fetch).api.getSession({ headers: c.req.raw.headers });
     if (!session) return c.json({ code: "unauthorized" }, 401);
     c.set("user", { id: session.user.id, email: session.user.email, name: session.user.name });
     await next();
@@ -147,6 +180,7 @@ export function createCloudApp(options: { fetch?: typeof fetch; now?: () => numb
       userId: user.id,
       email: user.email,
       origin: c.env.PUBLIC_URL,
+      currency: currencyOf(c.req.raw),
       ...(options.fetch && { fetch: options.fetch }),
     });
     return c.json({ url });
@@ -170,7 +204,20 @@ export function createCloudApp(options: { fetch?: typeof fetch; now?: () => numb
     return c.json({ received: true });
   });
 
+  // The site asks once per visit which price to show; checkout charges the same currency.
+  app.get("/v1/region", (c) => {
+    return c.json({ country: countryOf(c.req.raw) ?? null, currency: currencyOf(c.req.raw) }, 200, {
+      "cache-control": "no-store",
+    });
+  });
+
   app.get("/v1/licenses/public-key", (c) => c.text(publicKeyOf(c.env)));
+  // Public half of the seal key: encrypt a secret to it to ship it in wrangler.jsonc (see email.ts).
+  app.get("/v1/seal-key", (c) => {
+    const key = c.env.SEAL_PRIVATE_KEY;
+    if (!key) return c.json({ code: "not_found" }, 404);
+    return c.text(createPublicKey(key).export({ type: "spki", format: "pem" }).toString());
+  });
   app.route(
     "/",
     new Hono<{ Bindings: CloudEnv }>().all("/v1/licenses/*", (c) =>
