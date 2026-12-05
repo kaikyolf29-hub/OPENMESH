@@ -121,7 +121,13 @@ if (env.STRIPE_SECRET_KEY) {
         transfer_lookup_key: "true",
         ...(found ? { product: found.product } : { "product_data[name]": "OpenMesh Pro (lifetime)" }),
       });
-  if (found && price.id !== found.id) await stripe(`/prices/${found.id}`, { active: "false" });
+  // The product's default price can't be archived: point the product at the new price first.
+  const product = await stripe(`/products/${price.product}`);
+  if (product.default_price !== price.id)
+    await stripe(`/products/${price.product}`, { default_price: price.id });
+  const stale = await stripe(`/prices?product=${price.product}&active=true&limit=100`);
+  for (const old of stale.data.filter((p) => p.id !== price.id))
+    await stripe(`/prices/${old.id}`, { active: "false" });
   // A 100% coupon for testing a purchase end to end. The repository and its logs are public, so
   // the code is random and never printed: it shows in the Stripe dashboard under Coupons.
   const coupon = "openmesh-test-100";
