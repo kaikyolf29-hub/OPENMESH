@@ -1303,6 +1303,9 @@ export function SettingsPage({ data, client, act }: PageProps) {
       <section className="mesh-panel">
         <h2>{t("ui.license.activation")}</h2>
         <p>{t(`ui.license.${data.license}`)}</p>
+        {data.cloudUrl && data.license !== "active" && (
+          <p className="mesh-hint">{t("ui.license.buy", { url: data.cloudUrl })}</p>
+        )}
         {data.license !== "unavailable" && data.license !== "active" && (
           <form
             className="mesh-toolbar"

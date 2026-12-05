@@ -3,7 +3,7 @@
 // - the D1 database `openmesh` (found or created in the token's account), the workers.dev
 //   subdomain, migrations and the Worker itself;
 // - BETTER_AUTH_SECRET and the Ed25519 license key, generated once and kept only in Cloudflare;
-// - the Stripe price (US$ 39, lifetime) and the webhook to /v1/stripe/webhook.
+// - the Stripe price (US$ 39 or R$ 149, lifetime), a 100% test coupon and the webhook.
 // Optional env: CUSTOM_DOMAIN (a zone in the same Cloudflare account), CLOUDFLARE_ACCOUNT_ID.
 // Run from apps/server after building apps/web: `pnpm deploy` (CI: .github/workflows/cloud-deploy.yml).
 // Docs (checked 2026-12-04): https://developers.cloudflare.com/api/resources/workers/subresources/subdomains/
@@ -106,16 +106,43 @@ if (env.STRIPE_SECRET_KEY) {
     return body;
   };
   secrets.STRIPE_SECRET_KEY = env.STRIPE_SECRET_KEY;
+  // US$ 39, or R$ 149 for customers in Brazil (Checkout picks the currency by location).
+  // https://docs.stripe.com/payments/checkout/localize-prices/manual-currency-prices
   const lookup = "openmesh_pro_lifetime";
-  const found = await stripe(`/prices?active=true&lookup_keys[]=${lookup}`);
-  const price =
-    found.data[0] ??
-    (await stripe("/prices", {
-      currency: "usd",
-      unit_amount: "3900",
-      lookup_key: lookup,
-      "product_data[name]": "OpenMesh Pro (lifetime)",
-    }));
+  const found = (await stripe(`/prices?active=true&lookup_keys[]=${lookup}&expand[]=data.currency_options`))
+    .data[0];
+  const price = found?.currency_options?.brl
+    ? found
+    : await stripe("/prices", {
+        currency: "usd",
+        unit_amount: "3900",
+        "currency_options[brl][unit_amount]": "14900",
+        lookup_key: lookup,
+        transfer_lookup_key: "true",
+        ...(found ? { product: found.product } : { "product_data[name]": "OpenMesh Pro (lifetime)" }),
+      });
+  if (found && price.id !== found.id) await stripe(`/prices/${found.id}`, { active: "false" });
+  // A 100% coupon for testing a purchase end to end. The repository and its logs are public, so
+  // the code is random and never printed: it shows in the Stripe dashboard under Coupons.
+  const coupon = "openmesh-test-100";
+  const hasCoupon = await fetch(`https://api.stripe.com/v1/coupons/${coupon}`, {
+    headers: { authorization: `Bearer ${env.STRIPE_SECRET_KEY}` },
+  }).then((res) => res.ok);
+  if (!hasCoupon) {
+    await stripe("/coupons", {
+      id: coupon,
+      name: "OpenMesh teste 100%",
+      percent_off: "100",
+      duration: "once",
+    });
+    await stripe("/promotion_codes", {
+      coupon,
+      code: `TESTE${randomBytes(4).toString("hex").toUpperCase()}`,
+      max_redemptions: "5",
+      expires_at: String(Math.floor(Date.now() / 1000) + 14 * 24 * 3600),
+    });
+    log(`Created the 100% test coupon ${coupon} (code in the Stripe dashboard)`);
+  }
   secrets.STRIPE_PRICE_ID = price.id;
   if (!existing.has("STRIPE_WEBHOOK_SECRET")) {
     // A signing secret is only shown at creation, so an old endpoint for this URL is replaced.

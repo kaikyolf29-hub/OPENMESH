@@ -290,6 +290,7 @@
     "license": {
       "activation": "License activation",
       "active": "Pro license active",
+      "buy": "Pro costs US$ 39 or R$ 149, paid once, for life. Buy it at {url}",
       "code": "License code",
       "expired": "The Pro license has expired.",
       "inactive": "No active license",

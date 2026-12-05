@@ -290,6 +290,7 @@
     "license": {
       "activation": "Ativação de licença",
       "active": "Licença Pro ativa",
+      "buy": "O Pro custa US$ 39 ou R$ 149, pagamento único e vitalício. Compre em {url}",
       "code": "Código de licença",
       "expired": "A licença Pro expirou.",
       "inactive": "Sem licença ativa",
