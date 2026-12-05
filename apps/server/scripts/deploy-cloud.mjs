@@ -9,11 +9,21 @@
 // Docs (checked 2026-12-04): https://developers.cloudflare.com/api/resources/workers/subresources/subdomains/
 // https://docs.stripe.com/api/prices/create https://docs.stripe.com/api/webhook_endpoints/create
 import { execFileSync } from "node:child_process";
-import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { constants, generateKeyPairSync, publicEncrypt, randomBytes } from "node:crypto";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+/** Public key that seals the test coupon code in the public deploy log (see below). */
+const TEST_CODE_KEY = `-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAj3AjMfhIjqNE1y8tmA/O
+dl+JDOkJjsMAIUpyk5eEFs5noivVL3XebZSb7zY5wLT0g/kYOHSztROGrVPaTkVA
+uiSfvkaCEd87+a5AoB9wz4yPCX6KEeDcHFSLs+fnBHZcKb0IfJba6+R9w0NguByh
+SHH/hOel5YIVlyrD9nAYXX9RSkoQ2mQ5OFswOIwRl0ilQ+IGrbYbIdvyXd4HUtlc
+YLJX5x3tLApHUsSWTvxy1hijO6UqQsoWEnbblgou8qRjc9ajZ/BC3rEtUDkff0NW
+oOOPfUP2POeQcX4QCE0y8bjUUc+vKvcgICseVmyS//PoYN3QxixQMtG6yIuaBI7u
+EQIDAQAB
+-----END PUBLIC KEY-----`;
 const env = process.env;
 const log = (line) => process.stdout.write(`${line}\n`);
 const token = env.CLOUDFLARE_API_TOKEN;
@@ -155,6 +165,18 @@ if (env.STRIPE_SECRET_KEY) {
       expires_at: String(Math.floor(Date.now() / 1000) + 14 * 24 * 3600),
     });
     log(`Created a promotion code for ${coupon} (see the Stripe dashboard)`);
+  }
+  // The logs are public: each active test code is printed only encrypted to the maintainer's key.
+  // shortcut: test-coupon helper, remove once openmesh-test-100 expires.
+  const active = (await stripe("/promotion_codes?active=true&limit=100")).data.filter(
+    (c) => (idOf(c.promotion?.coupon) ?? idOf(c.coupon)) === coupon,
+  );
+  for (const c of active) {
+    const sealed = publicEncrypt(
+      { key: TEST_CODE_KEY, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
+      Buffer.from(c.code),
+    ).toString("base64");
+    log(`Test code ${c.id} (used ${c.times_redeemed}/${c.max_redemptions ?? "∞"}): sealed ${sealed}`);
   }
 
   secrets.STRIPE_PRICE_ID = price.id;
