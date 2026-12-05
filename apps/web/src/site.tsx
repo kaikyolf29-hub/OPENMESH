@@ -150,6 +150,8 @@ const PREVIEW_NAV = ["overview", "providers", "catalog", "history", "budget", "c
 const PROBLEMS = ["limits", "keys", "bills"] as const;
 const STEPS = ["step1", "step2", "step3"] as const;
 const LINES = ["go", "pro", "kanata"] as const;
+// The ids apps send as `model`; code, not translated.
+const MODEL_IDS = { go: "mesh-go", pro: "mesh-pro", kanata: "kanata-3.1" } as const;
 const FEATURES: [string, LucideIcon][] = [
   ["failover", ArrowRightLeft],
   ["budget", Wallet],
@@ -326,9 +328,22 @@ export function Landing() {
         <div className="site-models">
           {LINES.map((line) => (
             <article key={line}>
-              <span className="mesh-chip">{t(`web.landing.models.${line}.tag`)}</span>
-              <strong className="site-model-name">{t(`virtualModel.${line}.name`)}</strong>
+              <div className="site-model-head">
+                <strong className="site-model-name">{t(`virtualModel.${line}.name`)}</strong>
+                <span className="site-badge">{t(`web.landing.models.${line}.tag`)}</span>
+              </div>
+              <code className="site-model-id">{MODEL_IDS[line]}</code>
               <p className="mesh-muted">{t(`web.landing.models.${line}.body`)}</p>
+              <dl className="site-model-facts">
+                <div>
+                  <dt>{t("web.landing.models.useLabel")}</dt>
+                  <dd>{t(`web.landing.models.${line}.use`)}</dd>
+                </div>
+                <div>
+                  <dt>{t("web.landing.models.costLabel")}</dt>
+                  <dd>{t(`web.landing.models.${line}.cost`)}</dd>
+                </div>
+              </dl>
             </article>
           ))}
         </div>

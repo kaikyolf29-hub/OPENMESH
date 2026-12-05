@@ -643,20 +643,28 @@
         "title": "Up and running in three steps"
       },
       "models": {
+        "costLabel": "Cost",
         "go": {
-          "body": "Free cloud APIs plus local models running on your computer. Everyday chat, code and drafts at zero cost.",
-          "tag": "Free"
+          "body": "Free cloud models and local models on your computer, picked for each request.",
+          "cost": "Free",
+          "tag": "Free",
+          "use": "Chat, code and drafts"
         },
         "kanata": {
-          "body": "Video, 3D and other media generation from the same app and the same key.",
-          "tag": "Media"
+          "body": "Makes videos and 3D models from what you describe, in the same app and with the same key.",
+          "cost": "Your fal.ai key",
+          "tag": "Media",
+          "use": "Video and 3D"
         },
         "pro": {
-          "body": "Frontier models from OpenAI, Anthropic and Gemini with your own keys, always behind the Spending Cap.",
-          "tag": "Your keys"
+          "body": "Frontier models from OpenAI, Anthropic and Google with your own keys, always behind the Spending Cap.",
+          "cost": "Your API keys",
+          "tag": "Frontier",
+          "use": "Hard tasks and long context"
         },
         "subtitle": "Your apps always see the same name. OpenMesh picks the real model by task, effort and quota, and shows you which one answered.",
-        "title": "Three virtual models. The best real model behind each one."
+        "title": "Three virtual models. The best real model behind each one.",
+        "useLabel": "Best for"
       },
       "nav": {
         "faq": "FAQ",
