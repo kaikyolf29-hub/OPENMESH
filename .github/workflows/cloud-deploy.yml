@@ -47,7 +47,7 @@ jobs:
       - if: env.CLOUDFLARE_API_TOKEN != ''
         run: pnpm install --frozen-lockfile
       - if: env.CLOUDFLARE_API_TOKEN != ''
-        run: pnpm turbo run build --filter @openmesh/web
+        run: pnpm turbo run build --filter @openmesh/web --filter @openmesh/server
       - if: env.CLOUDFLARE_API_TOKEN != ''
         working-directory: apps/server
         run: node scripts/deploy-cloud.mjs
