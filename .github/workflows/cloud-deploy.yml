@@ -2,7 +2,7 @@ name: Cloud deploy
 
 # Site + API on Cloudflare Workers (apps/web, apps/server). Needs the repository secret
 # CLOUDFLARE_API_TOKEN ("Edit Cloudflare Workers" template plus D1 edit); STRIPE_SECRET_KEY turns on
-# Pro checkout. Optional repository variable CUSTOM_DOMAIN. See apps/server/scripts/deploy-cloud.mjs.
+# Pro checkout. Optional repository variables CUSTOM_DOMAIN and CLOUDFLARE_ACCOUNT_ID. See apps/server/scripts/deploy-cloud.mjs.
 on:
   push:
     branches: [main]
@@ -30,6 +30,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
       CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - name: Skip without a Cloudflare token
         if: env.CLOUDFLARE_API_TOKEN == ''
