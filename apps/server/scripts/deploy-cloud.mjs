@@ -134,21 +134,29 @@ if (env.STRIPE_SECRET_KEY) {
   const hasCoupon = await fetch(`https://api.stripe.com/v1/coupons/${coupon}`, {
     headers: { authorization: `Bearer ${env.STRIPE_SECRET_KEY}` },
   }).then((res) => res.ok);
-  if (!hasCoupon) {
+  if (!hasCoupon)
     await stripe("/coupons", {
       id: coupon,
       name: "OpenMesh teste 100%",
       percent_off: "100",
       duration: "once",
     });
+  // Since API 2025-09-30 a promotion code points at its coupon through `promotion`:
+  // https://docs.stripe.com/changelog/clover/2025-09-30/polymorphic-coupon
+  const codes = await stripe("/promotion_codes?active=true&limit=100");
+  const idOf = (value) => (typeof value === "string" ? value : value?.id);
+  const hasCode = codes.data.some((c) => (idOf(c.promotion?.coupon) ?? idOf(c.coupon)) === coupon);
+  if (!hasCode) {
     await stripe("/promotion_codes", {
-      coupon,
+      "promotion[type]": "coupon",
+      "promotion[coupon]": coupon,
       code: `TESTE${randomBytes(4).toString("hex").toUpperCase()}`,
       max_redemptions: "5",
       expires_at: String(Math.floor(Date.now() / 1000) + 14 * 24 * 3600),
     });
-    log(`Created the 100% test coupon ${coupon} (code in the Stripe dashboard)`);
+    log(`Created a promotion code for ${coupon} (see the Stripe dashboard)`);
   }
+
   secrets.STRIPE_PRICE_ID = price.id;
   if (!existing.has("STRIPE_WEBHOOK_SECRET")) {
     // A signing secret is only shown at creation, so an old endpoint for this URL is replaced.
