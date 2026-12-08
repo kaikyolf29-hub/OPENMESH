@@ -1,4 +1,4 @@
-import { type MessageKey, type MessageParams, t } from "@openmesh/i18n";
+import { t } from "@openmesh/i18n";
 import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { FinishReason, ProInspector, TokenUsage } from "../contracts/index.js";
@@ -21,10 +21,14 @@ import {
   wireChunk,
   wireCompletion,
 } from "./openai-api.js";
-import { beginRoute, hasValidKey, isPromptTooLong, resolveRequestedModel } from "./routing.js";
+import { errorBody, routerErrorResponse } from "./openai-errors.js";
+import { registerResponsesRoute } from "./responses-route.js";
+import { beginRoute, hasValidKey, resolveRequestedModel } from "./routing.js";
 
 export interface AppOptions {
   router: Router;
+  /** Exact public name of a router pinned to one installed model. */
+  boundModel?: string;
   /** Expected bearer token. Undefined = no auth (local use). */
   apiKey?: string;
   logger?: Logger;
@@ -43,27 +47,6 @@ export interface AppOptions {
   media?: MediaJobs;
 }
 
-type ErrorType =
-  | "invalid_request_error"
-  | "authentication_error"
-  | "permission_error"
-  | "not_found_error"
-  | "rate_limit_error"
-  | "insufficient_quota"
-  | "server_error"
-  | "service_unavailable";
-
-/** OpenAI-shaped error body: https://platform.openai.com/docs/guides/error-codes */
-function errorBody(
-  key: MessageKey,
-  params: MessageParams,
-  type: ErrorType,
-  code: string | null,
-  param: string | null = null,
-) {
-  return { error: { message: t(key, params), type, param, code } };
-}
-
 /** Created timestamp for /v1/models entries: the OpenMesh 1.0 line-up date, fixed so lists are stable. */
 const MODELS_CREATED = 1764547200;
 const MODELS_CREATED_AT = new Date(MODELS_CREATED * 1000).toISOString();
@@ -71,59 +54,6 @@ const MODELS_CREATED_AT = new Date(MODELS_CREATED * 1000).toISOString();
 /** Anthropic-format routes answer errors in the Anthropic shape. */
 function isMessagesPath(path: string): boolean {
   return path === "/v1/messages" || path.startsWith("/v1/messages/");
-}
-
-function routerErrorResponse(err: RouterError): {
-  status: number;
-  body: ReturnType<typeof errorBody>;
-  retryAfterMs?: number;
-} {
-  const last = err.extra.lastFailure;
-  switch (err.code) {
-    case "blocked":
-      return {
-        status: 402,
-        body: errorBody(err.messageKey, err.params, "insufficient_quota", "budget_blocked"),
-      };
-    case "bad_request":
-      if (isPromptTooLong(last)) {
-        return {
-          status: 400,
-          body: errorBody(
-            "server.error.promptTooLong",
-            err.params,
-            "invalid_request_error",
-            "context_length_exceeded",
-          ),
-        };
-      }
-      return {
-        status: 400,
-        body: errorBody(err.messageKey, err.params, "invalid_request_error", "upstream_rejected"),
-      };
-    case "cancelled":
-      return {
-        status: 499,
-        body: errorBody(err.messageKey, err.params, "invalid_request_error", "cancelled"),
-      };
-    case "all_failed":
-    case "no_candidates": {
-      const rateLimited = last?.kind === "rate_limit";
-      const out: { status: number; body: ReturnType<typeof errorBody>; retryAfterMs?: number } = {
-        status: rateLimited ? 429 : 503,
-        body: errorBody(
-          err.messageKey,
-          err.params,
-          rateLimited ? "rate_limit_error" : "service_unavailable",
-          err.code,
-        ),
-      };
-      if (err.extra.retryAfterMs !== undefined) out.retryAfterMs = err.extra.retryAfterMs;
-      return out;
-    }
-    default:
-      return { status: 502, body: errorBody(err.messageKey, err.params, "server_error", err.code) };
-  }
 }
 
 /**
@@ -235,6 +165,7 @@ export function createApp(options: AppOptions): Hono {
 
   registerInspectorRoutes(app, {
     router,
+    ...(options.media && { media: options.media }),
     hub: options.hub ?? new InspectorHub(),
     logger,
     version: options.version ?? "0.0.0",
@@ -285,7 +216,7 @@ export function createApp(options: AppOptions): Hono {
       );
     }
     const body = parsed.data;
-    const modelId = resolveRequestedModel(body.model, config.server.modelAliases);
+    const modelId = resolveRequestedModel(body.model, config.server.modelAliases, options.boundModel);
     if (!modelId) {
       return c.json(
         errorBody(
@@ -476,9 +407,17 @@ export function createApp(options: AppOptions): Hono {
   });
 
   registerMessagesRoutes(app, {
+    ...(options.boundModel !== undefined && { boundModel: options.boundModel }),
     router,
     logger,
     ...(options.pingIntervalMs !== undefined ? { pingIntervalMs: options.pingIntervalMs } : {}),
+  });
+
+  registerResponsesRoute(app, {
+    router,
+    logger,
+    now,
+    resolveModel: (raw) => resolveRequestedModel(raw, config.server.modelAliases, options.boundModel),
   });
 
   return app;

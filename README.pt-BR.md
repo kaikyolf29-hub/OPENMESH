@@ -73,6 +73,24 @@ Haiku para o Mesh Go e os outros para o Mesh Pro. A chave pode ir em `x-api-key`
 `Authorization: Bearer`. Os IDs de antes da troca de nome (`modal-m1.0-pro`, `titan-t1-ultra`,
 `studio-v1-max`) continuam funcionando.
 
+### Codex e SDK Responses da OpenAI
+
+No Codex, defina os valores abaixo em `~/.codex/config.toml`. Para um modelo publicado do Ignis, use o ID exato do modelo e a URL base que o OpenMesh exibir. Defina `OPENMESH_API_KEY` com a chave da publicação ou com a chave configurada no servidor local. Em um servidor local com autenticação desativada, basta um valor preenchido.
+
+```toml
+model = "mesh-go"
+model_provider = "openmesh"
+web_search = "disabled"
+
+[model_providers.openmesh]
+name = "OpenMesh"
+base_url = "http://127.0.0.1:11471/v1"
+env_key = "OPENMESH_API_KEY"
+wire_api = "responses"
+```
+
+O endpoint transmite texto, resumos de raciocínio e chamadas de funções executadas pelo cliente. Aplicativos com o SDK da OpenAI podem usar `client.responses.create(model=..., input=..., store=False)`. A cada continuação, envie as mensagens anteriores, as chamadas de funções e seus resultados. Ferramentas hospedadas, como busca na web, dependem de um serviço externo.
+
 ### Provedores
 
 - **Groq, NVIDIA NIM e Google AI Studio** têm presets. A configuração de exemplo sugere modelos.

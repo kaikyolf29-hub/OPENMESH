@@ -2,19 +2,24 @@ import {
   Blocks,
   Cable,
   Clapperboard,
+  Copy,
+  Cpu,
   Database,
   History,
+  Minus,
   PanelTop,
   Settings2,
   Shield,
+  Square,
   SunMoon,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { syncAccount, syncingClient } from "./account-sync.js";
 import type { DesktopClient, EngineMetrics, Locale, ModelId, Snapshot } from "./desktop-client.js";
 import { BudgetPage, CatalogPage, ConnectPage, HistoryPage, ProvidersPage, SettingsPage } from "./screens.js";
-import { StudioPage } from "./studio.js";
+import { StudioPage, useStudioJobs } from "./studio.js";
 
 const navigation = [
   { id: "overview", icon: PanelTop },
@@ -54,12 +59,25 @@ const prefersDark = () => {
   return !globalThis.matchMedia?.("(prefers-color-scheme: light)").matches;
 };
 
-export function Dashboard({ client: native }: { client: DesktopClient }) {
+interface WindowControls {
+  isMaximized(): Promise<boolean>;
+  toggleMaximize(): Promise<void>;
+  minimize(): Promise<void>;
+  close(): Promise<void>;
+}
+
+export function Dashboard({
+  client: native,
+  windowControls,
+}: {
+  client: DesktopClient;
+  windowControls?: WindowControls | undefined;
+}) {
   const { t, i18n } = useTranslation();
   const [view, setView] = useState<View>("overview");
+  const [publicationModel, setPublicationModel] = useState<string>();
   const [dark, setDark] = useState(prefersDark);
   const [data, setData] = useState<Snapshot>();
-  const [transparent, setTransparent] = useState(() => getSetting("openmesh-transparent") === "true");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(false);
@@ -67,6 +85,7 @@ export function Dashboard({ client: native }: { client: DesktopClient }) {
   signedIn.current = data?.signedIn === true;
   // Saved profiles, limits and privacy go to the OpenMesh account when signed in.
   const client = useMemo(() => syncingClient(native, () => signedIn.current), [native]);
+  const studioJobs = useStudioJobs(client);
   const refresh = useCallback(async () => setData(await client.run("snapshot", undefined)), [client]);
 
   useEffect(() => {
@@ -91,7 +110,7 @@ export function Dashboard({ client: native }: { client: DesktopClient }) {
     void update();
     return () => {
       active = false;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [client]);
 
@@ -104,10 +123,6 @@ export function Dashboard({ client: native }: { client: DesktopClient }) {
     const timer = setTimeout(() => setNotice(false), 2600);
     return () => clearTimeout(timer);
   }, [notice]);
-
-  useEffect(() => {
-    saveSetting("openmesh-transparent", String(transparent));
-  }, [transparent]);
 
   const act = async (work: () => Promise<unknown>) => {
     setBusy(true);
@@ -134,8 +149,11 @@ export function Dashboard({ client: native }: { client: DesktopClient }) {
             "licenseRevoked",
             "licenseUnreachable",
             "mediaFailed",
+            "mediaAuth",
+            "mediaCredit",
             "mediaUnavailable",
             "proRequired",
+            "publicationBind",
             "proUnavailable",
             "settings",
             "signedOut",
@@ -159,27 +177,29 @@ export function Dashboard({ client: native }: { client: DesktopClient }) {
   };
 
   const items = {
-    overview: data && (
-      <Overview
-        data={data}
-        transparent={transparent}
-        setTransparent={setTransparent}
-        act={act}
-        client={client}
-      />
-    ),
+    overview: data && <Overview data={data} client={client} act={act} />,
     providers: data && <ProvidersPage data={data} client={client} act={act} />,
     catalog: data && (
-      <CatalogPage data={data} client={client} act={act} openProviders={() => setView("providers")} />
+      <CatalogPage
+        data={data}
+        client={client}
+        act={act}
+        openProviders={() => setView("providers")}
+        openPublication={(id) => {
+          setPublicationModel(id);
+          setView("connect");
+        }}
+      />
     ),
     history: data && <HistoryPage data={data} client={client} />,
     budget: data && <BudgetPage data={data} client={client} act={act} />,
-    studio: data && <StudioPage data={data} client={client} act={act} />,
-    connect: data && <ConnectPage data={data} client={client} act={act} />,
+    studio: data && <StudioPage data={data} client={client} act={act} queue={studioJobs} />,
+    connect: data && <ConnectPage data={data} client={client} act={act} initialModel={publicationModel} />,
     settings: data && <SettingsPage data={data} client={client} act={act} />,
   };
   return (
-    <div className="mesh-shell">
+    <div className={windowControls ? "mesh-shell mesh-framed" : "mesh-shell"}>
+      {windowControls && <TitleBar controls={windowControls} onError={() => setError("ui.common.error")} />}
       <aside className="mesh-sidebar">
         <div className="mesh-brand">
           <MeshMark />
@@ -192,6 +212,7 @@ export function Dashboard({ client: native }: { client: DesktopClient }) {
               type="button"
               aria-current={view === id ? "page" : undefined}
               onClick={() => {
+                setPublicationModel(undefined);
                 setView(id);
                 setError(undefined);
                 setNotice(false);
@@ -252,6 +273,59 @@ export function Dashboard({ client: native }: { client: DesktopClient }) {
   );
 }
 
+function TitleBar({ controls, onError }: { controls: WindowControls; onError: () => void }) {
+  const { t } = useTranslation();
+  const [maximized, setMaximized] = useState(false);
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      void controls.isMaximized().then(
+        (value) => {
+          if (active) setMaximized(value);
+        },
+        () => undefined,
+      );
+    };
+    refresh();
+    window.addEventListener("resize", refresh);
+    return () => {
+      active = false;
+      window.removeEventListener("resize", refresh);
+    };
+  }, [controls]);
+  const buttons = [
+    { id: "minimize", label: "ui.window.minimize", Icon: Minus, run: () => controls.minimize() },
+    {
+      id: "size",
+      label: maximized ? "ui.window.restore" : "ui.window.maximize",
+      Icon: maximized ? Copy : Square,
+      run: () => controls.toggleMaximize(),
+    },
+    { id: "close", label: "ui.window.close", Icon: X, run: () => controls.close() },
+  ];
+  return (
+    <header className="mesh-titlebar" data-tauri-drag-region="deep">
+      <div className="mesh-titlebar-brand">
+        <MeshMark />
+        {t("ui.app.title")}
+      </div>
+      <div className="mesh-caption-buttons" data-tauri-drag-region="false">
+        {buttons.map(({ id, label, Icon, run }) => (
+          <button
+            type="button"
+            key={id}
+            aria-label={t(label)}
+            title={t(label)}
+            onClick={() => void run().catch(onError)}
+          >
+            <Icon size={15} aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+    </header>
+  );
+}
+
 /** Three linked nodes: the mesh that routes one request to a real model. */
 function MeshMark() {
   return (
@@ -273,72 +347,38 @@ function MeshMark() {
 export type Act = (work: () => Promise<unknown>) => Promise<boolean>;
 export type PageProps = { data: Snapshot; client: DesktopClient; act: Act };
 
-function Overview({
-  data,
-  transparent,
-  setTransparent,
-  client,
-  act,
-}: PageProps & {
-  transparent: boolean;
-  setTransparent: (value: boolean) => void;
-}) {
+function Overview({ data, client, act }: PageProps) {
   const { t } = useTranslation();
   const latest = data.latest;
-  const engine = data.engine;
-  const metrics = [
-    { label: "ui.engine.gpu", value: engine?.gpu },
-    { label: "ui.engine.runtime", value: engine?.engine },
-    { label: "ui.engine.model", value: engine?.loadedModel },
-    {
-      label: "ui.engine.readingSpeed",
-      value:
-        engine?.readingTokensPerSecond === undefined ? undefined : `${engine.readingTokensPerSecond} t/s`,
-    },
-  ];
-  const showReal = transparent && !!latest?.realModel;
   return (
     <div className="mesh-stack">
-      <section className="mesh-route">
-        <div className="mesh-route-top">
-          <h2>{t("ui.overview.activeRoute")}</h2>
-          <label className="mesh-switch">
-            <input
-              type="checkbox"
-              role="switch"
-              aria-checked={transparent}
-              checked={transparent}
-              onChange={(event) => setTransparent(event.target.checked)}
-            />
-            <span>{t("ui.overview.inspect")}</span>
-          </label>
-        </div>
-        <div className="mesh-route-flow" key={`${latest?.model}/${showReal ? latest?.realModel : ""}`}>
-          <div
-            className={
-              latest ? "mesh-route-node mesh-route-virtual" : "mesh-route-node mesh-route-virtual is-empty"
-            }
-          >
-            <span className="mesh-visually-hidden">{t("ui.overview.route")}</span>
-            <strong>{latest ? t(modelNames[latest.model]) : t("ui.common.empty")}</strong>
-            {latest && (
+      <section className={latest ? "mesh-route" : "mesh-route mesh-route-empty"}>
+        <h2 className="mesh-route-label">{t("ui.overview.activeRoute")}</h2>
+        {latest ? (
+          <div className="mesh-route-flow" key={`${latest.model}/${latest.realModel ?? ""}`}>
+            <div className="mesh-route-node mesh-route-virtual">
+              <span className="mesh-visually-hidden">{t("ui.overview.route")}</span>
+              <strong>{t(modelNames[latest.model])}</strong>
               <span>
                 {t("ui.overview.effort")}: {t(`effort.${latest.effort}.label`)}
               </span>
+            </div>
+            {(latest.realModel || latest.provider) && (
+              <>
+                <div className="mesh-route-link" aria-hidden="true" />
+                <div className="mesh-route-node mesh-route-real">
+                  <span>{t(latest.realModel ? "ui.overview.realModel" : "ui.overview.provider")}</span>
+                  <strong>{latest.realModel || latest.provider}</strong>
+                  {latest.realModel && latest.provider && <small>{latest.provider}</small>}
+                </div>
+              </>
             )}
           </div>
-          {showReal && latest && (
-            <>
-              <div className="mesh-route-link" aria-hidden="true" />
-              <div className="mesh-route-node mesh-route-real">
-                <span>{t("ui.overview.realModel")}</span>
-                <strong>{latest.realModel}</strong>
-                {latest.provider && <small>{latest.provider}</small>}
-              </div>
-            </>
-          )}
-        </div>
+        ) : (
+          <p>{t("ui.overview.empty")}</p>
+        )}
       </section>
+      {data.engine && <EnginePanel key={data.engine.kind} engine={data.engine} client={client} act={act} />}
       <div className="mesh-overview-grid">
         <section className="mesh-panel">
           <h2>{t("ui.overview.health")}</h2>
@@ -351,13 +391,14 @@ function Overview({
                   {provider.label || provider.provider}
                 </span>
                 <small>
-                  {transparent && provider.requestsRemaining !== undefined
-                    ? t("ui.provider.requests", { count: provider.requestsRemaining })
-                    : t(
-                        provider.state === "unknown" || provider.state === "offline"
-                          ? `ui.common.${provider.state}`
-                          : `ui.provider.${provider.state}`,
-                      )}
+                  {t(
+                    provider.state === "unknown" || provider.state === "offline"
+                      ? `ui.common.${provider.state}`
+                      : `ui.provider.${provider.state}`,
+                  )}
+                  {provider.requestsRemaining !== undefined && (
+                    <> · {t("ui.provider.requests", { count: provider.requestsRemaining })}</>
+                  )}
                 </small>
               </li>
             ))}
@@ -372,40 +413,78 @@ function Overview({
           </span>
         </section>
       </div>
-      {engine && (transparent || engine.needsPreparation) && (
-        <section className="mesh-panel">
-          <div className="mesh-section-title">
-            <h2>{t("ui.engine.title")}</h2>
-            <span className="mesh-chip">{engine.kind === "ignis" ? "Ignis" : "Ollama"}</span>
-          </div>
-          <p>{t(`ui.engine.${engine.phase}`)}</p>
-          {engine.needsPreparation && engine.phase !== "preparing" && (
-            <button
-              type="button"
-              className="mesh-primary"
-              onClick={() => void act(() => client.run("prepare_engine", undefined))}
-            >
-              {t("ui.action.prepare")}
-            </button>
-          )}
-          {transparent && (
-            <>
-              <dl className="mesh-metrics">
-                {metrics
-                  .filter((metric) => metric.value !== undefined)
-                  .map((metric) => (
-                    <div key={metric.label}>
-                      <dt>{t(metric.label)}</dt>
-                      <dd>{metric.value}</dd>
-                    </div>
-                  ))}
-              </dl>
-              <EngineCharts engine={engine} />
-            </>
-          )}
-        </section>
-      )}
     </div>
+  );
+}
+
+function EnginePanel({ engine, client, act }: Omit<PageProps, "data"> & { engine: EngineMetrics }) {
+  const { t, i18n } = useTranslation();
+  const [live, setLive] = useState(() => getSetting("openmesh-engine-live") !== "false");
+  const [paused, setPaused] = useState(engine);
+  const reading = live ? engine : paused;
+  const speed = reading.readingTokensPerSecond;
+  const metrics = [
+    { label: "ui.engine.gpu", value: reading.gpu },
+    { label: "ui.engine.runtime", value: reading.engine },
+    { label: "ui.engine.model", value: reading.loadedModel },
+    {
+      label: "ui.engine.readingSpeed",
+      value:
+        speed === undefined
+          ? undefined
+          : t("ui.engine.tokensPerSecond", { value: speed.toLocaleString(i18n.language) }),
+    },
+  ].filter((metric) => metric.value !== undefined);
+  return (
+    <section className="mesh-panel mesh-engine-panel">
+      <div className="mesh-engine-head">
+        <span className="mesh-engine-icon">
+          <Cpu size={22} aria-hidden="true" />
+        </span>
+        <div>
+          <h2>
+            {t("ui.engine.title")}{" "}
+            <span className="mesh-chip">{engine.kind === "ignis" ? "Ignis" : "Ollama"}</span>
+          </h2>
+          <p>{t(`ui.engine.${engine.phase}`)}</p>
+        </div>
+        <label className="mesh-switch">
+          <input
+            type="checkbox"
+            role="switch"
+            aria-checked={live}
+            checked={live}
+            onChange={(event) => {
+              const enabled = event.target.checked;
+              if (!enabled) setPaused(engine);
+              setLive(enabled);
+              saveSetting("openmesh-engine-live", String(enabled));
+            }}
+          />
+          <span>{t("ui.engine.live")}</span>
+        </label>
+      </div>
+      {metrics.length > 0 && (
+        <dl className="mesh-metrics">
+          {metrics.map((metric) => (
+            <div key={metric.label}>
+              <dt>{t(metric.label)}</dt>
+              <dd>{metric.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <EngineCharts engine={reading} />
+      {engine.needsPreparation && engine.phase !== "preparing" && (
+        <button
+          type="button"
+          className="mesh-primary"
+          onClick={() => void act(() => client.run("prepare_engine", undefined))}
+        >
+          {t("ui.action.prepare")}
+        </button>
+      )}
+    </section>
   );
 }
 
@@ -436,7 +515,8 @@ function EngineCharts({ engine }: { engine: EngineMetrics }) {
             <figcaption>
               {t(label)}{" "}
               <strong>
-                {number.format(value)} {unit}
+                {number.format(value)}
+                {unit === "MB" && max !== undefined ? ` / ${number.format(max)}` : ""} {unit}
               </strong>
             </figcaption>
             <Trend value={value} max={max} stamp={engine} />

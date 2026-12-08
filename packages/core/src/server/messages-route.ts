@@ -30,6 +30,8 @@ import { beginRoute, isPromptTooLong, resolveRequestedModel } from "./routing.js
 
 export interface MessagesRouteOptions {
   router: Router;
+  /** Exact public name of a router pinned to one installed model. */
+  boundModel?: string;
   logger: Logger;
   /**
    * Gap between `ping` events while a stream is open. Pings keep proxies and the client's idle
@@ -120,7 +122,7 @@ export function registerMessagesRoutes(app: Hono, options: MessagesRouteOptions)
     if (!parsed.success) return failInvalidBody(c, parsed.error.issues[0]?.path);
     const body = parsed.data;
 
-    const requested = resolveRequestedModel(body.model, config.server.modelAliases);
+    const requested = resolveRequestedModel(body.model, config.server.modelAliases, options.boundModel);
     if (!requested) {
       return fail(
         c,

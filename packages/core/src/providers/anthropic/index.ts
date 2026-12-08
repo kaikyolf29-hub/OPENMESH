@@ -509,7 +509,10 @@ export function createAnthropicAdapter(options: AnthropicAdapterOptions = {}): P
     async listModels(cred, signal) {
       const client = await clientFor(cred);
       const models: RealModel[] = [];
-      for await (const model of client.models.list({ limit: 100 }, signal ? { signal } : {})) {
+      for await (const model of client.models.list(
+        { limit: 100 },
+        { fetchOptions: { redirect: "error" }, ...(signal && { signal }) },
+      )) {
         models.push(toRealModel(model));
       }
       return models;

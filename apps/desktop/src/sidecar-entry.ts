@@ -27,7 +27,7 @@ input.once("line", (line) => {
       server = running;
       if (closing) return shutdown();
       // i18n-ignore: A private machine-readable handshake consumed by the native host.
-      send({ openmesh: "ready", port: server.port });
+      send({ openmesh: "ready", port: server.port, publicationUrl: server.publicationUrl, privateAddresses: server.privateAddresses });
       const publishedStatus = () =>
         send({ openmesh: "status", credentials: running.router.status(), license: running.license() });
       publishedStatus();

@@ -9,6 +9,8 @@ import type {
 } from "../../contracts/index.js";
 import { type FetchLike, ProviderHttpError } from "../shared/http.js";
 
+import { FAL_STUDIO_MODELS } from "./models.js";
+
 // fal.ai queue API, one aggregator for video and 3D (Kanata 3.1):
 // https://fal.ai/docs/documentation/model-apis/inference/queue.md (checked 2026-12-04)
 
@@ -17,9 +19,9 @@ export const FAL_QUEUE_URL = "https://queue.fal.run";
 /** Default model per media kind; any fal endpoint id works as `model`. */
 export const FAL_DEFAULT_MODELS: Partial<Record<MediaKind, string>> = {
   // $0.07/s, $0.14/s with audio: https://fal.ai/models/fal-ai/kling-video/v2.6/pro/text-to-video
-  video: "fal-ai/kling-video/v2.6/pro/text-to-video",
+  video: FAL_STUDIO_MODELS[0].id,
   // $0.10 to $0.55 per model with options: https://fal.ai/models/tripo3d/h3.1/text-to-3d
-  "3d": "tripo3d/h3.1/text-to-3d",
+  "3d": FAL_STUDIO_MODELS[1].id,
 };
 
 /** Seconds a video job asks for (`duration`, default 10, the longest Kling clip, so the cap never under-reserves). */

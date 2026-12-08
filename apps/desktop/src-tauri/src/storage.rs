@@ -37,6 +37,13 @@ impl Credential {
     }
 }
 
+#[derive(Clone, Deserialize, PartialEq, Serialize)]
+pub struct Publication {
+    pub id: String,
+    pub models: Vec<String>,
+    pub secret_ref: String,
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Settings {
@@ -45,6 +52,9 @@ pub struct Settings {
     pub providers: Vec<Credential>,
     pub profiles: Map<String, Value>,
     pub local_key_ref: Option<String>,
+    pub publication_host: String,
+    pub publication_port: u16,
+    pub publications: Vec<Publication>,
     /// Route only to providers that do not train on what is sent (config `privacy.noTraining`).
     pub no_training: bool,
     /// Vault reference of the OpenMesh account session (cloud sign-in), when signed in.
@@ -70,6 +80,9 @@ impl Default for Settings {
                 }),
             )]),
             local_key_ref: None,
+            publication_host: String::from("127.0.0.1"),
+            publication_port: 11473,
+            publications: Vec::new(),
             no_training: false,
             account_token_ref: None,
         }

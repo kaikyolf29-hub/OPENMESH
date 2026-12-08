@@ -17,7 +17,7 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
-use catalog::{CatalogInstall, CatalogQuery};
+use catalog::{CatalogAction, CatalogInstall, CatalogQuery};
 use desktop::{Desktop, ProviderInput, ServerAction};
 use storage::Locale;
 use updates::Updates;
@@ -123,6 +123,14 @@ async fn install_model(app: AppHandle, input: CatalogInstall) -> AppResult<()> {
 }
 
 #[tauri::command]
+async fn catalog_action(app: AppHandle, input: CatalogAction) -> AppResult<()> {
+    let target = with_desktop(app, |desktop| desktop.engine_target()).await?;
+    async_runtime::spawn_blocking(move || catalog::model_action(&target, input))
+        .await
+        .map_err(|_| "service")?
+}
+
+#[tauri::command]
 async fn prepare_engine(app: AppHandle) -> AppResult<()> {
     with_desktop(app, |desktop| desktop.prepare_engine()).await
 }
@@ -160,6 +168,37 @@ struct PrivacyInput {
 #[tauri::command]
 async fn set_privacy(app: AppHandle, input: PrivacyInput) -> AppResult<()> {
     with_desktop(app, move |desktop| desktop.set_privacy(input.no_training)).await
+}
+
+#[tauri::command]
+async fn list_publishable_models(app: AppHandle) -> AppResult<Vec<Value>> {
+    with_desktop(app, |desktop| desktop.publishable_models()).await
+}
+
+#[derive(Deserialize)]
+struct PublicationInput {
+    models: Vec<String>,
+}
+
+#[tauri::command]
+async fn publish_models(app: AppHandle, input: PublicationInput) -> AppResult<Value> {
+    with_desktop(app, move |desktop| desktop.publish_models(input.models)).await
+}
+
+#[tauri::command]
+async fn revoke_publication(app: AppHandle, input: IdInput) -> AppResult<()> {
+    with_desktop(app, move |desktop| desktop.revoke_publication(&input.id)).await
+}
+
+#[derive(Deserialize)]
+struct AddressInput {
+    host: String,
+    port: u16,
+}
+
+#[tauri::command]
+async fn set_publication_address(app: AppHandle, input: AddressInput) -> AppResult<()> {
+    with_desktop(app, move |desktop| desktop.set_publication_address(input.host, input.port)).await
 }
 
 #[tauri::command]
@@ -397,7 +436,12 @@ fn main() {
             save_profile,
             list_catalog,
             install_model,
+            catalog_action,
             prepare_engine,
+            list_publishable_models,
+            publish_models,
+            revoke_publication,
+            set_publication_address,
             generate_local_key,
             revoke_local_key,
             inspector,

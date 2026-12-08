@@ -63,7 +63,9 @@ export interface RequestedModel {
 export function resolveRequestedModel(
   raw: string,
   aliases: Readonly<Record<string, string>>,
+  boundModel?: string,
 ): RequestedModel | undefined {
+  if (boundModel !== undefined) return raw === boundModel ? { id: "mesh-go", responseName: raw } : undefined;
   const direct = parseModelId(raw);
   // A legacy id answers with the current name, like an alias does.
   if (direct) return { ...direct, responseName: direct.effort ? `${direct.id}:${direct.effort}` : direct.id };

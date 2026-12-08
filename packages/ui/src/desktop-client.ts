@@ -91,7 +91,21 @@ export interface EngineMetrics {
   readingTokensPerSecond?: number;
 }
 
+export interface PublishableModel {
+  id: string;
+  name: string;
+  kind: "chat" | "embedding" | "speech" | "image" | "transcription";
+}
+export interface PublicationState {
+  addresses?: string[];
+  host: string;
+  port: number;
+  listening: boolean;
+  grants: { id: string; models: string[] }[];
+}
+
 export interface Snapshot {
+  publication?: PublicationState;
   online: boolean;
   port: number;
   locale: Locale;
@@ -130,6 +144,8 @@ export interface SyncData {
 
 /** A Kanata 3.1 video or 3D job (`/v1/media/jobs` on the local Core). */
 export interface MediaJobInput {
+  credential_id: string;
+  provider_model: string;
   kind: "video" | "3d";
   prompt: string;
   params?: Record<string, unknown>;
@@ -138,7 +154,10 @@ export interface MediaJobInput {
 export interface MediaJob {
   id: string;
   kind: MediaJobInput["kind"];
-  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  provider_model: string;
+  credential_id: string;
+  error?: { code: string };
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
   created_at: number;
   result_urls?: string[];
 }
@@ -159,6 +178,12 @@ export interface CatalogModel {
   detail?: string;
   termsUrl?: string;
   downloading?: boolean;
+  download?: { id: string; bytes: number; total?: number };
+  format?: string;
+  quantization?: string;
+  modality?: "text" | "vision" | "embeddings" | "speech" | "transcription" | "image";
+  loaded?: boolean;
+  benchmark?: { engine: string; tokensPerSecond: number };
 }
 
 export interface UsageReport {
@@ -175,11 +200,17 @@ export interface DesktopCommands {
     { id: string; provider: string; label: string; tier: Tier; baseUrl?: string; secret?: string },
     void
   >;
+  provider_models: Command<{ id: string }, string[]>;
   remove_provider: Command<{ id: string }, void>;
   save_profile: Command<{ id: ModelId; profile: RouteProfile }, void>;
   list_catalog: Command<{ source: CatalogModel["source"]; search: string }, CatalogModel[]>;
   install_model: Command<{ id: string; source: CatalogModel["source"]; detail?: string }, void>;
+  catalog_action: Command<{ id: string; action: "load" | "benchmark" | "cancel" }, void>;
   prepare_engine: Command<undefined, void>;
+  list_publishable_models: Command<undefined, PublishableModel[]>;
+  publish_models: Command<{ models: string[] }, { id: string; key: string }>;
+  revoke_publication: Command<{ id: string }, void>;
+  set_publication_address: Command<{ host: string; port: number }, void>;
   generate_local_key: Command<undefined, { key: string }>;
   revoke_local_key: Command<undefined, void>;
   usage: Command<UsageQuery, UsagePage>;
@@ -210,7 +241,7 @@ export interface DesktopClient {
 /** What the native `inspector` command sends to the Core's `/openmesh/*` API. */
 export interface InspectorCall {
   method: "GET" | "PUT" | "POST";
-  path: "usage" | "usage/summary" | "budgets" | "license";
+  path: "providers/models" | "usage" | "usage/summary" | "budgets" | "license";
   query?: Record<string, string | number>;
   body?: unknown;
 }
@@ -232,6 +263,11 @@ export function inspectorCall<K extends keyof DesktopCommands>(
       ),
     );
   switch (method) {
+    case "provider_models":
+      return {
+        call: { method: "GET", path: "providers/models", query: { id: (input as { id: string }).id } },
+        unwrap: list,
+      };
     case "usage":
       return { call: { method: "GET", path: "usage", query: query(input as UsageQuery) }, unwrap: same };
     case "usage_summary":

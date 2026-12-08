@@ -21,7 +21,8 @@ const LOCAL_KEY_ENV: &str = "OPENMESH_DESKTOP_API_KEY";
 const VIRTUAL_MODELS: [&str; 3] = ["mesh-go", "mesh-pro", "kanata-3.1"];
 const LOCAL_OLLAMA: &str = "http://127.0.0.1:11434";
 /// Inspector routes the webview may reach through the `inspector` command.
-const INSPECTOR_ROUTES: [(&str, &str); 6] = [
+const INSPECTOR_ROUTES: [(&str, &str); 7] = [
+    ("GET", "providers/models"),
     ("GET", "usage"),
     ("GET", "usage/summary"),
     ("GET", "budgets"),
@@ -149,6 +150,8 @@ pub struct Desktop {
     auth: Option<String>,
     cpu: System,
     http: Client,
+    publication_listening: bool,
+    private_addresses: Vec<String>,
     intended_online: bool,
     shutting_down: bool,
     retry_at: Instant,
@@ -176,6 +179,8 @@ impl Desktop {
             auth: None,
             cpu,
             http: engine::client()?,
+            publication_listening: false,
+            private_addresses: Vec::new(),
             intended_online: false,
             shutting_down: false,
             retry_at: Instant::now(),
@@ -243,6 +248,11 @@ impl Desktop {
         };
         without_nulls(json!({
             "online": online, "port": self.settings.port, "locale": self.settings.locale,
+            "publication": {
+                "listening": online && self.publication_listening, "addresses": self.private_addresses,
+                "host": self.settings.publication_host, "port": self.settings.publication_port,
+                "grants": self.settings.publications.iter().map(|p| json!({"id": p.id, "models": p.models})).collect::<Vec<_>>(),
+            },
             "hasLocalKey": self.settings.local_key_ref.is_some(), "providers": providers,
             "profiles": self.settings.profiles, "latest": latest, "engine": engine_status,
             "inspector": online, "license": license, "noTraining": self.settings.no_training,
@@ -309,6 +319,9 @@ impl Desktop {
         if ready["openmesh"] != "ready" || ready["port"] != self.settings.port {
             return Err("service");
         }
+        self.publication_listening = ready["publicationUrl"].is_string();
+        self.private_addresses = ready["privateAddresses"].as_array().into_iter().flatten()
+            .filter_map(|ip| ip.as_str().map(str::to_owned)).collect();
         self.core = Some(child);
         self.auth = input["env"][LOCAL_KEY_ENV].as_str().map(str::to_owned);
         self.intended_online = true;
@@ -551,6 +564,71 @@ impl Desktop {
         self.apply_settings(next)
     }
 
+    pub fn publishable_models(&self) -> AppResult<Vec<Value>> {
+        let catalog = self.ignis_request(Method::GET, "/v1/models", &[], None)?;
+        Ok(catalog["data"].as_array().ok_or("engine")?.iter().filter_map(|entry| {
+            let id = entry["id"].as_str()?;
+            if id.is_empty() || id.trim() != id || matches!(id, "default" | "padrao") { return None; }
+            let kind = match entry["ignis"]["tipo"].as_str() {
+                Some("voz") => "speech",
+                Some("imagem") => "image",
+                Some("transcricao") => "transcription",
+                None if entry["ignis"]["embeddings"] == true => "embedding",
+                None => "chat",
+                _ => return None,
+            };
+            Some(json!({"id": id, "name": entry["ignis"]["nome"].as_str().unwrap_or(id), "kind": kind}))
+        }).collect())
+    }
+
+    pub fn publish_models(&mut self, mut models: Vec<String>) -> AppResult<Value> {
+        if !self.core.as_mut().is_some_and(Sidecar::online) {
+            return Err("service");
+        }
+        models.sort();
+        models.dedup();
+        let installed = self.publishable_models()?;
+        if models.is_empty() || !models.iter().all(|id| installed.iter().any(|m| m["id"].as_str() == Some(id.as_str()))) {
+            return Err("invalid");
+        }
+        let key = storage::random_id("om-pub-")?;
+        let id = storage::random_id("pub-")?;
+        let reference = storage::store_secret(&key)?;
+        let mut next = self.settings.clone();
+        next.publications.push(storage::Publication { id: id.clone(), models, secret_ref: reference.clone() });
+        if let Err(reason) = self.apply_settings(next) {
+            let _ = storage::delete_secret(Some(&reference));
+            return Err(reason);
+        }
+        Ok(json!({ "id": id, "key": key }))
+    }
+
+    pub fn revoke_publication(&mut self, id: &str) -> AppResult<()> {
+        let mut next = self.settings.clone();
+        let Some(index) = next.publications.iter().position(|p| p.id == id) else { return Ok(()); };
+        let removed = next.publications.remove(index);
+        storage::persist(&self.settings_file(), &next)?;
+        let was_online = self.core.as_mut().is_some_and(Sidecar::online);
+        self.core = None;
+        self.settings = next;
+        let restart = if was_online { self.start() } else { Ok(()) };
+        storage::delete_secret(Some(&removed.secret_ref))?;
+        restart
+    }
+
+    pub fn set_publication_address(&mut self, host: String, port: u16) -> AppResult<()> {
+        let ip: std::net::Ipv4Addr = host.parse().map_err(|_| "invalid")?;
+        let [a, b, _, _] = ip.octets();
+        if !(ip == std::net::Ipv4Addr::LOCALHOST || ip.is_private() || (a == 100 && (64..128).contains(&b)))
+            || port == self.settings.port || port == 0 {
+            return Err("invalid");
+        }
+        let mut next = self.settings.clone();
+        next.publication_host = ip.to_string();
+        next.publication_port = port;
+        self.apply_settings(next)
+    }
+
     pub fn generate_key(&mut self) -> AppResult<Value> {
         let key = storage::random_id("om-")?;
         let reference = storage::store_secret(&key)?;
@@ -585,12 +663,19 @@ impl Desktop {
 
     fn apply_settings(&mut self, next: Settings) -> AppResult<()> {
         validate_profiles(&next)?;
+        let check_publication = !next.publications.is_empty() &&
+            (next.publication_host != self.settings.publication_host || next.publication_port != self.settings.publication_port ||
+             next.publications != self.settings.publications);
         let path = self.settings_file();
         storage::persist(&path, &next)?;
         let previous = std::mem::replace(&mut self.settings, next);
         if self.core.as_mut().is_some_and(Sidecar::online) {
             self.core = None;
-            if let Err(reason) = self.start() {
+            let started = self.start().and_then(|_| {
+                if check_publication && !self.publication_listening { Err("publicationBind") } else { Ok(()) }
+            });
+            if let Err(reason) = started {
+                self.core = None;
                 self.settings = previous;
                 storage::persist(&path, &self.settings)?;
                 let _ = self.start();
@@ -633,7 +718,12 @@ impl Desktop {
                 remove_candidate(profile, LOCAL_ID);
             }
         }
+        let grants: Vec<_> = self.settings.publications.iter().map(|p| {
+            let key = storage::read_secret(&p.secret_ref)?;
+            Ok(json!({ "key": key, "models": p.models }))
+        }).collect::<AppResult<_>>()?;
         Ok(without_nulls(json!({
+            "publication": { "host": self.settings.publication_host, "port": self.settings.publication_port, "grants": grants },
             "config": { "locale": self.settings.locale, "credentials": credentials, "profiles": profiles,
                 "server": { "port": self.settings.port, "apiKeyEnv": LOCAL_KEY_ENV, "exposeRealModelHeaders": false },
                 "privacy": { "noTraining": self.settings.no_training },
@@ -648,6 +738,10 @@ impl Desktop {
     pub fn prepare_engine(&self) -> AppResult<()> {
         self.ignis_request(Method::POST, "/motor/preparar", &[], None)
             .map(|_| ())
+    }
+
+    pub fn engine_target(&self) -> AppResult<engine::EngineTarget> {
+        Ok(self.ignis.as_ref().ok_or("engine")?.target(&self.http))
     }
 
     pub fn ignis_request(
@@ -723,6 +817,9 @@ impl Inspector {
             .request(method, format!("{}/openmesh/{path}", self.origin))
             .bearer_auth(&self.auth)
             .query(&pairs);
+        if path == "providers/models" {
+            request = request.timeout(Duration::from_secs(15));
+        }
         if path == "license" {
             // Activation waits on the license server.
             request = request.timeout(Duration::from_secs(30));
@@ -775,6 +872,9 @@ impl Inspector {
         Err(match data["error"]["code"].as_str().unwrap_or("") {
             "budget_blocked" => "budgetBlocked",
             "no_media_provider" => "mediaUnavailable",
+            "job_not_found" => "mediaJobExpired",
+            "auth" => "mediaAuth",
+            "no_credit" => "mediaCredit",
             "invalid_body" => "invalid",
             _ => "mediaFailed",
         })

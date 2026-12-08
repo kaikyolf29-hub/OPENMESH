@@ -1,8 +1,12 @@
 import { mkdirSync } from "node:fs";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import {
   configSchema,
   type RequestRecord,
+  type PublicationConfig,
+  publicationHostAllowed,
+  startPublishedServer,
   type RouterHooks,
   silentLogger,
   startServer,
@@ -15,6 +19,7 @@ type SidecarInput = {
   config: unknown;
   env: Record<string, string>;
   embedded?: EmbeddedEngine;
+  publication?: PublicationConfig;
   /** Folder for the Pro database (history, spending cap, license cache). */
   dataDir?: string;
   license?: LicenseServer;
@@ -86,11 +91,23 @@ export async function startDesktopCore(input: SidecarInput, record: (value: Requ
       ...(fetcher && { adapterOptions: { fetch: fetcher } }),
       ...(pro ? { pro: { ...pro, hooks } } : { hooks }),
     });
+    let published: Awaited<ReturnType<typeof startPublishedServer>> | undefined;
+    try {
+      if (input.publication?.grants.length && input.embedded && fetcher) {
+        published = await startPublishedServer(input.publication, input.embedded.origin, fetcher, hooks);
+      }
+    } catch {
+      // A saved LAN address can disappear when changing networks. Keep the local gateway usable.
+    }
+    const addresses = Object.values(networkInterfaces()).flatMap((entries) => (entries ?? [])
+      .filter((entry) => !entry.internal && publicationHostAllowed(entry.address)).map((entry) => entry.address));
     return {
       ...server,
+      publicationUrl: published?.url,
+      privateAddresses: [...new Set(addresses)],
       license: () => (pro ? pro.license.status().state : "unavailable"),
       async close() {
-        await server.close();
+        await Promise.all([server.close(), published?.close()]);
         pro?.close();
       },
     };

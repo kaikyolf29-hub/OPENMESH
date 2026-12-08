@@ -86,7 +86,7 @@ export function createOpenAIWireAdapter(options: OpenAIWireAdapterOptions): Prov
     tier: options.tier,
 
     async listModels(cred, signal) {
-      const init: RequestInit = { headers: await headersFor(cred) };
+      const init: RequestInit = { headers: await headersFor(cred), redirect: "error" };
       if (signal) init.signal = signal;
       const res = await doFetch(joinUrl(baseUrl(cred), "models"), init);
       if (!res.ok) throw await httpErrorFrom(res);

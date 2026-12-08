@@ -5,8 +5,15 @@ use serde_json::{Value, json};
 use crate::{
     AppResult,
     desktop::Desktop,
-    engine::{named, without_nulls},
+    engine::{EngineTarget, named, without_nulls},
 };
+
+const MEDIA_MODELS: [(&str, &str, &str); 4] = [
+    ("voz", "omnivoice", "speech"),
+    ("voz-comercial", "chatterbox", "speech"),
+    ("transcricao", "whisper-1", "transcription"),
+    ("imagem", "z-image-turbo", "image"),
+];
 
 #[derive(Deserialize, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
@@ -29,6 +36,34 @@ pub struct CatalogInstall {
     pub detail: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ModelAction {
+    Load,
+    Benchmark,
+    Cancel,
+}
+
+#[derive(Deserialize)]
+pub struct CatalogAction {
+    id: String,
+    action: ModelAction,
+}
+
+pub fn model_action(target: &EngineTarget, input: CatalogAction) -> AppResult<()> {
+    if input.id.is_empty() || input.id.len() > 900 {
+        return Err("invalid");
+    }
+    let (path, body) = match input.action {
+        ModelAction::Load => ("/motor/carregar", json!({ "modelo": input.id })),
+        ModelAction::Benchmark => ("/motor/testar", json!({ "modelo": input.id })),
+        ModelAction::Cancel => ("/motor/tarefas/cancelar", json!({ "id": input.id })),
+    };
+    target
+        .request(Method::POST, path, &[], Some(&body))
+        .map(|_| ())
+}
+
 pub fn list(desktop: &Desktop, input: CatalogQuery) -> AppResult<Vec<Value>> {
     let search = input.search.trim();
     if search.len() > 200 {
@@ -49,12 +84,21 @@ pub fn list(desktop: &Desktop, input: CatalogQuery) -> AppResult<Vec<Value>> {
     match input.source {
         Source::Catalog => {
             let models = desktop.ignis_request(Method::GET, "/motor/modelos", &[], None)?;
-            Ok(models["catalogo"]
+            let mut rows: Vec<_> = models["catalogo"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter_map(|model| format_model(model, "catalog", search))
-                .collect())
+                .collect();
+            for row in &mut rows {
+                if let Some(installed) = array(&models["instalados"], &[])
+                    .find(|installed| installed["id"] == row["id"] && installed["existe"] != false)
+                {
+                    apply_installed(row, installed);
+                }
+            }
+            rows.extend(media_models(desktop, "catalog", search, &models));
+            Ok(rows)
         }
         Source::Local => {
             let status = desktop.ignis_request(Method::GET, "/motor/modelos", &[], None)?;
@@ -65,11 +109,15 @@ pub fn list(desktop: &Desktop, input: CatalogQuery) -> AppResult<Vec<Value>> {
                 .into_iter()
                 .flatten()
                 .filter_map(|model| {
+                    if model["existe"] == false {
+                        return None;
+                    }
                     let mut row = format_model(model, "local", search)?;
-                    row["installed"] = json!(true);
+                    apply_installed(&mut row, model);
                     Some(row)
                 })
                 .collect();
+            models.extend(media_models(desktop, "local", search, &status));
             models.extend(found["modelos"].as_array().into_iter().flatten().filter_map(|model| {
                 let path = model["caminho"].as_str()?;
                 let name = model["nome"].as_str()?;
@@ -98,6 +146,18 @@ pub fn install(desktop: &Desktop, input: CatalogInstall) -> AppResult<()> {
         return Err("invalid");
     }
     match input.source {
+        Source::Catalog if input.detail.as_deref() == Some("ignis-media") => {
+            let (family, _, _) = MEDIA_MODELS
+                .iter()
+                .find(|(_, id, _)| *id == input.id)
+                .ok_or("invalid")?;
+            desktop.ignis_request(
+                Method::POST,
+                "/motor/audio/preparar",
+                &[],
+                Some(&json!({"familias": [family]})),
+            )?
+        }
         Source::Catalog => desktop.ignis_request(
             Method::POST,
             "/motor/modelos/baixar",
@@ -195,6 +255,77 @@ fn format_model(model: &Value, source: &str, search: &str) -> Option<Value> {
     matches_search(id, name, search).then(|| without_nulls(json!({
         "id": id, "name": name, "source": source, "installed": model["instalado"].as_bool().unwrap_or(false),
         "license": model["licenca"], "commercialUse": commercial(model), "termsUrl": model["licenca_url"],
-        "downloading": model["tarefa"].is_object(),
+        "format": "GGUF", "quantization": model["quantizacao"],
+        "modality": model_modality(model),
+        "download": download(&model["tarefa"]),
+        "downloading": model["tarefa"]["estado"] == "andamento",
     })))
+}
+
+fn model_modality(model: &Value) -> &'static str {
+    if model["embeddings"] == true {
+        "embeddings"
+    } else if model["visao"] == true || model["mmproj"].is_object() {
+        "vision"
+    } else {
+        "text"
+    }
+}
+
+fn apply_installed(row: &mut Value, model: &Value) {
+    row["installed"] = json!(true);
+    row["loaded"] = json!(model["carregado"] == true);
+    row["modality"] = json!(model_modality(model));
+    if let Some(best) = array(&model["velocidades"], &[]).next() {
+        row["benchmark"] = json!({"engine": best["nome"], "tokensPerSecond": best["geracao_tps"]});
+    }
+}
+
+fn download(task: &Value) -> Option<Value> {
+    (task["estado"] == "andamento").then(|| {
+        without_nulls(json!({
+            "id": task["id"], "bytes": task["baixado"], "total": task["total"],
+        }))
+    })
+}
+
+fn media_models(desktop: &Desktop, source: &str, search: &str, models: &Value) -> Vec<Value> {
+    let Ok(audio) = desktop.ignis_request(Method::GET, "/motor/audio", &[], None) else {
+        return Vec::new();
+    };
+    MEDIA_MODELS
+        .iter()
+        .filter_map(|&(family, id, modality)| {
+            let group = &audio[family];
+            let installed = group["preparado"] == true;
+            if !installed && source == "local" {
+                return None;
+            }
+            let model = if installed {
+                &group["modelo_em_uso"]
+            } else {
+                &group["modelo"]
+            };
+            let name = model["nome"].as_str()?;
+            if !matches_search(id, name, search) {
+                return None;
+            }
+            let tasks: Vec<_> = array(&group["motores"], &[])
+                .filter_map(|engine| engine["id"].as_str().map(|id| format!("audio:motor:{id}")))
+                .chain(model["id"].as_str().map(|id| format!("audio:modelo:{id}")))
+                .collect();
+            let task = array(&models["tarefas"], &[]).find(|task| {
+                task["estado"] == "andamento"
+                    && task["id"]
+                        .as_str()
+                        .is_some_and(|id| tasks.iter().any(|key| key == id))
+            });
+            Some(without_nulls(json!({
+                "id": id, "name": name, "source": source, "detail": "ignis-media",
+                "installed": installed, "modality": modality, "license": model["licenca"],
+                "commercialUse": commercial(model), "downloading": task.is_some(),
+                "download": task.and_then(download),
+            })))
+        })
+        .collect()
 }

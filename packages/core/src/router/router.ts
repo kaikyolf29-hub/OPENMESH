@@ -190,6 +190,15 @@ export class Router {
     );
   }
 
+  /** Lists the models exposed by one configured adapter, using its normal credential resolution. */
+  async providerModels(id: string, signal: AbortSignal) {
+    const credential = this.credentials.get(id);
+    const adapter = credential && this.options.adapters.get(credential.provider);
+    if (!credential || !adapter) return undefined;
+    const models = await adapter.listModels(credential, signal);
+    return models.map((model) => model.id);
+  }
+
   get config(): OpenMeshConfig {
     return this.options.config;
   }

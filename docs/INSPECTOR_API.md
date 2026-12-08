@@ -64,6 +64,10 @@ Saúde de cada credencial configurada. Funciona no Core (sem Pro).
 meia-abertura em andamento). Os campos `quotaExhausted` e `circuit` são os mesmos que o sidecar do
 Desktop já publica no stdout.
 
+## `GET /openmesh/providers/models?id=<credential-id>`
+
+Lista os modelos da credencial configurada usando o endereço e a autenticação do adaptador. O retorno é `{ "data": ["id-do-modelo", ...] }` ou uma lista vazia. Provedores com catálogo fixo retornam os modelos suportados. Uma credencial desconhecida retorna HTTP 404. Se o catálogo estiver indisponível, a resposta é HTTP 502 e omite detalhes privados do provedor.
+
 ## `GET /openmesh/providers`
 
 Catálogo de provedores que o Core conhece, com a **política de dados** de cada um. É daqui que o

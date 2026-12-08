@@ -85,6 +85,7 @@ export function previewClient(): DesktopClient {
     port: 11471,
     locale: "en",
     hasLocalKey: false,
+    publication: { host: "127.0.0.1", port: 11473, listening: false, grants: [] },
     providers: [
       {
         id: "ignis",
@@ -149,6 +150,9 @@ export function previewClient(): DesktopClient {
       name: "Qwen3 4B",
       source: "catalog",
       installed: true,
+      modality: "text",
+      format: "GGUF",
+      loaded: true,
       license: "Apache-2.0",
       commercialUse: true,
     },
@@ -157,6 +161,8 @@ export function previewClient(): DesktopClient {
       name: "Qwen3 8B",
       source: "catalog",
       installed: false,
+      modality: "text",
+      format: "GGUF",
       license: "Apache-2.0",
       commercialUse: true,
     },
@@ -165,6 +171,8 @@ export function previewClient(): DesktopClient {
       name: "OmniVoice",
       source: "catalog",
       installed: false,
+      modality: "speech",
+      detail: "ignis-media",
       license: "CC BY-NC 4.0",
       commercialUse: false,
     },
@@ -222,6 +230,13 @@ export function previewClient(): DesktopClient {
       state.providers = state.providers.filter((provider) => provider.id !== input.id);
       state.providers.push({ ...input, hasSecret: !!secret || old?.hasSecret === true, state: "unknown" });
     },
+    provider_models({ id }) {
+      const entry = state.providers.find((row) => row.id === id);
+      if (!entry || !state.online) throw "service";
+      if (entry.provider === "ignis") return ["qwen3-4b"];
+      if (entry.provider === "groq") return ["openai/gpt-oss-20b", "llama-3.3-70b-versatile"];
+      return [];
+    },
     remove_provider({ id }) {
       state.providers = state.providers.filter((provider) => provider.id !== id);
       for (const profile of Object.values(state.profiles)) {
@@ -245,11 +260,42 @@ export function previewClient(): DesktopClient {
       const model = catalog.find((item) => item.id === id && item.source === source);
       if (model) model.installed = true;
     },
+    catalog_action({ id, action }) {
+      const model = catalog.find((item) => item.id === id && item.installed);
+      if (action === "load" && model && state.engine) {
+        for (const item of catalog) item.loaded = item.id === id;
+        state.engine.loadedModel = model.name;
+      }
+      if (action === "benchmark" && model) {
+        model.benchmark = { engine: "Vulkan", tokensPerSecond: 30.6 };
+      }
+    },
     prepare_engine() {
       if (state.engine) {
         state.engine.phase = "ready";
         state.engine.needsPreparation = false;
       }
+    },
+    list_publishable_models() {
+      return catalog.filter((item) => item.installed).map((item) => ({
+        id: item.id, name: item.name, kind: item.modality === "speech" ? "speech" : "chat",
+      }));
+    },
+    publish_models({ models }) {
+      const publication = state.publication;
+      if (!publication || !state.online || !models.length) throw "invalid";
+      const id = crypto.randomUUID();
+      publication.grants.push({ id, models: [...models] });
+      publication.listening = true;
+      return { id, key: `om-pub-preview-${crypto.randomUUID()}` };
+    },
+    revoke_publication({ id }) {
+      if (!state.publication) return;
+      state.publication.grants = state.publication.grants.filter((grant) => grant.id !== id);
+      state.publication.listening = !!state.publication.grants.length;
+    },
+    set_publication_address({ host, port }) {
+      if (state.publication) Object.assign(state.publication, { host, port });
     },
     generate_local_key() {
       state.hasLocalKey = true;
@@ -289,9 +335,12 @@ export function previewClient(): DesktopClient {
     },
     media_job(input) {
       if ("job" in input) {
+        if (!state.providers.some((p) => p.provider === "fal" && p.id === input.job.credential_id && p.hasSecret)) throw "mediaUnavailable";
         const job: MediaJob = {
           id: `mediajob_${crypto.randomUUID()}`,
           kind: input.job.kind,
+          provider_model: input.job.provider_model,
+          credential_id: input.job.credential_id,
           status: "queued",
           created_at: Math.floor(Date.now() / 1000),
         };
@@ -299,7 +348,9 @@ export function previewClient(): DesktopClient {
         return structuredClone(job);
       }
       const job = mediaJobs.get(input.id);
-      if (!job) throw "mediaFailed";
+      if (!job) throw "mediaJobExpired";
+      // The queue may report the same state across multiple checks.
+      if (job.status === "queued" && Date.now() / 1000 - job.created_at < 6) return structuredClone(job);
       if (job.status === "queued") job.status = "running";
       else if (job.status === "running") {
         job.status = "succeeded";

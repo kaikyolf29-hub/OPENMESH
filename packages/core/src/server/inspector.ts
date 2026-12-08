@@ -17,6 +17,7 @@ import type { Logger } from "../logging/index.js";
 import { providerCatalog } from "../providers/catalog.js";
 import type { Router } from "../router/index.js";
 import { canonicalVirtualModelId } from "../virtual-models/index.js";
+import type { MediaJobs } from "./media.js";
 
 type Listener = (event: InspectorEvent) => void;
 
@@ -53,6 +54,7 @@ export function isProApiError(err: unknown): err is ProApiError {
 
 export interface InspectorRouteOptions {
   router: Router;
+  media?: MediaJobs;
   hub: InspectorHub;
   pro?: ProInspector;
   logger: Logger;
@@ -149,6 +151,31 @@ export function registerInspectorRoutes(app: Hono, options: InspectorRouteOption
   app.get("/openmesh/status", (c) => c.json(status()));
 
   app.get("/openmesh/providers", (c) => c.json({ data: providerCatalog() }));
+
+  app.get("/openmesh/providers/models", async (c) => {
+    const parsed = z.object({ id: z.string().min(1).max(120) }).safeParse(c.req.query());
+    if (!parsed.success) return invalidQuery(c, parsed.error.issues[0]);
+    const { id } = parsed.data;
+    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(12_000)]);
+    try {
+      const models =
+        (await router.providerModels(id, signal)) ?? (await options.media?.providerModels(id, signal));
+      if (models === undefined)
+        return c.json(
+          errorJson("config.unknownCredential", { id }, "not_found_error", "unknown_provider"),
+          404,
+        );
+      return c.json({
+        data: [...new Set(models.filter((model) => typeof model === "string" && model.trim()))],
+      });
+    } catch {
+      // Upstream error bodies may include the API key, URL or account details.
+      return c.json(
+        errorJson("ui.provider.catalogError", {}, "api_error", "provider_catalog_unavailable"),
+        502,
+      );
+    }
+  });
 
   app.get("/openmesh/usage", async (c) => {
     const parsed = usageQuerySchema.safeParse(c.req.query());

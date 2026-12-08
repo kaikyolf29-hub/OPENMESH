@@ -87,6 +87,31 @@ test("switches language instantly without losing the screen", async ({ page }) =
   expect(await page.evaluate(() => localStorage.getItem("openmesh-locale"))).toBe("pt");
 });
 
+test("connects a preset with a key and adds a discovered model to a routing profile", async ({ page }) => {
+  const en = catalogs.en;
+  await open(page, "en");
+  await page.locator(".mesh-nav button", { hasText: en["ui.nav.providers"] as string }).click();
+  const form = page.locator("form").first();
+  await expect(form.locator("[name=id]")).toBeHidden();
+  await expect(form.locator("[name=baseUrl]")).toBeHidden();
+  await form.locator("[name=secret]").fill("preview-key");
+  await form.getByRole("button", { name: en["ui.provider.connect"] as string }).click();
+  const connected = page.locator(".mesh-provider-list li").last();
+  await expect(connected.getByRole("combobox")).toBeVisible();
+  await connected.getByRole("combobox").selectOption("llama-3.3-70b-versatile");
+  await connected.getByRole("button", { name: "Add to Mesh Go profile" }).click();
+  const profile = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: en["ui.profile.title"] as string }) });
+  await expect(profile.locator(".mesh-candidate").last().getByRole("combobox").last()).toHaveValue(
+    "llama-3.3-70b-versatile",
+  );
+  await profile.getByRole("button", { name: en["ui.action.save"] as string }).click();
+  await page.locator(".mesh-nav button", { hasText: en["ui.nav.overview"] as string }).click();
+  await page.locator(".mesh-nav button", { hasText: en["ui.nav.providers"] as string }).click();
+  await expect(page.locator(".mesh-candidate").last().getByRole("combobox").first()).toHaveValue("groq-2");
+});
+
 test("creates and edits spending limits and shows the 80% alert", async ({ page }) => {
   const en = catalogs.en;
   await open(page, "en");
@@ -105,22 +130,33 @@ test("creates and edits spending limits and shows the 80% alert", async ({ page 
   await expect(page.locator("section.mesh-panel")).toHaveCount(2);
 });
 
-test("makes a video in the Studio and shows it when done", async ({ page }) => {
-  const en = catalogs.en;
-  await open(page, "en");
-  await page.locator(".mesh-nav button", { hasText: en["ui.nav.providers"] as string }).click();
-  await page.locator("input[name=id]").fill("fal-main");
-  await page.locator("input[name=label]").fill("fal");
-  await page.locator("select[name=provider]").selectOption("fal");
-  await page.locator("input[name=secret]").fill("fal-preview-key");
-  await page.locator("form.mesh-form button.mesh-primary").click();
-  await expect(page.getByRole("button", { name: "fal", exact: true })).toBeVisible();
-  await page.locator(".mesh-nav button", { hasText: en["ui.nav.studio"] as string }).click();
-  await page.locator("textarea").fill("a red fox running in the snow");
-  await page.getByRole("button", { name: en["ui.studio.generate"] as string }).click();
-  await expect(page.getByText(en["ui.studio.status.succeeded"] as string)).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator("video")).toHaveAttribute("src", /fal\.media/);
-});
+for (const kind of ["video", "3d"] as const) {
+  test(`Studio connects fal.ai and delivers a ${kind} job across navigation`, async ({ page }) => {
+    const en = catalogs.en;
+    await open(page, "en");
+    const studio = page.locator(".mesh-nav button", { hasText: en["ui.nav.studio"] as string });
+    await studio.click();
+    const generate = page.getByRole("button", { name: en["ui.studio.generate"] as string });
+    await expect(generate).toBeDisabled();
+    await page.getByLabel(en["ui.studio.key"] as string).fill("test-key");
+    await page.getByRole("button", { name: en["ui.studio.connect"] as string }).click();
+    await expect(page.getByLabel(en["ui.studio.account"] as string)).toHaveValue("fal");
+    const model = kind === "video" ? "fal-ai/kling-video/v2.6/pro/text-to-video" : "tripo3d/h3.1/text-to-3d";
+    await page.getByLabel(en["ui.studio.model"] as string).selectOption(model);
+    if (kind === "video") await page.getByLabel(en["ui.studio.duration"] as string).selectOption("10");
+    else await page.getByLabel(en["ui.studio.texture"] as string).uncheck();
+    await page.getByLabel(en["ui.studio.prompt"] as string).fill("a red fox in the snow");
+    await generate.click();
+    await expect(page.getByText(en["ui.studio.status.queued"] as string)).toBeVisible();
+    await page.locator(".mesh-nav button", { hasText: en["ui.nav.catalog"] as string }).click();
+    await studio.click();
+    await expect(page.getByText(en["ui.studio.status.succeeded"] as string)).toBeVisible({ timeout: 20_000 });
+    const url = kind === "video" ? /preview\.mp4/ : /preview\.glb/;
+    await expect(page.locator(".mesh-studio-result code")).toHaveText(url);
+    if (kind === "video") await expect(page.locator("video")).toHaveAttribute("src", url);
+    await expect(page.getByRole("button", { name: en["ui.studio.copyLink"] as string })).toBeVisible();
+  });
+}
 
 test("signs in to the OpenMesh account and brings the Pro license", async ({ page }) => {
   const en = catalogs.en;

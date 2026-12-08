@@ -10,6 +10,42 @@ pub struct Engine {
     child: Sidecar,
 }
 
+pub struct EngineTarget {
+    origin: String,
+    token: String,
+    http: Client,
+}
+
+impl EngineTarget {
+    pub fn request(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(&str, &str)],
+        body: Option<&Value>,
+    ) -> AppResult<Value> {
+        let request = self
+            .http
+            .request(method, format!("{}{path}", self.origin))
+            .bearer_auth(&self.token)
+            .query(query);
+        let request = if path == "/motor/carregar" {
+            request.timeout(Duration::from_secs(180))
+        } else {
+            request
+        };
+        let request = match body {
+            Some(body) => request.json(body),
+            None => request,
+        };
+        request
+            .send()
+            .and_then(|res| res.error_for_status())
+            .and_then(|res| res.json())
+            .map_err(|_| "engine")
+    }
+}
+
 impl Engine {
     pub fn start(binary: &Path, data: &Path) -> AppResult<Self> {
         std::fs::create_dir_all(data).map_err(|_| "engine")?;
@@ -61,19 +97,15 @@ impl Engine {
         query: &[(&str, &str)],
         body: Option<&Value>,
     ) -> AppResult<Value> {
-        let request = http
-            .request(method, format!("{}{path}", self.origin))
-            .bearer_auth(&self.token)
-            .query(query);
-        let request = match body {
-            Some(body) => request.json(body),
-            None => request,
-        };
-        request
-            .send()
-            .and_then(|res| res.error_for_status())
-            .and_then(|res| res.json())
-            .map_err(|_| "engine")
+        self.target(http).request(method, path, query, body)
+    }
+
+    pub fn target(&self, http: &Client) -> EngineTarget {
+        EngineTarget {
+            origin: self.origin.clone(),
+            token: self.token.clone(),
+            http: http.clone(),
+        }
     }
 
     pub fn status(&self, http: &Client, cpu: f32) -> AppResult<Value> {

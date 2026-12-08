@@ -1,4 +1,9 @@
 {
+  "app": {
+    "security": {
+      "capabilities": ["dashboard", "window-frame"]
+    }
+  },
   "bundle": {
     "externalBin": ["binaries/openmesh-core", "binaries/openmesh-ignis"],
     "resources": { "binaries/vcrt/": "vcrt/" },
