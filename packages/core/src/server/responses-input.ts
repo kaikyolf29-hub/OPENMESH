@@ -118,8 +118,12 @@ function toMessages(body: ResponsesBody): ChatMessage[] {
           arguments: item.arguments,
         };
         const last = messages.at(-1);
-        if (last?.role === "assistant") (last.toolCalls ??= []).push(call);
-        else messages.push({ role: "assistant", content: null, toolCalls: [call] });
+        if (last?.role === "assistant") {
+          last.toolCalls ??= [];
+          last.toolCalls.push(call);
+        } else {
+          messages.push({ role: "assistant", content: null, toolCalls: [call] });
+        }
         break;
       }
       case "function_call_output":

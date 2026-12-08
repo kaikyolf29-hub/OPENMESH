@@ -1,7 +1,6 @@
 import { ArrowDown, ArrowUp, Check, Copy, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Publications } from "./publications.js";
 import { syncAccount } from "./account-sync.js";
 import { toggleChoice } from "./choices.js";
 import type { PageProps } from "./dashboard.js";
@@ -24,6 +23,7 @@ import {
   type UsageReport,
 } from "./desktop-client.js";
 import { nextProviderId, providerPresets } from "./provider-presets.js";
+import { Publications } from "./publications.js";
 
 const tiers = ["free", "paid", "local"] as const;
 const modelNames: Record<ModelId, string> = {
@@ -106,7 +106,12 @@ export function ProvidersPage({ data, client, act }: PageProps) {
   const endpoint = (
     <label>
       {t("ui.provider.baseUrl")}
-      <input type="url" name="baseUrl" required={needsEndpoint} defaultValue={sameAdapter ? editing?.baseUrl : undefined} />
+      <input
+        type="url"
+        name="baseUrl"
+        required={needsEndpoint}
+        defaultValue={sameAdapter ? editing?.baseUrl : undefined}
+      />
       {selected === "cloudflare-workers-ai" && <small>{t("ui.provider.workersFree")}</small>}
     </label>
   );
@@ -148,7 +153,10 @@ export function ProvidersPage({ data, client, act }: PageProps) {
                   type="password"
                   name="secret"
                   autoComplete="new-password"
-                  required={(!editing?.hasSecret && tier !== "local" && !custom) || (!!editing?.hasSecret && !sameAdapter)}
+                  required={
+                    (!editing?.hasSecret && tier !== "local" && !custom) ||
+                    (!!editing?.hasSecret && !sameAdapter)
+                  }
                   placeholder={editing?.hasSecret && sameAdapter ? t("ui.provider.keySaved") : undefined}
                 />
               </label>
@@ -172,19 +180,18 @@ export function ProvidersPage({ data, client, act }: PageProps) {
                   readOnly={!!editing}
                 />
               </label>
-              {(custom || !preset || tier !== preset.tier) && <label>
-                {t("ui.provider.tier")}
-                <select
-                  name="tier"
-                  defaultValue={tier}
-                >
-                  {tiers.map((kind) => (
-                    <option value={kind} key={kind}>
-                      {t(`ui.provider.${kind}`)}
-                    </option>
-                  ))}
-                </select>
-              </label>}
+              {(custom || !preset || tier !== preset.tier) && (
+                <label>
+                  {t("ui.provider.tier")}
+                  <select name="tier" defaultValue={tier}>
+                    {tiers.map((kind) => (
+                      <option value={kind} key={kind}>
+                        {t(`ui.provider.${kind}`)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {!needsEndpoint && endpoint}
               {tier === "local" && !editing?.hasSecret && !custom && (
                 <label>
@@ -707,7 +714,13 @@ function ProfileEditor({
   );
 }
 
-export function CatalogPage({ data, client, act, openProviders, openPublication }: PageProps & { openProviders: () => void; openPublication: (id: string) => void }) {
+export function CatalogPage({
+  data,
+  client,
+  act,
+  openProviders,
+  openPublication,
+}: PageProps & { openProviders: () => void; openPublication: (id: string) => void }) {
   const { t } = useTranslation();
   const [source, setSource] = useState<CatalogModel["source"]>("catalog");
   const [term, setTerm] = useState("");
@@ -937,7 +950,9 @@ export function CatalogPage({ data, client, act, openProviders, openPublication 
                   </div>
                 )}
                 {model.installed && data.engine?.kind === "ignis" && (
-                  <button type="button" onClick={() => openPublication(model.id)}>{t("ui.publish.action")}</button>
+                  <button type="button" onClick={() => openPublication(model.id)}>
+                    {t("ui.publish.action")}
+                  </button>
                 )}
               </li>
             ))}
@@ -1411,7 +1426,12 @@ export function BudgetPage({ data, client, act }: PageProps) {
   );
 }
 
-export function ConnectPage({ data, client, act, initialModel }: PageProps & { initialModel?: string | undefined }) {
+export function ConnectPage({
+  data,
+  client,
+  act,
+  initialModel,
+}: PageProps & { initialModel?: string | undefined }) {
   const { t } = useTranslation();
   const [key, setKey] = useState("");
   const [selected, setSelected] = useState("openai");
@@ -1446,7 +1466,13 @@ export function ConnectPage({ data, client, act, initialModel }: PageProps & { i
   return (
     <div className="mesh-stack">
       {data.engine?.kind === "ignis" && data.publication && (
-        <Publications data={data} client={client} act={act} initialModel={initialModel} publication={data.publication} />
+        <Publications
+          data={data}
+          client={client}
+          act={act}
+          initialModel={initialModel}
+          publication={data.publication}
+        />
       )}
       <section className="mesh-panel">
         <h2>{t(`ui.connect.${data.hasLocalKey ? "keyActive" : "keyNone"}`)}</h2>

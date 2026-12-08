@@ -115,7 +115,9 @@ describe("Inspector API", () => {
     expect(await failed.text()).not.toContain(secret);
     expect((await fetch(`${url}?id=missing`)).status).toBe(404);
     expect((await fetch(url)).status).toBe(400);
-    expect((await (await fetch(`${url}?id=media`)).json()).data.length).toBeGreaterThan(0);
+    expect(await (await fetch(`${url}?id=media`)).json()).toEqual({
+      data: expect.arrayContaining(["fal-ai/kling-video/v2.6/pro/text-to-video"]),
+    });
   });
 
   it("reports status with health, latency and data policy", async () => {

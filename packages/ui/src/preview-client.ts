@@ -277,9 +277,13 @@ export function previewClient(): DesktopClient {
       }
     },
     list_publishable_models() {
-      return catalog.filter((item) => item.installed).map((item) => ({
-        id: item.id, name: item.name, kind: item.modality === "speech" ? "speech" : "chat",
-      }));
+      return catalog
+        .filter((item) => item.installed)
+        .map((item) => ({
+          id: item.id,
+          name: item.name,
+          kind: item.modality === "speech" ? "speech" : "chat",
+        }));
     },
     publish_models({ models }) {
       const publication = state.publication;
@@ -335,7 +339,12 @@ export function previewClient(): DesktopClient {
     },
     media_job(input) {
       if ("job" in input) {
-        if (!state.providers.some((p) => p.provider === "fal" && p.id === input.job.credential_id && p.hasSecret)) throw "mediaUnavailable";
+        if (
+          !state.providers.some(
+            (p) => p.provider === "fal" && p.id === input.job.credential_id && p.hasSecret,
+          )
+        )
+          throw "mediaUnavailable";
         const job: MediaJob = {
           id: `mediajob_${crypto.randomUUID()}`,
           kind: input.job.kind,

@@ -7,7 +7,7 @@ import { getVirtualModel, VIRTUAL_MODELS } from "../virtual-models/index.js";
 import { errorBody, routerErrorResponse } from "./openai-errors.js";
 import { responsesBody, responsesRequest } from "./responses-input.js";
 import { ResponsesOutput } from "./responses-output.js";
-import { beginRoute, type RequestedModel } from "./routing.js";
+import { beginRoute, type RequestedModel, type StartedRoute } from "./routing.js";
 
 interface ResponsesOptions {
   router: Router;
@@ -81,7 +81,7 @@ export function registerResponsesRoute(
         c.header("retry-after", String(Math.max(1, Math.ceil(failure.retryAfterMs / 1000))));
       return c.json(failure.body, failure.status as 400);
     };
-    let route;
+    let route: StartedRoute;
     try {
       route = await beginRoute(router, c, { virtualModel: virtual.id, request: converted.request, effort });
     } catch (err) {

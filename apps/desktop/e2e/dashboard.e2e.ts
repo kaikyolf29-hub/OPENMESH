@@ -133,6 +133,7 @@ test("creates and edits spending limits and shows the 80% alert", async ({ page 
 for (const kind of ["video", "3d"] as const) {
   test(`Studio connects fal.ai and delivers a ${kind} job across navigation`, async ({ page }) => {
     const en = catalogs.en;
+    await page.clock.install();
     await open(page, "en");
     const studio = page.locator(".mesh-nav button", { hasText: en["ui.nav.studio"] as string });
     await studio.click();
@@ -149,8 +150,10 @@ for (const kind of ["video", "3d"] as const) {
     await generate.click();
     await expect(page.getByText(en["ui.studio.status.queued"] as string)).toBeVisible();
     await page.locator(".mesh-nav button", { hasText: en["ui.nav.catalog"] as string }).click();
+    // The preview queue waits across polls. Advance it while the Studio page is unmounted.
+    await page.clock.runFor(13_000);
     await studio.click();
-    await expect(page.getByText(en["ui.studio.status.succeeded"] as string)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(en["ui.studio.status.succeeded"] as string)).toBeVisible();
     const url = kind === "video" ? /preview\.mp4/ : /preview\.glb/;
     await expect(page.locator(".mesh-studio-result code")).toHaveText(url);
     if (kind === "video") await expect(page.locator("video")).toHaveAttribute("src", url);

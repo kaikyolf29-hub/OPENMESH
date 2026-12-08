@@ -3,12 +3,12 @@ import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import {
   configSchema,
-  type RequestRecord,
   type PublicationConfig,
   publicationHostAllowed,
-  startPublishedServer,
+  type RequestRecord,
   type RouterHooks,
   silentLogger,
+  startPublishedServer,
   startServer,
 } from "@openmesh/core";
 import { createPro, type Pro } from "@openmesh/pro-features";
@@ -99,8 +99,11 @@ export async function startDesktopCore(input: SidecarInput, record: (value: Requ
     } catch {
       // A saved LAN address can disappear when changing networks. Keep the local gateway usable.
     }
-    const addresses = Object.values(networkInterfaces()).flatMap((entries) => (entries ?? [])
-      .filter((entry) => !entry.internal && publicationHostAllowed(entry.address)).map((entry) => entry.address));
+    const addresses = Object.values(networkInterfaces()).flatMap((entries) =>
+      (entries ?? [])
+        .filter((entry) => !entry.internal && publicationHostAllowed(entry.address))
+        .map((entry) => entry.address),
+    );
     return {
       ...server,
       publicationUrl: published?.url,
