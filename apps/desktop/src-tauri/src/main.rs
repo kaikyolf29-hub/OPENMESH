@@ -198,7 +198,10 @@ struct AddressInput {
 
 #[tauri::command]
 async fn set_publication_address(app: AppHandle, input: AddressInput) -> AppResult<()> {
-    with_desktop(app, move |desktop| desktop.set_publication_address(input.host, input.port)).await
+    with_desktop(app, move |desktop| {
+        desktop.set_publication_address(input.host, input.port)
+    })
+    .await
 }
 
 #[tauri::command]

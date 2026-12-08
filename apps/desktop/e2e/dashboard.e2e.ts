@@ -161,6 +161,36 @@ for (const kind of ["video", "3d"] as const) {
   });
 }
 
+test("publishes an installed model, shows client settings, and revokes its key", async ({ page }) => {
+  const en = catalogs.en;
+  await open(page, "en");
+  await page.locator(".mesh-nav button", { hasText: en["ui.nav.connect"] as string }).click();
+
+  const publication = page.locator("section").filter({
+    has: page.getByRole("heading", { name: en["ui.publish.title"] as string }),
+  });
+  const create = publication.getByRole("button", { name: en["ui.publish.generate"] as string });
+  await expect(create).toBeDisabled();
+  await expect(publication.getByRole("checkbox", { name: /Qwen3 8B/ })).toHaveCount(0);
+  await publication.getByRole("checkbox", { name: /Qwen3 4B/ }).check();
+  await create.click();
+
+  const key = publication.getByText(/^om-pub-preview-/);
+  await expect(key).toBeVisible();
+  await publication.getByRole("button", { name: en["ui.action.dismiss"] as string }).click();
+  await expect(key).toHaveCount(0);
+  const client = publication.getByLabel(en["ui.connect.client"] as string);
+  const config = publication.locator("pre");
+  await expect(config).toContainText("client.chat.completions.create");
+  await client.selectOption("claude");
+  await expect(config).toContainText("ANTHROPIC_BASE_URL");
+  await client.selectOption("codex");
+  await expect(config).toContainText('wire_api = "responses"');
+
+  await publication.getByRole("button", { name: en["ui.action.revoke"] as string }).click();
+  await expect(client).toHaveCount(0);
+});
+
 test("signs in to the OpenMesh account and brings the Pro license", async ({ page }) => {
   const en = catalogs.en;
   await open(page, "en");

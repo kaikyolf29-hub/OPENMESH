@@ -6,8 +6,10 @@ idioma e o botão de tema no topo para conferir os componentes nas quatro combin
 
 Para gerar o app nativo, use Node.js 26 ou superior, o Rust estável e os pré-requisitos do Tauri.
 Rode `pnpm build`, `pnpm --filter @openmesh/desktop sidecars` e
-`pnpm --filter @openmesh/desktop tauri build` na raiz. O script verifica o SHA-256 dos arquivos
-do Ignis 0.5.0 para Windows e Linux x64. No macOS, o app se conecta ao Ollama local. Os pacotes
+`pnpm --filter @openmesh/desktop tauri build` na raiz. O script compila a CLI do Ignis a
+partir do commit fixado em `scripts/build-sidecars.mjs` para Windows e Linux x64. No Windows,
+instale os redistribuíveis do Visual C++ pelo instalador do Visual Studio para empacotar as DLLs.
+No macOS, o app se conecta ao Ollama local. Os pacotes
 de teste saem em `apps/desktop/src-tauri/target/release/bundle/`.
 
 No Windows e Linux, abra o app e selecione **Preparar motor local** na primeira execução. O Ignis
