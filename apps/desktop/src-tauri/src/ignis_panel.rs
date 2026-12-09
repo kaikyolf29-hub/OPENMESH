@@ -195,12 +195,12 @@ fn local_file(path: &str) -> AppResult<PathBuf> {
         return Err("invalid");
     }
     #[cfg(windows)]
-    if !windows_local_disk(path, false) {
+    if !windows_local_disk(path) {
         return Err("invalid");
     }
     let path = path.canonicalize().map_err(|_| "invalid")?;
     #[cfg(windows)]
-    if !windows_local_disk(&path, true) {
+    if !windows_local_disk(&path) {
         return Err("invalid");
     }
     if !path.is_file() {
@@ -210,11 +210,10 @@ fn local_file(path: &str) -> AppResult<PathBuf> {
 }
 
 #[cfg(windows)]
-fn windows_local_disk(path: &Path, canonical: bool) -> bool {
+fn windows_local_disk(path: &Path) -> bool {
     use std::path::{Component, Prefix};
     matches!(path.components().next(), Some(Component::Prefix(prefix))
-        if matches!(prefix.kind(), Prefix::Disk(_))
-        || (canonical && matches!(prefix.kind(), Prefix::VerbatimDisk(_))))
+        if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
 }
 
 fn validate_gguf(path: &str) -> AppResult<()> {
@@ -509,15 +508,16 @@ mod tests {
         std::fs::write(&model, b"GGUF\x03\x00\x00\x00").unwrap();
         std::fs::write(&impostor, b"test").unwrap();
         assert!(validate_gguf(model.to_str().unwrap()).is_ok());
+        assert!(validate_gguf(model.canonicalize().unwrap().to_str().unwrap()).is_ok());
         assert!(validate_gguf(impostor.to_str().unwrap()).is_err());
         assert!(validate_gguf("relative/model.gguf").is_err());
         #[cfg(windows)]
         for path in [
             r"\\server\share\model.gguf",
             r"\\.\C:\file.gguf",
-            r"\\?\C:\file.gguf",
+            r"\\?\UNC\server\share\file.gguf",
         ] {
-            assert!(!windows_local_disk(Path::new(path), false), "{path}");
+            assert!(!windows_local_disk(Path::new(path)), "{path}");
         }
     }
 
