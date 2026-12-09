@@ -15,18 +15,7 @@ import { useTranslation } from "react-i18next";
 import { AccountApp } from "./account.js";
 import { getAccount } from "./api.js";
 import { AUTH_PATHS, AuthPage, type AuthPath } from "./auth.js";
-import {
-  Brand,
-  CopyField,
-  DEMO_MODEL,
-  DOWNLOAD,
-  LanguageToggle,
-  Link,
-  LOCAL_URL,
-  MeshMark,
-  REPO,
-  useProPrice,
-} from "./parts.js";
+import { Brand, CopyField, DOWNLOAD, LanguageToggle, Link, LOCAL_URL, REPO, useProPrice } from "./parts.js";
 
 export function Site() {
   const [path, setPath] = useState(location.pathname);
@@ -131,11 +120,6 @@ claude
 # OpenAI SDK
 client = OpenAI(base_url="http://127.0.0.1:11471/v1", api_key="<OPENMESH_LOCAL_KEY>")
 client.chat.completions.create(model="mesh-go", ...)`;
-const DEMO_ROUTE = [
-  { provider: "NVIDIA NIM", state: "limited" },
-  { provider: "Google AI Studio", state: "down" },
-  { provider: "Groq", state: "ok" },
-] as const;
 const PROVIDERS = [
   "OpenAI",
   "Anthropic",
@@ -146,7 +130,6 @@ const PROVIDERS = [
   "Mistral",
   "Cerebras",
 ];
-const PREVIEW_NAV = ["overview", "providers", "catalog", "history", "budget", "connect", "settings"] as const;
 const PROBLEMS = ["limits", "keys", "bills"] as const;
 const STEPS = ["step1", "step2", "step3"] as const;
 const LINES = ["go", "pro", "kanata"] as const;
@@ -177,67 +160,35 @@ const PLAN_ROWS = [
   ["sync", false],
 ] as const;
 const FAQ = ["free", "claudeCode", "keys", "lifetime", "payment", "gpu", "systems"] as const;
-const DOT: Record<string, string> = { limited: "is-limited", down: "is-offline", ok: "is-live" };
+const DESKTOP_SCREENS = ["hardware", "providers", "publication"] as const;
 
-/** The Desktop overview drawn in HTML: crisp at any size, themed and translated with the page. */
-function AppPreview() {
-  const { t } = useTranslation();
+function DesktopGallery() {
+  const { t, i18n } = useTranslation();
+  const [screen, setScreen] = useState<(typeof DESKTOP_SCREENS)[number]>("hardware");
+  const locale = i18n.language.startsWith("pt") ? "pt" : "en";
+  const image = `/desktop/${screen}.${locale}.png`;
   return (
-    <div className="site-window" aria-hidden="true">
-      <div className="site-window-side">
-        <span className="site-window-brand">
-          <MeshMark />
-          {t("ui.app.title")}
-        </span>
-        {PREVIEW_NAV.map((key, index) => (
-          <span key={key} className={index === 0 ? "is-active" : ""}>
-            {t(`ui.nav.${key}`)}
-          </span>
-        ))}
+    <figure className="site-gallery" id="desktop" aria-label={t("web.landing.gallery.title")}>
+      <div className="site-gallery-toolbar">
+        <fieldset aria-label={t("web.landing.gallery.title")} className="site-gallery-controls">
+          {DESKTOP_SCREENS.map((id) => (
+            <button type="button" key={id} aria-pressed={id === screen} onClick={() => setScreen(id)}>
+              {t(`web.landing.gallery.${id}.label`)}
+            </button>
+          ))}
+        </fieldset>
+        <a href={image} target="_blank" rel="noreferrer">
+          {t("web.landing.gallery.expand")} ↗
+        </a>
       </div>
-      <div className="site-window-main">
-        <div className="site-window-head">
-          <strong>{t("ui.nav.overview")}</strong>
-          <span className="mesh-muted">{t("ui.overview.activeRoute")}</span>
-        </div>
-        <div className="site-window-route">
-          <div>
-            <strong className="site-window-virtual">{t("virtualModel.go.name")}</strong>
-            <span className="mesh-muted">
-              {t("ui.overview.effort")}: {t("effort.balanced.label")}
-            </span>
-          </div>
-          <span className="site-window-line" />
-          <div className="site-window-real">
-            <span className="mesh-muted">{t("ui.overview.realModel")}</span>
-            <strong>{DEMO_MODEL}</strong>
-            <span className="mesh-muted">{DEMO_ROUTE[2].provider}</span>
-          </div>
-        </div>
-        <div className="site-window-grid">
-          <div className="site-window-panel">
-            <strong>{t("ui.overview.health")}</strong>
-            <ul>
-              {DEMO_ROUTE.map(({ provider, state }, index) => (
-                <li key={provider} style={{ animationDelay: `${0.5 + index * 0.45}s` }}>
-                  <span className={`mesh-dot ${DOT[state]}`} />
-                  <span>{provider}</span>
-                  <span className="mesh-muted">{t(`web.landing.demo.${state}`)}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="site-window-panel">
-            <strong>{t("ui.overview.endpoint")}</strong>
-            <code>{LOCAL_URL}</code>
-            <span className="site-window-status">
-              <span className="mesh-dot is-live" />
-              {t("ui.common.online")}
-            </span>
-          </div>
-        </div>
+      <div className="site-gallery-image">
+        <img width="1150" height="810" src={image} alt={t(`web.landing.gallery.${screen}.alt`)} />
       </div>
-    </div>
+      <figcaption aria-live="polite">
+        <strong>{t("web.landing.gallery.platform")}</strong>
+        <span>{t(`web.landing.gallery.${screen}.caption`)}</span>
+      </figcaption>
+    </figure>
   );
 }
 
@@ -267,12 +218,11 @@ export function Landing() {
   return (
     <>
       <section className="site-hero">
-        <p className="site-eyebrow">{t("web.landing.hero.eyebrow")}</p>
         <h1>{t("web.hero.title")}</h1>
         <p className="site-lead">{t("web.hero.subtitle")}</p>
         {actions}
         <p className="site-note">{t("web.landing.hero.note")}</p>
-        <AppPreview />
+        <DesktopGallery />
       </section>
 
       <section className="site-providers">
@@ -318,6 +268,9 @@ export function Landing() {
             <div className="site-code-copy">
               <CopyField value={LOCAL_URL} />
             </div>
+            <a className="site-contract" href="/openmesh-provider.json" download="openmesh-provider.json">
+              {t("web.landing.gallery.contract")}
+            </a>
           </figure>
         </div>
       </section>

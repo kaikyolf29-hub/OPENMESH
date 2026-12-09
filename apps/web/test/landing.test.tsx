@@ -28,8 +28,11 @@ describe("landing page", () => {
     },
   );
 
-  it("never names the embedded local engine", async () => {
-    for (const locale of ["en", "pt"] as const) expect(await render(locale)).not.toMatch(/ignis/i);
+  it.each(["en", "pt"] as const)("links the native capture and API contract in %s", async (locale) => {
+    const html = await render(locale);
+    expect(html).toContain(`/desktop/hardware.${locale}.png`);
+    expect(html).toContain('href="/openmesh-provider.json"');
+    expect(html.match(/aria-pressed=/g)).toHaveLength(3);
   });
 
   it("marks Pro-only rows as not included in Core", async () => {

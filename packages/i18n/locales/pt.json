@@ -621,6 +621,27 @@
       "title": "Uma chave. Todos os modelos de IA. Sem ficar na mão."
     },
     "landing": {
+      "gallery": {
+        "platform": "OpenMesh Desktop · Windows",
+        "title": "Telas do OpenMesh Desktop",
+        "expand": "Ampliar captura",
+        "contract": "Baixar contrato da API (OpenAPI JSON)",
+        "hardware": {
+          "label": "Hardware",
+          "alt": "Tela Placa do Ignis dentro do OpenMesh, com a Radeon RX 580 de 8 GB.",
+          "caption": "O Ignis mostra a memória total e a memória livre da placa."
+        },
+        "providers": {
+          "label": "Provedores",
+          "alt": "Tela Provedores com seleção de serviço, campo de chave e opções avançadas recolhidas.",
+          "caption": "Escolha o serviço e cole sua chave. As opções avançadas ficam recolhidas."
+        },
+        "publication": {
+          "label": "Publicar API",
+          "alt": "Tela Conectar com o Qwen3 local disponível para publicação.",
+          "caption": "Escolha os modelos instalados que cada chave pode usar."
+        }
+      },
       "cta": {
         "body": "Instale o OpenMesh em um minuto e deixe ele escolher o melhor modelo disponível a cada pedido.",
         "title": "Pare de perder trabalho por limite de uso."

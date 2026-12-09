@@ -1,0 +1,878 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "OpenMesh model provider",
+    "version": "0.2.1",
+    "description": "Provider contract for OpenMesh Desktop. Use the address and matching key shown in Connect. Discover capabilities on each connection. The router serves Mesh Go, Mesh Pro and Kanata 3.1. The publication address serves only the installed models selected for that revocable key."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:11471/v1",
+      "description": "Default router on the OpenMesh computer"
+    },
+    {
+      "url": "http://127.0.0.1:11473/v1",
+      "description": "Default publication on the OpenMesh computer. Replace with the address displayed by the Desktop for another host or port."
+    }
+  ],
+  "x-openmesh": {
+    "discovery": "Read data[] from GET /models using the same address and key used for inference. Pick by openmesh.kind. For publication entries, openmesh.endpoints already begin with /v1. Never append /v1 twice. Model IDs are opaque.",
+    "storage": "Ignis can import a compatible local GGUF from a mounted disk or reuse models discovered in supported caches. Keep the file and its drive available. Only installed models explicitly granted to a publication key appear.",
+    "router": {
+      "models": ["mesh-go", "mesh-pro", "kanata-3.1"],
+      "setup": "Connect > Generate local key. Kanata requires a configured media provider. Its jobs produce video or 3D. A still image uses a published image model."
+    },
+    "publication": {
+      "setup": "Ignis > Models > import or install. Connect > Publish local models > select models > create publication key. For another device, enable access on a private interface and copy its address.",
+      "revocation": "A revoked publication key receives HTTP 401. Refresh the catalog when the connection or permissions change."
+    },
+    "integracao-em-portugues": {
+      "conexao": "O provedor é OpenMesh. Guarde o par URL base + referência segura à chave para cada conexão. Copie a URL do Desktop em Conectar. O domínio da loja distribui este arquivo e o instalador. A inferência acontece no endereço do Desktop.",
+      "chaves": "A chave local do roteador permite usar Mesh Go, Mesh Pro e os jobs de Kanata 3.1, conforme os provedores configurados. A chave de publicação do Ignis (revogável) é restrita aos IDs selecionados. Cadastre as duas conexões quando quiser usar os dois catálogos, mantendo a chave correspondente em cada requisição.",
+      "modelos": "GET /models com Authorization: Bearer <chave>. Use data[].id sem remover barras ou mudar maiúsculas. Em uma consulta bem-sucedida, uma lista vazia é válida. Trate 401 como chave inválida ou revogada. Recarregue ao trocar URL ou chave, na abertura e ao atualizar o seletor.",
+      "arquivo-local": "No Desktop, abra Ignis > Modelos. Informe o caminho de um GGUF compatível em uma unidade montada ou importe um modelo detectado. Depois abra Conectar > Publicar modelos locais, selecione o modelo e crie uma chave. Mantenha o arquivo disponível no caminho usado, inclusive em HD externo ou pendrive.",
+      "valkode-0.3.3": "O seletor antigo em app/modelos/openmesh.mjs aceita somente IDs começando com mesh-. Use openmesh.kind para mostrar modelos de conversa, inclusive IDs como arquivo/Qwen3-0.6B-Q8_0. No roteador antigo, sem metadados, mesh-go e mesh-pro são os IDs de conversa conhecidos. Preserve a ferramenta Kanata e a chave do roteador. Uma conexão de publicação pode ter portas personalizadas.",
+      "modalidades": "chat usa chat/completions, responses ou messages. Embeddings, imagens e áudio usam as rotas indicadas por openmesh.endpoints. Kanata recebe vídeo ou 3D via POST /media/jobs no roteador. Para uma imagem 2D estática, selecione um modelo publicado de kind image e use images/generations.",
+      "exemplos": {
+        "listar": "GET {baseURL}/models",
+        "conversar": {
+          "path": "POST {baseURL}/chat/completions",
+          "body": {
+            "model": "<id devolvido pelo catálogo>",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Olá!"
+              }
+            ],
+            "stream": true
+          }
+        },
+        "kanata": {
+          "path": "POST {baseURLDoRoteador}/media/jobs",
+          "body": {
+            "model": "kanata-3.1",
+            "kind": "3d",
+            "prompt": "Uma cadeira de madeira"
+          },
+          "acompanhar": "GET {baseURLDoRoteador}/media/jobs/{id} até succeeded ou failed. Em succeeded, leia result_urls."
+        }
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerKey": []
+    }
+  ],
+  "paths": {
+    "/models": {
+      "get": {
+        "operationId": "listModels",
+        "summary": "Discover the current catalog visible through this connection",
+        "x-openmesh-server": "both",
+        "responses": {
+          "200": {
+            "description": "Discover the current catalog visible through this connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Models"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/models/{id}": {
+      "get": {
+        "operationId": "getModel",
+        "summary": "Read one model by its URL-encoded id",
+        "x-openmesh-server": "both",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read one model by its URL-encoded id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Model"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/chat/completions": {
+      "post": {
+        "operationId": "chatCompletions",
+        "summary": "OpenAI-compatible chat completions",
+        "x-openmesh-server": "both",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Completion, or server-sent events when stream is true",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatCompletion"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/responses": {
+      "post": {
+        "operationId": "responses",
+        "summary": "OpenAI Responses for chat models",
+        "x-openmesh-server": "both",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "description": "Exact, case-sensitive id returned by GET /models for this URL and key. Keep slashes, colons and punctuation."
+                  },
+                  "input": {},
+                  "stream": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["model", "input"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response or server-sent events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/messages": {
+      "post": {
+        "operationId": "messages",
+        "summary": "Anthropic-compatible Messages for chat models",
+        "x-openmesh-server": "both",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "description": "Exact, case-sensitive id returned by GET /models for this URL and key. Keep slashes, colons and punctuation."
+                  },
+                  "messages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "max_tokens": {
+                    "type": "integer"
+                  },
+                  "stream": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["model", "messages", "max_tokens"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Message or server-sent events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "anthropicKey": []
+          }
+        ]
+      }
+    },
+    "/messages/count_tokens": {
+      "post": {
+        "operationId": "countTokens",
+        "summary": "Count tokens for Anthropic Messages",
+        "x-openmesh-server": "both",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "description": "Exact, case-sensitive id returned by GET /models for this URL and key. Keep slashes, colons and punctuation."
+                  },
+                  "messages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "required": ["model", "messages"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Estimated input token count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "input_tokens": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["input_tokens"]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "anthropicKey": []
+          }
+        ]
+      }
+    },
+    "/embeddings": {
+      "post": {
+        "operationId": "embeddings",
+        "summary": "Create embeddings using a published embedding model",
+        "x-openmesh-server": "publication",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "description": "Exact, case-sensitive id returned by GET /models for this URL and key. Keep slashes, colons and punctuation."
+                  },
+                  "input": {}
+                },
+                "required": ["model", "input"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OpenAI-compatible embeddings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "servers": [
+          {
+            "url": "http://127.0.0.1:11473/v1",
+            "description": "Default publication on the OpenMesh computer. Replace with the address displayed by the Desktop for another host or port."
+          }
+        ]
+      }
+    },
+    "/images/generations": {
+      "post": {
+        "operationId": "generateImage",
+        "summary": "Generate a still image using a published image model",
+        "x-openmesh-server": "publication",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "description": "Exact, case-sensitive id returned by GET /models for this URL and key. Keep slashes, colons and punctuation."
+                  },
+                  "prompt": {
+                    "type": "string"
+                  }
+                },
+                "required": ["model", "prompt"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OpenAI-compatible images",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "servers": [
+          {
+            "url": "http://127.0.0.1:11473/v1",
+            "description": "Default publication on the OpenMesh computer. Replace with the address displayed by the Desktop for another host or port."
+          }
+        ]
+      }
+    },
+    "/audio/speech": {
+      "post": {
+        "operationId": "speech",
+        "summary": "Synthesize audio using a published voice model",
+        "x-openmesh-server": "publication",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "description": "Exact, case-sensitive id returned by GET /models for this URL and key. Keep slashes, colons and punctuation."
+                  },
+                  "input": {
+                    "type": "string"
+                  },
+                  "voice": {
+                    "type": "string"
+                  }
+                },
+                "required": ["model", "input"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Audio bytes",
+            "content": {
+              "audio/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "servers": [
+          {
+            "url": "http://127.0.0.1:11473/v1",
+            "description": "Default publication on the OpenMesh computer. Replace with the address displayed by the Desktop for another host or port."
+          }
+        ]
+      }
+    },
+    "/audio/transcriptions": {
+      "post": {
+        "operationId": "transcribe",
+        "summary": "Upload an audio file to a published transcription model",
+        "x-openmesh-server": "publication",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "description": "Exact, case-sensitive id returned by GET /models for this URL and key. Keep slashes, colons and punctuation."
+                  },
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": ["model", "file"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Transcription result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "servers": [
+          {
+            "url": "http://127.0.0.1:11473/v1",
+            "description": "Default publication on the OpenMesh computer. Replace with the address displayed by the Desktop for another host or port."
+          }
+        ]
+      }
+    },
+    "/audio/translations": {
+      "post": {
+        "operationId": "translate",
+        "summary": "Upload an audio file to a published transcription model",
+        "x-openmesh-server": "publication",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "description": "Exact, case-sensitive id returned by GET /models for this URL and key. Keep slashes, colons and punctuation."
+                  },
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": ["model", "file"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Transcription result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "servers": [
+          {
+            "url": "http://127.0.0.1:11473/v1",
+            "description": "Default publication on the OpenMesh computer. Replace with the address displayed by the Desktop for another host or port."
+          }
+        ]
+      }
+    },
+    "/media/jobs": {
+      "post": {
+        "operationId": "createMediaJob",
+        "summary": "Start a Kanata 3.1 video or 3D job",
+        "x-openmesh-server": "router",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Job accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaJob"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "servers": [
+          {
+            "url": "http://127.0.0.1:11471/v1",
+            "description": "Default router on the OpenMesh computer"
+          }
+        ]
+      }
+    },
+    "/media/jobs/{id}": {
+      "get": {
+        "operationId": "getMediaJob",
+        "summary": "Poll until succeeded or failed and read result_urls",
+        "x-openmesh-server": "router",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Poll until succeeded or failed and read result_urls",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaJob"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "servers": [
+          {
+            "url": "http://127.0.0.1:11471/v1",
+            "description": "Default router on the OpenMesh computer"
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerKey": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "anthropicKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-api-key"
+      }
+    },
+    "schemas": {
+      "Model": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Exact, case-sensitive id returned by GET /models for this URL and key. Keep slashes, colons and punctuation."
+          },
+          "object": {
+            "type": "string",
+            "enum": ["model"]
+          },
+          "owned_by": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "openmesh": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["chat", "media", "embedding", "speech", "image", "transcription"]
+              },
+              "endpoints": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "efforts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": ["id"]
+      },
+      "Models": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string",
+            "enum": ["list"]
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Model"
+            }
+          }
+        },
+        "required": ["data"]
+      },
+      "ChatRequest": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string",
+            "description": "Exact, case-sensitive id returned by GET /models for this URL and key. Keep slashes, colons and punctuation."
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string"
+                },
+                "content": {}
+              },
+              "required": ["role"]
+            }
+          },
+          "stream": {
+            "type": "boolean"
+          },
+          "max_tokens": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "reasoning_effort": {
+            "type": "string"
+          }
+        },
+        "required": ["model", "messages"]
+      },
+      "ChatCompletion": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "message": {
+                  "type": "object"
+                },
+                "finish_reason": {
+                  "type": ["string", "null"]
+                }
+              }
+            }
+          }
+        },
+        "required": ["choices"]
+      },
+      "MediaRequest": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string",
+            "enum": ["kanata-3.1"]
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["video", "3d"]
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "inputs": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "string"
+            }
+          },
+          "credential_id": {
+            "type": "string"
+          },
+          "provider_model": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object"
+          }
+        },
+        "required": ["kind", "prompt"]
+      },
+      "MediaJob": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["queued", "running", "succeeded", "failed"]
+          },
+          "result_urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "error": {}
+        },
+        "required": ["id", "status"]
+      },
+      "ApiError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "ApiError": {
+        "description": "API error. Handle authentication, unknown model, provider setup, budget and availability errors.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      }
+    }
+  }
+}
