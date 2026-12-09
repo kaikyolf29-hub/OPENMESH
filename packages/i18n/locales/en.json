@@ -317,7 +317,7 @@
     "license": {
       "activation": "License activation",
       "active": "Pro license active",
-      "buy": "Pro costs US$ 39 or R$ 149, paid once, for life. Buy it at {url}",
+      "buy": "Pro costs US$ 19 or R$ 79 in Brazil, paid once, for life. Buy it at {url}",
       "code": "License code",
       "expired": "The Pro license has expired.",
       "inactive": "No active license",
@@ -766,8 +766,8 @@
         "freePrice": "Free",
         "included": "Included",
         "notIncluded": "Not included",
-        "proPriceBrl": "R$ 149",
-        "proPriceUsd": "US$ 39",
+        "proPriceBrl": "R$ 79",
+        "proPriceUsd": "US$ 19",
         "row": {
           "api": "Local API compatible with OpenAI and Anthropic",
           "budget": "Spending Cap",

@@ -4,7 +4,7 @@
 //   subdomain, migrations and the Worker itself;
 // - BETTER_AUTH_SECRET, the Ed25519 license key and the RSA seal key, generated once and kept only
 //   in Cloudflare;
-// - the Stripe price (US$ 39 or R$ 149, lifetime), a 100% test coupon and the webhook.
+// - the regional lifetime price on Stripe, a 100% test coupon and the webhook.
 // Optional env: CUSTOM_DOMAIN (a zone in the same Cloudflare account), CLOUDFLARE_ACCOUNT_ID.
 // Run from apps/server after building apps/web: `pnpm deploy` (CI: .github/workflows/cloud-deploy.yml).
 // Docs (checked 2026-12-04): https://developers.cloudflare.com/api/resources/workers/subresources/subdomains/
@@ -14,6 +14,7 @@ import { constants, generateKeyPairSync, publicEncrypt, randomBytes } from "node
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ensureProLifetimePrice } from "./stripe-price.mjs";
 
 /** Public key that seals the test coupon code in the public deploy log (see below). */
 const TEST_CODE_KEY = `-----BEGIN PUBLIC KEY-----
@@ -36,7 +37,7 @@ async function cf(path, init = {}) {
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
   });
   const body = await res.json();
-  return { ok: res.ok && body.success, result: body.result, errors: body.errors };
+  return { ok: res.ok && body.success, status: res.status, result: body.result, errors: body.errors };
 }
 
 // A token for "all accounts" may see several: the first is used unless CLOUDFLARE_ACCOUNT_ID says.
@@ -101,19 +102,14 @@ else {
 }
 log(`Deploying to ${origin}`);
 
-wrangler(["d1", "migrations", "apply", "openmesh", "--remote"]);
-wrangler([
-  "deploy",
-  "--var",
-  `PUBLIC_URL:${origin}`,
-  ...(env.CUSTOM_DOMAIN ? ["--domain", env.CUSTOM_DOMAIN] : []),
-]);
-
-const existing = new Set(
-  JSON.parse(
-    execFileSync("pnpm", ["exec", "wrangler", "secret", "list", "--format", "json"], { env: wranglerEnv }),
-  ).map((s) => s.name),
-);
+// Read secret names without deploying new site assets against the previous checkout price.
+// https://developers.cloudflare.com/api/workers/secrets/methods/list/
+const boundSecrets = await cf(`/accounts/${accountId}/workers/scripts/openmesh/secrets`);
+if (!boundSecrets.ok && boundSecrets.status !== 404)
+  throw new Error(`Cannot list Worker secrets: ${JSON.stringify(boundSecrets.errors)}`);
+const existing = new Set((boundSecrets.result ?? []).map((secret) => secret.name));
+if (existing.has("STRIPE_PRICE_ID") && !env.STRIPE_SECRET_KEY)
+  throw new Error("STRIPE_SECRET_KEY is required to synchronize the configured checkout price");
 const secrets = {};
 if (!existing.has("BETTER_AUTH_SECRET")) secrets.BETTER_AUTH_SECRET = randomBytes(32).toString("base64url");
 if (!existing.has("LICENSE_PRIVATE_KEY")) {
@@ -127,6 +123,7 @@ if (!existing.has("SEAL_PRIVATE_KEY")) {
   secrets.SEAL_PRIVATE_KEY = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 }
 
+let finalizeStripePrice;
 if (env.STRIPE_SECRET_KEY) {
   const stripe = async (path, params) => {
     const res = await fetch(`https://api.stripe.com/v1${path}`, {
@@ -142,28 +139,19 @@ if (env.STRIPE_SECRET_KEY) {
     return body;
   };
   secrets.STRIPE_SECRET_KEY = env.STRIPE_SECRET_KEY;
-  // US$ 39, or R$ 149 for customers in Brazil (Checkout picks the currency by location).
   // https://docs.stripe.com/payments/checkout/localize-prices/manual-currency-prices
-  const lookup = "openmesh_pro_lifetime";
-  const found = (await stripe(`/prices?active=true&lookup_keys[]=${lookup}&expand[]=data.currency_options`))
-    .data[0];
-  const price = found?.currency_options?.brl
-    ? found
-    : await stripe("/prices", {
-        currency: "usd",
-        unit_amount: "3900",
-        "currency_options[brl][unit_amount]": "14900",
-        lookup_key: lookup,
-        transfer_lookup_key: "true",
-        ...(found ? { product: found.product } : { "product_data[name]": "OpenMesh Pro (lifetime)" }),
-      });
-  // The product's default price can't be archived: point the product at the new price first.
-  const product = await stripe(`/products/${price.product}`);
-  if (product.default_price !== price.id)
-    await stripe(`/products/${price.product}`, { default_price: price.id });
-  const stale = await stripe(`/prices?product=${price.product}&active=true&limit=100`);
-  for (const old of stale.data.filter((p) => p.id !== price.id))
-    await stripe(`/prices/${old.id}`, { active: "false" });
+  const price = await ensureProLifetimePrice(stripe);
+  finalizeStripePrice = async () => {
+    const product = await stripe(`/products/${price.product}`);
+    if (product.default_price !== price.id)
+      await stripe(`/products/${price.product}`, { default_price: price.id });
+    const stale = await stripe(`/prices?product=${price.product}&active=true&limit=100`);
+    for (const old of stale.data.filter((p) => p.id !== price.id))
+      await stripe(`/prices/${old.id}`, { active: "false" });
+    log(
+      `Stripe Pro lifetime price: ${price.unit_amount} USD cents, ${price.currency_options.brl.unit_amount} BRL cents`,
+    );
+  };
   // A 100% coupon for testing a purchase end to end. The repository and its logs are public, so
   // the code is random and never printed: it shows in the Stripe dashboard under Coupons.
   const coupon = "openmesh-test-100";
@@ -225,17 +213,27 @@ if (env.STRIPE_SECRET_KEY) {
   }
 }
 
+wrangler(["d1", "migrations", "apply", "openmesh", "--remote"]);
+const deploy = [
+  "deploy",
+  "--var",
+  `PUBLIC_URL:${origin}`,
+  ...(env.CUSTOM_DOMAIN ? ["--domain", env.CUSTOM_DOMAIN] : []),
+];
 if (Object.keys(secrets).length) {
   const dir = mkdtempSync(join(tmpdir(), "openmesh-"));
   const file = join(dir, "secrets.json");
   try {
     writeFileSync(file, JSON.stringify(secrets), { mode: 0o600 });
-    wrangler(["secret", "bulk", file]);
+    // Publish the site and its matching checkout price in one Worker version.
+    // https://developers.cloudflare.com/workers/configuration/secrets/#upload-secrets-alongside-code
+    wrangler([...deploy, "--secrets-file", file]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
   log(`Set secrets: ${Object.keys(secrets).join(", ")}`);
-}
+} else wrangler(deploy);
+await finalizeStripePrice?.();
 
 // New secrets roll out as a new version: wait for it before reading the public key.
 let publicKey = "";

@@ -317,7 +317,7 @@
     "license": {
       "activation": "Ativação de licença",
       "active": "Licença Pro ativa",
-      "buy": "O Pro custa US$ 39 ou R$ 149, pagamento único e vitalício. Compre em {url}",
+      "buy": "O Pro custa R$ 79 no Brasil ou US$ 19, pagamento único e vitalício. Compre em {url}",
       "code": "Código de licença",
       "expired": "A licença Pro expirou.",
       "inactive": "Sem licença ativa",
@@ -766,8 +766,8 @@
         "freePrice": "Grátis",
         "included": "Incluído",
         "notIncluded": "Não incluído",
-        "proPriceBrl": "R$ 149",
-        "proPriceUsd": "US$ 39",
+        "proPriceBrl": "R$ 79",
+        "proPriceUsd": "US$ 19",
         "row": {
           "api": "API local compatível com OpenAI e Anthropic",
           "budget": "Trava de Gastos",

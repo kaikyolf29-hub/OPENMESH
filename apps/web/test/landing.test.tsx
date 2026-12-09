@@ -13,8 +13,8 @@ describe("landing page", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it.each([
-    { locale: "en", browserLanguage: "en-US", price: "US$ 39" },
-    { locale: "pt", browserLanguage: "pt-BR", price: "R$ 149" },
+    { locale: "en", browserLanguage: "en-US", price: "US$ 19" },
+    { locale: "pt", browserLanguage: "pt-BR", price: "R$ 79" },
   ] as const)(
     "renders every section in $locale with no missing keys",
     async ({ locale, browserLanguage, price }) => {
