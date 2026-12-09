@@ -621,27 +621,6 @@
       "title": "One key. Every AI model. No more getting stuck."
     },
     "landing": {
-      "gallery": {
-        "platform": "OpenMesh Desktop · Windows",
-        "title": "OpenMesh Desktop screenshots",
-        "expand": "View full size",
-        "contract": "Download the API contract (OpenAPI JSON)",
-        "hardware": {
-          "label": "Hardware",
-          "alt": "The embedded Ignis hardware panel showing a Radeon RX 580 with 8 GB of memory.",
-          "caption": "Ignis shows total and available GPU memory."
-        },
-        "providers": {
-          "label": "Providers",
-          "alt": "Provider setup with a service selector, an API key field and collapsed advanced settings.",
-          "caption": "Choose the service and enter your API key. Advanced settings stay folded away."
-        },
-        "publication": {
-          "label": "Publish API",
-          "alt": "The Connect screen with a local Qwen3 model available to publish.",
-          "caption": "Choose which installed models each key can use."
-        }
-      },
       "cta": {
         "body": "Install OpenMesh in a minute and let it pick the best available model for every request.",
         "title": "Stop losing work to rate limits."
@@ -727,6 +706,27 @@
         "rights": "© {year} OpenMesh",
         "source": "Source code",
         "support": "Support"
+      },
+      "gallery": {
+        "contract": "Download the API contract (OpenAPI JSON)",
+        "expand": "View full size",
+        "hardware": {
+          "alt": "The embedded Ignis hardware panel showing a Radeon RX 580 with 8 GB of memory.",
+          "caption": "Ignis shows total and available GPU memory.",
+          "label": "Hardware"
+        },
+        "platform": "OpenMesh Desktop · Windows",
+        "providers": {
+          "alt": "Provider setup with a service selector, an API key field and collapsed advanced settings.",
+          "caption": "Choose the service and enter your API key. Advanced settings stay folded away.",
+          "label": "Providers"
+        },
+        "publication": {
+          "alt": "The Connect screen with a local Qwen3 model available to publish.",
+          "caption": "Choose which installed models each key can use.",
+          "label": "Publish API"
+        },
+        "title": "OpenMesh Desktop screenshots"
       },
       "hero": {
         "eyebrow": "Works with the OpenAI and Anthropic APIs",
