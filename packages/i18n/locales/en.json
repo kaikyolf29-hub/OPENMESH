@@ -707,6 +707,27 @@
         "source": "Source code",
         "support": "Support"
       },
+      "gallery": {
+        "contract": "Download the API contract (OpenAPI JSON)",
+        "expand": "View full size",
+        "hardware": {
+          "alt": "The embedded Ignis hardware panel showing a Radeon RX 580 with 8 GB of memory.",
+          "caption": "Ignis shows total and available GPU memory.",
+          "label": "Hardware"
+        },
+        "platform": "OpenMesh Desktop · Windows",
+        "providers": {
+          "alt": "Provider setup with a service selector, an API key field and collapsed advanced settings.",
+          "caption": "Choose the service and enter your API key. Advanced settings stay folded away.",
+          "label": "Providers"
+        },
+        "publication": {
+          "alt": "The Connect screen with a local Qwen3 model available to publish.",
+          "caption": "Choose which installed models each key can use.",
+          "label": "Publish API"
+        },
+        "title": "OpenMesh Desktop screenshots"
+      },
       "hero": {
         "eyebrow": "Works with the OpenAI and Anthropic APIs",
         "note": "One-time payment · No subscription · Your keys never leave your computer"

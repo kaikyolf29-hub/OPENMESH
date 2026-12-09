@@ -707,6 +707,27 @@
         "source": "Código-fonte",
         "support": "Suporte"
       },
+      "gallery": {
+        "contract": "Baixar contrato da API (OpenAPI JSON)",
+        "expand": "Ampliar captura",
+        "hardware": {
+          "alt": "Tela Placa do Ignis dentro do OpenMesh, com a Radeon RX 580 de 8 GB.",
+          "caption": "O Ignis mostra a memória total e a memória livre da placa.",
+          "label": "Hardware"
+        },
+        "platform": "OpenMesh Desktop · Windows",
+        "providers": {
+          "alt": "Tela Provedores com seleção de serviço, campo de chave e opções avançadas recolhidas.",
+          "caption": "Escolha o serviço e cole sua chave. As opções avançadas ficam recolhidas.",
+          "label": "Provedores"
+        },
+        "publication": {
+          "alt": "Tela Conectar com o Qwen3 local disponível para publicação.",
+          "caption": "Escolha os modelos instalados que cada chave pode usar.",
+          "label": "Publicar API"
+        },
+        "title": "Telas do OpenMesh Desktop"
+      },
       "hero": {
         "eyebrow": "Compatível com as APIs da OpenAI e da Anthropic",
         "note": "Pagamento único · Sem assinatura · Suas chaves nunca saem do seu computador"
