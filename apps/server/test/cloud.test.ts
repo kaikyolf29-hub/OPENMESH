@@ -75,6 +75,28 @@ function stripeEvent(type: string, object: Record<string, unknown>, secret = WEB
 }
 
 describe("cloud worker (Stage 3)", { timeout: 30_000 }, () => {
+  it("accepts the configured workers.dev origin after adding a custom domain", async () => {
+    const { env, app } = await setup();
+    const legacy = "https://openmesh.account.workers.dev";
+    await signIn((path, init) => app.request(path, init, env));
+    const fromAlias = (origin: string) =>
+      app.request(
+        `${legacy}/api/auth/sign-in/email`,
+        {
+          method: "POST",
+          headers: { origin, "content-type": "application/json", cookie: "probe=1" },
+          body: JSON.stringify({
+            email: "ana@example.com",
+            password: "correct horse battery",
+            callbackURL: origin,
+          }),
+        },
+        { ...env, WORKERS_DEV_URL: legacy },
+      );
+    expect((await fromAlias(legacy)).status).toBe(200);
+    expect((await fromAlias("https://other.account.workers.dev")).status).toBe(403);
+  });
+
   it("keeps account data private to signed-in users", async () => {
     const { call } = await setup();
     expect((await call("/v1/account")).status).toBe(401);

@@ -14,6 +14,7 @@ export interface CloudEnv {
   DB: D1Database;
   /** Public origin of the site, e.g. https://openmesh.example. */
   PUBLIC_URL: string;
+  WORKERS_DEV_URL?: string;
   BETTER_AUTH_SECRET: string;
   LICENSE_PRIVATE_KEY: string;
   /** Optional: derived from the private key when unset. */
@@ -49,7 +50,12 @@ function authFor(env: CloudEnv, fetchImpl?: typeof fetch) {
     database: env.DB,
     baseURL: env.PUBLIC_URL,
     secret: env.BETTER_AUTH_SECRET,
-    trustedOrigins: [env.PUBLIC_URL, ...DESKTOP_ORIGINS],
+    advanced: { disableOriginCheck: false },
+    trustedOrigins: [
+      env.PUBLIC_URL,
+      ...(env.WORKERS_DEV_URL ? [env.WORKERS_DEV_URL] : []),
+      ...DESKTOP_ORIGINS,
+    ],
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,

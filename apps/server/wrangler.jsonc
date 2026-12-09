@@ -1,6 +1,8 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "openmesh",
+  // Existing Desktop clients, installer links and the Stripe webhook use this address.
+  "workers_dev": true,
   "main": "src/worker.ts",
   "compatibility_date": "2026-11-19",
   "observability": { "enabled": true },
