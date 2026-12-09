@@ -8,8 +8,10 @@ import {
   inspectorCall,
 } from "@openmesh/ui";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createRoot } from "react-dom/client";
 import "@openmesh/ui/styles.css";
+import { IgnisPanel } from "./ignis-panel.js";
 
 const nativeClient: DesktopClient = {
   preview: false,
@@ -23,9 +25,24 @@ const nativeClient: DesktopClient = {
 
 const savedLocale = localStorage.getItem("openmesh-locale");
 const client = isTauri() ? nativeClient : createPreviewClient();
+const hasIgnisPanel = !client.preview && /Windows|Linux/i.test(navigator.userAgent);
 const locale = isLocale(savedLocale) ? savedLocale : detectLocale(navigator.language);
 document.documentElement.lang = locale === "pt" ? "pt-BR" : "en";
 
+// Keep the system frame if the host cannot grant custom window controls.
+const windowControls = isTauri() && /Windows/i.test(navigator.userAgent) ? getCurrentWindow() : undefined;
+const framedWindow = await windowControls?.setDecorations(false).then(
+  () => windowControls,
+  () => undefined,
+);
+
 await initializeDashboardLanguage(locale);
 const root = document.getElementById("root");
-if (root) createRoot(root).render(<Dashboard client={client} />);
+if (root)
+  createRoot(root).render(
+    <Dashboard
+      client={client}
+      windowControls={framedWindow}
+      ignisPanel={hasIgnisPanel ? (theme) => <IgnisPanel theme={theme} /> : undefined}
+    />,
+  );

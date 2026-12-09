@@ -1,0 +1,36 @@
+import { copyFile, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { prepareIgnisSource } from "./ignis-source.mjs";
+
+const source = await prepareIgnisSource();
+const ui = join(source, "app", "ui");
+const overlay = fileURLToPath(new URL("../ignis/", import.meta.url));
+const publicDir = fileURLToPath(new URL("../public/", import.meta.url));
+const output = join(publicDir, "ignis");
+const files = ["embedded.css", "bridge.js"];
+
+let html = await readFile(join(ui, "index.html"), "utf8");
+for (const [anchor, replacement] of [
+  ['<html lang="pt-BR">', '<html lang="pt-BR" data-embedded="true">'],
+  [
+    '  <link rel="stylesheet" href="style.css">',
+    '  <link rel="stylesheet" href="style.css">\n  <link rel="stylesheet" href="embedded.css">',
+  ],
+  ['<script src="app.js"></script>', '<script src="bridge.js"></script>\n<script src="app.js"></script>'],
+]) {
+  if (!html.includes(anchor))
+    throw new Error(`Ignis HTML is missing the expected asset or element: ${anchor}`);
+  html = html.replace(anchor, replacement);
+}
+
+// Verify both tracked overlays are present before replacing the generated directory.
+const overlays = await Promise.all(files.map((file) => readFile(join(overlay, file))));
+await mkdir(publicDir, { recursive: true });
+await rm(output, { recursive: true, force: true });
+await cp(ui, output, { recursive: true });
+await copyFile(join(source, "LICENSE"), join(output, "LICENSE"));
+await Promise.all([
+  writeFile(join(output, "index.html"), html),
+  ...files.map((file, index) => writeFile(join(output, file), overlays[index])),
+]);

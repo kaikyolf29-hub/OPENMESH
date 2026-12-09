@@ -80,6 +80,24 @@ Claude model names (`claude-*`) work too: `server.modelAliases` sends Haiku name
 and the others to Mesh Pro. The key can go in `x-api-key` or `Authorization: Bearer`. The ids
 used before the rename (`modal-m1.0-pro`, `titan-t1-ultra`, `studio-v1-max`) still work.
 
+### Codex and the OpenAI Responses SDK
+
+In Codex, set the following values in `~/.codex/config.toml`. For a published Ignis model, use its exact model ID and the base URL shown in OpenMesh. Set `OPENMESH_API_KEY` to the publication key or the local server’s configured API key. For local servers with authentication disabled, any nonempty environment value works.
+
+```toml
+model = "mesh-go"
+model_provider = "openmesh"
+web_search = "disabled"
+
+[model_providers.openmesh]
+name = "OpenMesh"
+base_url = "http://127.0.0.1:11471/v1"
+env_key = "OPENMESH_API_KEY"
+wire_api = "responses"
+```
+
+The endpoint streams text, reasoning summaries and client-executed functions. Applications using the OpenAI SDK can call `client.responses.create(model=..., input=..., store=False)`. Send previous messages, function calls and their outputs with each continuation. Built-in hosted tools require an external service.
+
 ### Providers
 
 - **Groq, NVIDIA NIM, and Google AI Studio** have OpenAI-compatible presets. The sample

@@ -1,4 +1,7 @@
-use reqwest::{Method, blocking::Client};
+use reqwest::{
+    Method,
+    blocking::{Client, Response},
+};
 use serde_json::{Value, json};
 use std::{path::Path, process::Command, time::Duration};
 
@@ -8,6 +11,74 @@ pub struct Engine {
     pub origin: String,
     pub token: String,
     child: Sidecar,
+}
+
+pub struct EngineTarget {
+    origin: String,
+    token: String,
+    http: Client,
+}
+
+impl EngineTarget {
+    pub fn require_hf_memory(&self) -> AppResult<()> {
+        let account = self.request(Method::GET, "/motor/hf/conta", &[], None)?;
+        if account["somente_memoria"] != true {
+            return Err("engine");
+        }
+        Ok(())
+    }
+
+    pub fn restore_hf_token(&self, token: &str) -> AppResult<()> {
+        self.require_hf_memory()?;
+        self.request(
+            Method::POST,
+            "/motor/hf/conta",
+            &[],
+            Some(&json!({ "token": token, "restaurar": true })),
+        )?;
+        Ok(())
+    }
+
+    pub fn request(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(&str, &str)],
+        body: Option<&Value>,
+    ) -> AppResult<Value> {
+        self.send(method, path, query, body, None)?
+            .error_for_status()
+            .and_then(|res| res.json())
+            .map_err(|_| "engine")
+    }
+
+    pub fn send(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(&str, &str)],
+        body: Option<&Value>,
+        timeout: Option<Duration>,
+    ) -> AppResult<Response> {
+        let request = self
+            .http
+            .request(method, format!("{}{path}", self.origin))
+            .bearer_auth(&self.token)
+            .query(query);
+        let timeout = timeout.or_else(|| {
+            matches!(path, "/motor/carregar" | "/motor/modelos/carregar")
+                .then(|| Duration::from_secs(180))
+        });
+        let request = match timeout {
+            Some(timeout) => request.timeout(timeout),
+            None => request,
+        };
+        let request = match body {
+            Some(body) => request.json(body),
+            None => request,
+        };
+        request.send().map_err(|_| "engine")
+    }
 }
 
 impl Engine {
@@ -61,19 +132,15 @@ impl Engine {
         query: &[(&str, &str)],
         body: Option<&Value>,
     ) -> AppResult<Value> {
-        let request = http
-            .request(method, format!("{}{path}", self.origin))
-            .bearer_auth(&self.token)
-            .query(query);
-        let request = match body {
-            Some(body) => request.json(body),
-            None => request,
-        };
-        request
-            .send()
-            .and_then(|res| res.error_for_status())
-            .and_then(|res| res.json())
-            .map_err(|_| "engine")
+        self.target(http).request(method, path, query, body)
+    }
+
+    pub fn target(&self, http: &Client) -> EngineTarget {
+        EngineTarget {
+            origin: self.origin.clone(),
+            token: self.token.clone(),
+            http: http.clone(),
+        }
     }
 
     pub fn status(&self, http: &Client, cpu: f32) -> AppResult<Value> {

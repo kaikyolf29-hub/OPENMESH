@@ -18,6 +18,8 @@ export const mediaJobBodySchema = z.object({
   /** `kanata-3.1` or one of its aliases; the only line that makes media. */
   model: z.string().optional(),
   kind: z.enum(["video", "3d"]),
+  /** Bill this configured provider account. When omitted use the first compatible account. */
+  credential_id: z.string().min(1).max(128).optional(),
   prompt: z.string().min(1).max(4000),
   /** Provider parameters, passed as they are (duration, aspect_ratio, texture...). */
   params: z.record(z.string(), z.unknown()).optional(),
@@ -69,6 +71,14 @@ export class MediaJobs {
     this.now = options.now ?? Date.now;
   }
 
+  async providerModels(id: string, signal: AbortSignal) {
+    const credential = this.options.credentials.find((entry) => entry.id === id);
+    const adapter = credential && this.options.adapters.get(credential.provider);
+    if (!credential || !adapter) return undefined;
+    const models = await adapter.listModels(credential, signal);
+    return models.map((model) => model.id);
+  }
+
   async create(input: unknown): Promise<MediaResult> {
     const parsed = mediaJobBodySchema.safeParse(input);
     if (!parsed.success) {
@@ -84,7 +94,11 @@ export class MediaJobs {
     }
     const target = this.options.credentials
       .map((credential) => ({ credential, adapter: this.options.adapters.get(credential.provider) }))
-      .find(({ adapter }) => adapter?.mediaKinds.includes(body.kind));
+      .find(
+        ({ credential, adapter }) =>
+          (!body.credential_id || credential.id === body.credential_id) &&
+          adapter?.mediaKinds.includes(body.kind),
+      );
     if (!target?.adapter)
       return { status: 400, body: error("server.error.mediaUnavailable", "no_media_provider") };
     const { credential, adapter } = target;
@@ -105,7 +119,7 @@ export class MediaJobs {
       virtualModel: MEDIA_MODEL,
       effort: "balanced",
       intent: body.kind,
-      candidate: { credentialId: credential.id, provider: credential.provider, model, tier: credential.tier },
+      candidate: { credentialId: credential.id, provider: credential.provider, model, tier: adapter.tier },
       request,
       attempt: 1,
     });
@@ -168,8 +182,10 @@ export class MediaJobs {
       try {
         job.status = await job.adapter.pollJob(job.externalId, job.credential);
       } catch (err) {
-        // A failed poll is not a failed job: the client asks again.
-        job.adapter.classifyError(err);
+        const failure = job.adapter.classifyError(err);
+        // Transport failures and rate limits can clear. The provider cannot retry a rejected job.
+        if (failure.kind === "bad_request" || failure.kind === "auth" || failure.kind === "no_credit")
+          job.status = { state: "failed", failure };
       }
       if (job.status.state === "succeeded") await this.record(job, "ok");
       else if (job.status.state === "failed" || job.status.state === "cancelled")
@@ -185,6 +201,8 @@ export class MediaJobs {
       object: "media.job",
       model: MEDIA_MODEL,
       kind: job.request.kind,
+      provider_model: job.request.model,
+      credential_id: job.credential.id,
       status: status.state,
       created_at: Math.floor(job.createdAt / 1000),
       ...(status.progress !== undefined && { progress: status.progress }),

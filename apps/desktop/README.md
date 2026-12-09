@@ -6,13 +6,19 @@ idioma e o botão de tema no topo para conferir os componentes nas quatro combin
 
 Para gerar o app nativo, use Node.js 26 ou superior, o Rust estável e os pré-requisitos do Tauri.
 Rode `pnpm build`, `pnpm --filter @openmesh/desktop sidecars` e
-`pnpm --filter @openmesh/desktop tauri build` na raiz. O script verifica o SHA-256 dos arquivos
-do Ignis 0.5.0 para Windows e Linux x64. No macOS, o app se conecta ao Ollama local. Os pacotes
+`pnpm --filter @openmesh/desktop tauri build` na raiz. O script compila a CLI do Ignis a
+partir do commit fixado em `scripts/build-sidecars.mjs` para Windows e Linux x64. No Windows,
+instale os redistribuíveis do Visual C++ pelo instalador do Visual Studio para empacotar as DLLs.
+No macOS, o app se conecta ao Ollama local. Os pacotes
 de teste saem em `apps/desktop/src-tauri/target/release/bundle/`.
 
 No Windows e Linux, abra o app e selecione **Preparar motor local** na primeira execução. O Ignis
 baixa o motor e o modelo de teste. Na tela **Conectar**, gere e copie a chave do Core. O endereço
 padrão é `http://127.0.0.1:11471`. A tela mostra os exemplos dos clientes.
+
+A aba **Ignis** reúne as telas Placa, Modelos, Voz, Motor e Status do mesmo motor que o Desktop
+usa para inferência. **Publicar API** abre a tela para escolher quais modelos instalados uma
+chave pode usar. Ative a rede privada nessa tela para compartilhar a publicação pela LAN ou VPN.
 
 O arquivo `settings.json` na pasta local do OpenMesh guarda referências para o cofre do sistema.
 O último evento de recuperação de sidecar fica em `sidecar-recovery.log`, com hora, componente e resultado.

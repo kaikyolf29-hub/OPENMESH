@@ -4,6 +4,7 @@ mod catalog;
 mod cloud;
 mod desktop;
 mod engine;
+mod ignis_panel;
 mod process;
 mod storage;
 mod updates;
@@ -17,7 +18,7 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
-use catalog::{CatalogInstall, CatalogQuery};
+use catalog::{CatalogAction, CatalogInstall, CatalogQuery};
 use desktop::{Desktop, ProviderInput, ServerAction};
 use storage::Locale;
 use updates::Updates;
@@ -123,6 +124,48 @@ async fn install_model(app: AppHandle, input: CatalogInstall) -> AppResult<()> {
 }
 
 #[tauri::command]
+async fn catalog_action(app: AppHandle, input: CatalogAction) -> AppResult<()> {
+    let target = with_desktop(app, |desktop| desktop.engine_target()).await?;
+    async_runtime::spawn_blocking(move || catalog::model_action(&target, input))
+        .await
+        .map_err(|_| "service")?
+}
+
+#[tauri::command]
+async fn ignis_panel(app: AppHandle, input: ignis_panel::Input) -> AppResult<Value> {
+    match input {
+        ignis_panel::Input::Api { method, path, body }
+            if method == "POST" && path == "/motor/hf/conta" =>
+        {
+            let token = ignis_panel::hugging_face_token(body.as_ref())?.to_owned();
+            with_desktop(app, move |desktop| desktop.set_ignis_hf_token(&token)).await
+        }
+        ignis_panel::Input::Api { method, path, body } => {
+            let target = with_desktop(app, |desktop| desktop.engine_target()).await?;
+            async_runtime::spawn_blocking(move || {
+                ignis_panel::api(&target, &method, &path, body.as_ref())
+            })
+            .await
+            .map_err(|_| "service")?
+        }
+        ignis_panel::Input::OpenLink { url } => {
+            async_runtime::spawn_blocking(move || ignis_panel::open_link(&url))
+                .await
+                .map_err(|_| "service")??;
+            Ok(Value::Null)
+        }
+        ignis_panel::Input::OpenFolder { which } => {
+            let home = with_desktop(app, |desktop| Ok(desktop.ignis_home())).await?;
+            async_runtime::spawn_blocking(move || ignis_panel::open_folder(&home, which))
+                .await
+                .map_err(|_| "service")??;
+            Ok(Value::Null)
+        }
+        ignis_panel::Input::WindowButtons => Ok(Value::Null),
+    }
+}
+
+#[tauri::command]
 async fn prepare_engine(app: AppHandle) -> AppResult<()> {
     with_desktop(app, |desktop| desktop.prepare_engine()).await
 }
@@ -160,6 +203,40 @@ struct PrivacyInput {
 #[tauri::command]
 async fn set_privacy(app: AppHandle, input: PrivacyInput) -> AppResult<()> {
     with_desktop(app, move |desktop| desktop.set_privacy(input.no_training)).await
+}
+
+#[tauri::command]
+async fn list_publishable_models(app: AppHandle) -> AppResult<Vec<Value>> {
+    with_desktop(app, |desktop| desktop.publishable_models()).await
+}
+
+#[derive(Deserialize)]
+struct PublicationInput {
+    models: Vec<String>,
+}
+
+#[tauri::command]
+async fn publish_models(app: AppHandle, input: PublicationInput) -> AppResult<Value> {
+    with_desktop(app, move |desktop| desktop.publish_models(input.models)).await
+}
+
+#[tauri::command]
+async fn revoke_publication(app: AppHandle, input: IdInput) -> AppResult<()> {
+    with_desktop(app, move |desktop| desktop.revoke_publication(&input.id)).await
+}
+
+#[derive(Deserialize)]
+struct AddressInput {
+    host: String,
+    port: u16,
+}
+
+#[tauri::command]
+async fn set_publication_address(app: AppHandle, input: AddressInput) -> AppResult<()> {
+    with_desktop(app, move |desktop| {
+        desktop.set_publication_address(input.host, input.port)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -397,7 +474,13 @@ fn main() {
             save_profile,
             list_catalog,
             install_model,
+            catalog_action,
+            ignis_panel,
             prepare_engine,
+            list_publishable_models,
+            publish_models,
+            revoke_publication,
+            set_publication_address,
             generate_local_key,
             revoke_local_key,
             inspector,

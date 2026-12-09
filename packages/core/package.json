@@ -5,6 +5,10 @@
   "license": "UNLICENSED",
   "type": "module",
   "exports": {
+    "./fal-models": {
+      "types": "./dist/providers/fal/models.d.ts",
+      "default": "./dist/providers/fal/models.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"

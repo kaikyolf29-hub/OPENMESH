@@ -29,15 +29,27 @@ function fakeFal(final: Record<string, unknown> = { status: "COMPLETED" }) {
   return { calls, fetcher: fetcher as typeof fetch };
 }
 
-async function server(options: { fetcher: typeof fetch; hooks?: RouterHooks; fal?: boolean }) {
+async function server(options: {
+  fetcher: typeof fetch;
+  hooks?: RouterHooks;
+  fal?: boolean;
+  secondAccount?: boolean;
+}) {
   const config = makeConfig({
     credentials:
-      options.fal === false ? [] : [{ id: "fal-main", provider: "fal", tier: "paid", apiKeyEnv: "FAL_KEY" }],
+      options.fal === false
+        ? []
+        : [
+            { id: "fal-main", provider: "fal", tier: "paid", apiKeyEnv: "FAL_KEY" },
+            ...(options.secondAccount
+              ? [{ id: "fal-team", provider: "fal", tier: "free" as const, apiKeyEnv: "FAL_TEAM_KEY" }]
+              : []),
+          ],
     profiles: {},
   });
   return startServer({
     config,
-    env: { FAL_KEY: "fal-secret-key" },
+    env: { FAL_KEY: "fal-secret-key", FAL_TEAM_KEY: "team-test-key" },
     port: 0,
     host: "127.0.0.1",
     logger: silentLogger,
@@ -93,6 +105,69 @@ describe("Kanata 3.1 media jobs through fal.ai", () => {
       expect(records).toHaveLength(1);
       expect(records[0]).toMatchObject({ status: "ok", virtualModel: "kanata-3.1", intent: "video" });
       expect(records[0]?.attempts[0]?.costMicros).toBe(700_000);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it("bills the selected account and sends the 3D model and its settings", async () => {
+    const fal = fakeFal();
+    const s = await server({
+      fetcher: fal.fetcher,
+      secondAccount: true,
+      hooks: {
+        beforeAttempt: async ({ candidate }) => {
+          expect(candidate).toMatchObject({ credentialId: "fal-team", tier: "paid" });
+          return "proceed";
+        },
+      },
+    });
+    try {
+      const input = {
+        kind: "3d",
+        prompt: "a wooden chair",
+        params: { texture: false, pbr: false },
+        provider_model: "tripo3d/h3.1/text-to-3d",
+      };
+      const missing = await post(s.url, { ...input, credential_id: "missing" });
+      expect(missing.status).toBe(400);
+      expect(fal.calls).toHaveLength(0);
+      const created = await post(s.url, { ...input, credential_id: "fal-team" });
+      expect(created.status).toBe(202);
+      expect(await created.json()).toMatchObject({
+        provider_model: input.provider_model,
+        credential_id: "fal-team",
+        status: "queued",
+      });
+      expect(fal.calls[0]).toMatchObject({
+        url: `https://queue.fal.run/${input.provider_model}`,
+        auth: "Key team-test-key",
+        body: { prompt: input.prompt, texture: false, pbr: false },
+      });
+    } finally {
+      await s.close();
+    }
+  });
+
+  it("keeps polling after a temporary error and shows a permanent provider refusal", async () => {
+    const fal = fakeFal();
+    let polls = 0;
+    const records: RequestRecord[] = [];
+    const s = await server({
+      fetcher: async (input, init) =>
+        String(input) === STATUS
+          ? Response.json({}, { status: ++polls === 1 ? 503 : 403 })
+          : fal.fetcher(input, init),
+      hooks: { afterRequest: async (r) => void records.push(r) },
+    });
+    try {
+      const { id } = (await (await post(s.url, { kind: "3d", prompt: "a chair" })).json()) as { id: string };
+      const read = async () => (await fetch(`${s.url}/v1/media/jobs/${id}`)).json();
+      expect(await read()).toMatchObject({ status: "queued" });
+      expect(await read()).toMatchObject({ status: "failed", error: { code: "auth" } });
+      expect(await read()).toMatchObject({ status: "failed" });
+      expect(records).toHaveLength(1);
+      expect(polls).toBe(2);
     } finally {
       await s.close();
     }

@@ -146,6 +146,13 @@ export async function startServer(options: StartServerOptions = {}): Promise<Run
 
   const host = options.host ?? config.server.host;
   const port = options.port ?? config.server.port;
+  const listener = await listenApp(app, host, port);
+  logger.info("OpenMesh server listening", { url: listener.url });
+  return { ...listener, app, router, hub };
+}
+
+/** Binds one explicitly selected interface and waits for the listener to be ready. */
+export async function listenApp(app: Pick<Hono, "fetch">, host: string, port: number) {
   const server = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
     const s = serve({ fetch: app.fetch, hostname: host, port }, () => resolve(s));
     s.once("error", reject);
@@ -153,15 +160,10 @@ export async function startServer(options: StartServerOptions = {}): Promise<Run
   const address = server.address() as AddressInfo;
   const urlHost = address.family === "IPv6" ? `[${address.address}]` : address.address;
   const url = `http://${urlHost}:${address.port}`;
-  logger.info("OpenMesh server listening", { url });
-
   return {
     url,
     host: address.address,
     port: address.port,
-    app,
-    router,
-    hub,
     close: () =>
       new Promise<void>((resolve, reject) => {
         if ("closeAllConnections" in server && typeof server.closeAllConnections === "function") {

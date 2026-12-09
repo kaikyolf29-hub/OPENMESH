@@ -1,0 +1,119 @@
+/* Keep the Ignis accent and dense hardware information alongside the OpenMesh shell. */
+:root[data-embedded] {
+  --fonte: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --sombra: none;
+}
+
+:root[data-embedded][data-theme="dark"] {
+  color-scheme: dark;
+  --fundo: #121316;
+  --lateral: #17181c;
+  --painel: #1f2025;
+  --painel-2: #17181c;
+  --linha: #30323a;
+  --linha-forte: #40434c;
+  --texto: #ececee;
+  --suave: #a5a8b0;
+  --fraco: #9699a3;
+  --brasa: #ff9650;
+  --brasa-forte: #ffb37c;
+  --brasa-suave: #41291a;
+  --sobre-brasa: #1b1208;
+  --ok: #5fd38a;
+  --ok-suave: #1d3326;
+  --alerta: #f4b55c;
+  --alerta-suave: #3a2d17;
+  --erro: #ff7d7d;
+  --erro-suave: #3d1f22;
+  --mem-outros: #65707d;
+  --mem-trilho: #32343c;
+}
+
+:root[data-embedded][data-theme="light"] {
+  color-scheme: light;
+  --fundo: #f7f7f8;
+  --lateral: #ffffff;
+  --painel: #ffffff;
+  --painel-2: #f0f0f2;
+  --linha: #e0e0e4;
+  --linha-forte: #cdced5;
+  --texto: #18181b;
+  --suave: #565762;
+  --fraco: #636570;
+  --brasa: #ad3909;
+  --brasa-forte: #8f2d0e;
+  --brasa-suave: #fdeee4;
+  --sobre-brasa: #ffffff;
+  --ok: #126e34;
+  --ok-suave: #e5f4ea;
+  --alerta: #994609;
+  --alerta-suave: #fcf1de;
+  --erro: #b91c1c;
+  --erro-suave: #fbe9e9;
+  --mem-outros: #aab2bf;
+  --mem-trilho: #e7eaef;
+}
+
+html[data-embedded] .app {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+html[data-embedded] .lateral {
+  grid-area: 1 / 1;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-right: 0;
+  border-bottom: 1px solid var(--linha);
+}
+
+html[data-embedded] .menu {
+  flex: 1;
+  flex-direction: row;
+  overflow-x: auto;
+}
+
+html[data-embedded] .menu button {
+  flex: 0 0 auto;
+  gap: 7px;
+  padding: 8px 10px;
+}
+
+html[data-embedded] .rodape {
+  max-width: 12rem;
+  margin-top: 0;
+  padding-block: 6px;
+}
+
+html[data-embedded] #principal {
+  grid-area: 2 / 1;
+  min-width: 0;
+  padding: 18px clamp(10px, 3vw, 28px) 24px;
+}
+
+/* Window chrome, listening address, and application updates belong to the OpenMesh shell. */
+html[data-embedded] .app::after,
+html[data-embedded] .barra-janela,
+html[data-embedded] .marca,
+html[data-embedded] #dica-gnome,
+html[data-embedded] #faixa-att,
+html[data-embedded] #att-instalacao,
+html[data-embedded] .ajuste:has(:is(#cfg-autostart, #cfg-botoes, #cfg-porta, #cfg-att-auto)),
+html[data-embedded] .grupo:has(.caixa-uso) {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  html[data-embedded] .rodape {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-embedded] .ponto {
+    animation: none;
+  }
+}

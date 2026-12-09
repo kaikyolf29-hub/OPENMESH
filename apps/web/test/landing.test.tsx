@@ -1,7 +1,7 @@
 import type { Locale } from "@openmesh/i18n";
 import { initializeDashboardLanguage } from "@openmesh/ui";
 import { renderToString } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Landing } from "../src/site.js";
 
 async function render(locale: Locale) {
@@ -10,14 +10,23 @@ async function render(locale: Locale) {
 }
 
 describe("landing page", () => {
-  it.each(["en", "pt"] as const)("renders every section in %s with no missing keys", async (locale) => {
-    const html = await render(locale);
-    for (const id of ["how", "features", "pricing", "faq"]) expect(html).toContain(`id="${id}"`);
-    // An untranslated key renders as its dotted path.
-    expect(html).not.toMatch(/web\.landing\.|virtualModel\./);
-    expect(html.match(/<details>/g)).toHaveLength(7);
-    expect(html).toContain("US$ 39");
-  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    { locale: "en", browserLanguage: "en-US", price: "US$ 39" },
+    { locale: "pt", browserLanguage: "pt-BR", price: "R$ 149" },
+  ] as const)(
+    "renders every section in $locale with no missing keys",
+    async ({ locale, browserLanguage, price }) => {
+      vi.stubGlobal("navigator", { language: browserLanguage });
+      const html = await render(locale);
+      for (const id of ["how", "features", "pricing", "faq"]) expect(html).toContain(`id="${id}"`);
+      // An untranslated key renders as its dotted path.
+      expect(html).not.toMatch(/web\.landing\.|virtualModel\./);
+      expect(html.match(/<details>/g)).toHaveLength(7);
+      expect(html).toContain(price);
+    },
+  );
 
   it("never names the embedded local engine", async () => {
     for (const locale of ["en", "pt"] as const) expect(await render(locale)).not.toMatch(/ignis/i);

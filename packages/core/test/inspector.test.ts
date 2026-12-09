@@ -83,6 +83,43 @@ async function readEvents(s: RunningServer, count: number, during: () => Promise
 }
 
 describe("Inspector API", () => {
+  it("discovers models with the selected saved credential and omits upstream errors", async () => {
+    const adapter = mockAdapter("mock", {});
+    const secret = "catalog-test-private-key";
+    server = await startServer({
+      config: makeConfig({
+        credentials: [
+          { id: "personal", provider: "mock", tier: "free", apiKeyEnv: "CATALOG_API_KEY" },
+          { id: "broken", provider: "mock", tier: "free" },
+          { id: "media", provider: "fal", tier: "paid" },
+        ],
+      }),
+      env: { CATALOG_API_KEY: secret },
+      port: 0,
+      logger: silentLogger,
+      adapters: [
+        {
+          ...adapter,
+          async listModels(credential) {
+            if (credential.id !== "personal") throw Error(secret);
+            expect(await credential.getSecret?.()).toBe(secret);
+            return ["a", "a", "b"].map((id) => ({ id, provider: "mock" }));
+          },
+        },
+      ],
+    });
+    const url = `${server.url}/openmesh/providers/models`;
+    expect(await (await fetch(`${url}?id=personal`)).json()).toEqual({ data: ["a", "b"] });
+    const failed = await fetch(`${url}?id=broken`);
+    expect(failed.status).toBe(502);
+    expect(await failed.text()).not.toContain(secret);
+    expect((await fetch(`${url}?id=missing`)).status).toBe(404);
+    expect((await fetch(url)).status).toBe(400);
+    expect(await (await fetch(`${url}?id=media`)).json()).toEqual({
+      data: expect.arrayContaining(["fal-ai/kling-video/v2.6/pro/text-to-video"]),
+    });
+  });
+
   it("reports status with health, latency and data policy", async () => {
     const s = await start();
     await chat(s);

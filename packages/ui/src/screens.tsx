@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Check, Copy, Plus, Trash2 } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { syncAccount } from "./account-sync.js";
 import { toggleChoice } from "./choices.js";
@@ -22,23 +22,10 @@ import {
   toRouteRecord,
   type UsageReport,
 } from "./desktop-client.js";
+import { nextProviderId, providerPresets } from "./provider-presets.js";
+import { Publications } from "./publications.js";
 
 const tiers = ["free", "paid", "local"] as const;
-const providerNames = [
-  "openai-compatible",
-  "ignis",
-  "ollama",
-  "groq",
-  "nvidia-nim",
-  "google-ai-studio",
-  "openrouter-free",
-  "cloudflare-workers-ai",
-  "zai-flash",
-  "openai",
-  "anthropic",
-  "gemini",
-  "fal",
-];
 const modelNames: Record<ModelId, string> = {
   "mesh-go": "virtualModel.go.name",
   "mesh-pro": "virtualModel.pro.name",
@@ -51,163 +38,357 @@ const editableProfile = (profile: RouteProfile) => ({
   candidates: profile.candidates.map((candidate) => ({ ...candidate, key: crypto.randomUUID() })),
 });
 
+type CatalogState = { status: "loading" | "ready" | "error"; models: string[] };
+type Catalogs = Record<string, CatalogState>;
+type RouteSelection = { id: ModelId; credential: string; model: string };
+
 export function ProvidersPage({ data, client, act }: PageProps) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState<ProviderEntry>();
-  const [selected, setSelected] = useState("openai-compatible");
+  const [selected, setSelected] = useState("groq");
+  const [catalogs, setCatalogs] = useState<Catalogs>({});
+  const [selection, setSelection] = useState<RouteSelection>();
+  const requests = useRef(new Map<string, object>());
+  const custom = selected === "openai-compatible";
+  const preset = providerPresets.find((entry) => entry.id === selected);
+  const needsEndpoint = custom || selected === "cloudflare-workers-ai";
+  const label = editing?.label || preset?.label || (custom ? t("ui.provider.custom") : selected);
+  const sameAdapter = editing?.provider === selected;
+  const tier = (sameAdapter && editing ? editing.tier : preset?.tier) ?? "paid";
+  const freshId = editing?.id ?? nextProviderId(selected, data.providers);
+  const formKey = JSON.stringify([editing?.id, selected, freshId]);
+  const [formError, setFormError] = useState("");
+  function reset() {
+    setEditing(undefined);
+    setSelected("groq");
+    setFormError("");
+  }
+  async function discover(id: string) {
+    const token = {};
+    requests.current.set(id, token);
+    setCatalogs((previous) => ({ ...previous, [id]: { status: "loading", models: [] } }));
+    let result: CatalogState;
+    try {
+      result = { status: "ready", models: await client.run("provider_models", { id }) };
+    } catch {
+      result = { status: "error", models: [] };
+    }
+    if (requests.current.get(id) === token) setCatalogs((previous) => ({ ...previous, [id]: result }));
+  }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const values = new FormData(form);
-    const label = get(values, "label");
-    const provider = get(values, "provider");
-    const id = editing?.id ?? get(values, "id").toLowerCase();
-    const tier = get(values, "tier") as Tier;
+    const id = editing?.id ?? (get(values, "id") || freshId);
+    if (!editing && data.providers.some((row) => row.id === id)) {
+      setFormError(t("ui.provider.duplicate"));
+      return;
+    }
     const baseUrl = get(values, "baseUrl");
     const secret = get(values, "secret");
     if (
       await act(async () => {
         await client.run("save_provider", {
           id,
-          label,
-          provider,
-          tier,
+          provider: selected,
+          label: get(values, "label") || label,
+          tier: (get(values, "tier") || tier) as Tier,
           ...(baseUrl && { baseUrl }),
           ...(secret && { secret }),
         });
-        const keyField = form.elements.namedItem("secret");
-        if (keyField instanceof HTMLInputElement) keyField.value = "";
+        form.reset();
       })
     ) {
-      form.reset();
-      setEditing(undefined);
-      setSelected("openai-compatible");
+      reset();
+      void discover(id);
     }
   }
+  const endpoint = (
+    <label>
+      {t("ui.provider.baseUrl")}
+      <input
+        type="url"
+        name="baseUrl"
+        required={needsEndpoint}
+        defaultValue={sameAdapter ? editing?.baseUrl : undefined}
+      />
+      {selected === "cloudflare-workers-ai" && <small>{t("ui.provider.workersFree")}</small>}
+    </label>
+  );
   return (
     <div className="mesh-stack">
       <section className="mesh-panel">
-        <h2 className="mesh-visually-hidden">{t("ui.nav.providers")}</h2>
-        {!data.inspector && data.providers.some((provider) => provider.tier === "paid") && (
-          <p>{t("ui.common.paidUnavailable")}</p>
-        )}
-        <ul className="mesh-record-list">
-          {data.providers.map((row) => (
-            <li key={row.id}>
-              {row.managed ? (
-                <span>{row.label || row.id}</span>
-              ) : (
-                <button
-                  type="button"
-                  className="mesh-text-button"
-                  onClick={() => {
-                    setEditing(row);
-                    setSelected(row.provider);
-                  }}
-                >
-                  {row.label || row.id}
-                </button>
-              )}
-              <small>{row.hasSecret ? t("ui.provider.keySaved") : t(`ui.provider.${row.tier}`)}</small>
-              {!row.managed && (
-                <button
-                  type="button"
-                  className="mesh-icon-button"
-                  aria-label={t("ui.action.remove")}
-                  onClick={() => void act(() => client.run("remove_provider", { id: row.id }))}
-                >
-                  <Trash2 size={16} aria-hidden="true" />
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-        <h3 className="mesh-subhead">{editing ? editing.label || editing.id : t("ui.action.add")}</h3>
-        <form className="mesh-form" key={editing?.id ?? "new"} onSubmit={(event) => void save(event)}>
-          <label>
-            {t("ui.provider.id")}
-            <input
-              name="id"
-              required
-              pattern="[a-z0-9][a-z0-9._-]*"
-              defaultValue={editing?.id}
-              readOnly={!!editing}
-            />
-          </label>
-          <label>
-            {t("ui.provider.label")}
-            <input name="label" required defaultValue={editing?.label} />
-          </label>
-          <label>
-            {t("ui.provider.preset")}
-            <select
-              name="provider"
-              value={selected}
-              onChange={(event) => {
-                setSelected(event.target.value);
-                const tier = event.currentTarget.form?.elements.namedItem("tier");
-                if (
-                  tier instanceof HTMLSelectElement &&
-                  ["openai", "anthropic", "gemini", "fal"].includes(event.target.value)
-                )
-                  tier.value = "paid";
-              }}
-            >
-              {providerNames.map((id) => (
-                <option key={id} value={id}>
-                  {id}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t("ui.provider.tier")}
-            <select name="tier" defaultValue={editing?.tier ?? "free"}>
-              {tiers.map((tier) => (
-                <option key={tier} value={tier}>
-                  {t(`ui.provider.${tier}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t("ui.provider.baseUrl")}
-            <input
-              type="url"
-              name="baseUrl"
-              required={selected === "cloudflare-workers-ai" || selected === "openai-compatible"}
-              defaultValue={editing?.baseUrl}
-            />
-            {selected === "cloudflare-workers-ai" && <span>{t("ui.provider.workersFree")}</span>}
-          </label>
-          <label>
-            {t("ui.provider.key")}
-            <input type="password" name="secret" autoComplete="new-password" />
-          </label>
-          <div className="mesh-actions">
-            <button type="submit" className="mesh-primary">
-              {t(editing ? "ui.action.save" : "ui.action.add")}
-            </button>
-            {editing && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditing(undefined);
-                  setSelected("openai-compatible");
+        <h2>{t(editing ? "ui.provider.edit" : "ui.provider.connect")}</h2>
+        <form key={formKey} onSubmit={(event) => void save(event)}>
+          <div className="mesh-form">
+            <label>
+              {t("ui.overview.provider")}
+              <select
+                name="provider"
+                value={selected}
+                onChange={(event) => {
+                  setSelected(event.target.value);
+                  setFormError("");
                 }}
               >
-                {t("ui.action.add")}
+                {tiers.map((group) => (
+                  <optgroup key={group} label={t(`ui.provider.${group}`)}>
+                    {providerPresets
+                      .filter((entry) => entry.tier === group)
+                      .map((entry) => (
+                        <option key={entry.id} value={entry.id}>
+                          {entry.label}
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
+                <option value="openai-compatible">{t("ui.provider.custom")}</option>
+                {!preset && !custom && <option value={selected}>{selected}</option>}
+              </select>
+            </label>
+            {(tier !== "local" || editing?.hasSecret || custom) && (
+              <label>
+                {t("ui.provider.key")}
+                <input
+                  type="password"
+                  name="secret"
+                  autoComplete="new-password"
+                  required={
+                    (!editing?.hasSecret && tier !== "local" && !custom) ||
+                    (!!editing?.hasSecret && !sameAdapter)
+                  }
+                  placeholder={editing?.hasSecret && sameAdapter ? t("ui.provider.keySaved") : undefined}
+                />
+              </label>
+            )}
+            {needsEndpoint && endpoint}
+          </div>
+          <details className="mesh-provider-advanced">
+            <summary>{t("ui.provider.advanced")}</summary>
+            <div className="mesh-form">
+              <label>
+                {t("ui.provider.label")}
+                <input name="label" maxLength={120} defaultValue={label} />
+              </label>
+              <label>
+                {t("ui.provider.id")}
+                <input
+                  name="id"
+                  pattern="[a-z0-9][a-z0-9._\-]*"
+                  maxLength={64}
+                  defaultValue={freshId}
+                  readOnly={!!editing}
+                />
+              </label>
+              {(custom || !preset || tier !== preset.tier) && (
+                <label>
+                  {t("ui.provider.tier")}
+                  <select name="tier" defaultValue={tier}>
+                    {tiers.map((kind) => (
+                      <option value={kind} key={kind}>
+                        {t(`ui.provider.${kind}`)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {!needsEndpoint && endpoint}
+              {tier === "local" && !editing?.hasSecret && !custom && (
+                <label>
+                  {t("ui.provider.key")}
+                  <input type="password" name="secret" autoComplete="new-password" />
+                </label>
+              )}
+            </div>
+          </details>
+          {formError && <p role="alert">{formError}</p>}
+          <div className="mesh-actions">
+            <button type="submit" className="mesh-primary">
+              {t(editing ? "ui.action.save" : "ui.provider.connect")}
+            </button>
+            {editing && (
+              <button type="button" onClick={reset}>
+                {t("ui.provider.cancel")}
               </button>
             )}
           </div>
         </form>
       </section>
-      <ProfileEditor {...{ data, client, act }} />
+      <section className="mesh-panel">
+        <h2>{t("ui.provider.saved")}</h2>
+        {!data.inspector && data.providers.some((provider) => provider.tier === "paid") && (
+          <p>{t("ui.common.paidUnavailable")}</p>
+        )}
+        <ul className="mesh-provider-list">
+          {data.providers.map((row) => {
+            const catalog = catalogs[row.id];
+            return (
+              <li key={row.id}>
+                <div className="mesh-provider-line">
+                  <div>
+                    <strong>{row.label || row.id}</strong>
+                    <small>
+                      {t(`ui.provider.${row.tier}`)}
+                      {row.hasSecret && ` · ${t("ui.provider.keySaved")}`}
+                    </small>
+                  </div>
+                  <div className="mesh-actions">
+                    <button
+                      type="button"
+                      disabled={!data.online || catalog?.status === "loading"}
+                      onClick={() => void discover(row.id)}
+                    >
+                      {t(catalog?.status === "loading" ? "ui.provider.loading" : "ui.provider.find")}
+                    </button>
+                    {!row.managed && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelected(row.provider);
+                            setEditing(row);
+                            setFormError("");
+                          }}
+                        >
+                          {t("ui.provider.edit")}
+                        </button>
+                        <button
+                          type="button"
+                          className="mesh-icon-button"
+                          aria-label={t("ui.action.remove")}
+                          onClick={async () => {
+                            if (await act(() => client.run("remove_provider", { id: row.id }))) {
+                              if (editing?.id === row.id) reset();
+                              requests.current.delete(row.id);
+                              setCatalogs((previous) => {
+                                const { [row.id]: _, ...rest } = previous;
+                                return rest;
+                              });
+                            }
+                          }}
+                        >
+                          <Trash2 size={16} aria-hidden="true" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+                {catalog?.status === "error" && <p role="status">{t("ui.provider.catalogError")}</p>}
+                {catalog?.status === "ready" &&
+                  (catalog.models.length ? (
+                    <form
+                      className="mesh-form"
+                      key={catalog.models.join("\n")}
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const model = get(new FormData(event.currentTarget), "model");
+                        setSelection({
+                          id: row.tier === "paid" ? "mesh-pro" : "mesh-go",
+                          credential: row.id,
+                          model,
+                        });
+                      }}
+                    >
+                      <label>
+                        {t("ui.provider.catalog")}
+                        <select name="model">
+                          {catalog.models.map((model) => (
+                            <option key={model}>{model}</option>
+                          ))}
+                        </select>
+                      </label>
+                      {row.provider !== "fal" && (
+                        <button type="submit">
+                          {t("ui.provider.useModel", {
+                            profile: t(modelNames[row.tier === "paid" ? "mesh-pro" : "mesh-go"]),
+                          })}
+                        </button>
+                      )}
+                    </form>
+                  ) : (
+                    <p role="status">{t("ui.provider.emptyCatalog")}</p>
+                  ))}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      <ProfileEditor {...{ data, client, act, catalogs, discover, selection }} />
     </div>
   );
 }
 
-function ProfileEditor({ data, client, act }: PageProps) {
+function ModelPicker({
+  credential,
+  value,
+  onChange,
+  catalog,
+  discover,
+}: {
+  credential: string;
+  value: string;
+  onChange: (model: string) => void;
+  catalog: CatalogState | undefined;
+  discover: (id: string) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [manual, setManual] = useState(false);
+  const suggestions = catalog?.models ?? [];
+  if (
+    manual ||
+    !credential ||
+    catalog?.status === "error" ||
+    (catalog?.status === "ready" && !suggestions.length)
+  ) {
+    return (
+      <label>
+        {t("ui.profile.candidate")}
+        <input value={value} disabled={!credential} onChange={(event) => onChange(event.target.value)} />
+      </label>
+    );
+  }
+  return (
+    <label>
+      {t("ui.provider.catalog")}
+      <select
+        value={value}
+        onFocus={() => {
+          if (!catalog) void discover(credential);
+        }}
+        onChange={(event) => {
+          if (event.target.selectedOptions[0]?.dataset.manual) setManual(true);
+          else onChange(event.target.value);
+        }}
+      >
+        <option value="">
+          {t(catalog?.status === "loading" ? "ui.provider.loading" : "ui.provider.selectModel")}
+        </option>
+        {value && !suggestions.includes(value) && <option value={value}>{value}</option>}
+        {suggestions.map((model) => (
+          <option key={model} value={model}>
+            {model}
+          </option>
+        ))}
+        <option data-manual="true" value="__openmesh_manual__">
+          {t("ui.provider.manual")}
+        </option>
+      </select>
+    </label>
+  );
+}
+
+function ProfileEditor({
+  data,
+  client,
+  act,
+  catalogs,
+  discover,
+  selection,
+}: PageProps & {
+  catalogs: Catalogs;
+  discover: (id: string) => Promise<void>;
+  selection: RouteSelection | undefined;
+}) {
   const { t } = useTranslation();
   const [id, setId] = useState<ModelId>(modelIds[0]);
   const [profile, setProfile] = useState(() => editableProfile(data.profiles[id] ?? emptyProfile));
@@ -225,6 +406,26 @@ function ProfileEditor({ data, client, act }: PageProps) {
       return candidates.length === draft.candidates.length ? draft : { ...draft, candidates };
     });
   }, [data.providers]);
+  const handled = useRef<RouteSelection | undefined>(undefined);
+  const drafts = useRef<Partial<Record<ModelId, ReturnType<typeof editableProfile>>>>({});
+  const profileSection = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!selection || handled.current === selection) return;
+    handled.current = selection;
+    const draft =
+      id === selection.id ? profile : editableProfile(data.profiles[selection.id] ?? emptyProfile);
+    const { credential, model } = selection;
+    if (draft.mode === "direct") setProfile({ ...draft, lockedModel: { credential, model } });
+    else if (!draft.candidates.some((row) => row.credential === credential && row.model === model))
+      setProfile({
+        ...draft,
+        candidates: [...draft.candidates, { credential, model, enabled: true, key: crypto.randomUUID() }],
+      });
+    else setProfile(draft);
+    setId(selection.id);
+    profileSection.current?.focus();
+    profileSection.current?.scrollIntoView({ block: "start" });
+  }, [selection, id, profile, data.profiles]);
   const change = (index: number, patch: Partial<RouteCandidate>) =>
     setProfile({
       ...profile,
@@ -239,7 +440,7 @@ function ProfileEditor({ data, client, act }: PageProps) {
     setProfile({ ...profile, candidates });
   };
   const providers = data.providers
-    .filter((provider) => id !== "mesh-go" || provider.tier !== "paid")
+    .filter((provider) => provider.provider !== "fal" && (id !== "mesh-go" || provider.tier !== "paid"))
     .map(({ id, label }) => (
       <option key={id} value={id}>
         {label || id}
@@ -249,7 +450,7 @@ function ProfileEditor({ data, client, act }: PageProps) {
     profile.candidates.every((item) => item.credential && item.model.trim()) &&
     (profile.mode !== "direct" || (!!profile.lockedModel?.credential && !!profile.lockedModel?.model.trim()));
   return (
-    <section className="mesh-panel">
+    <section ref={profileSection} tabIndex={-1} className="mesh-panel">
       <h2>{t("ui.profile.title")}</h2>
       <div className="mesh-form">
         <label>
@@ -258,8 +459,9 @@ function ProfileEditor({ data, client, act }: PageProps) {
             value={id}
             onChange={(event) => {
               const next = event.target.value as ModelId;
+              drafts.current[id] = profile;
               setId(next);
-              setProfile(editableProfile(data.profiles[next] ?? emptyProfile));
+              setProfile(drafts.current[next] ?? editableProfile(data.profiles[next] ?? emptyProfile));
             }}
           >
             {modelIds.map((model) => (
@@ -289,54 +491,56 @@ function ProfileEditor({ data, client, act }: PageProps) {
             ))}
           </select>
         </label>
-        <label>
-          {t("ui.overview.effort")}
-          <select
-            value={profile.defaultEffort}
-            onChange={(event) =>
-              setProfile({ ...profile, defaultEffort: event.target.value as RouteProfile["defaultEffort"] })
-            }
-          >
-            {efforts.map((effort) => (
-              <option key={effort} value={effort}>
-                {t(`effort.${effort}.label`)}
-              </option>
-            ))}
-          </select>
-        </label>
       </div>
+      <details className="mesh-provider-advanced">
+        <summary>{t("ui.provider.routingAdvanced")}</summary>
+        <div className="mesh-form">
+          <label>
+            {t("ui.overview.effort")}
+            <select
+              value={profile.defaultEffort}
+              onChange={(event) =>
+                setProfile({ ...profile, defaultEffort: event.target.value as RouteProfile["defaultEffort"] })
+              }
+            >
+              {efforts.map((effort) => (
+                <option key={effort} value={effort}>
+                  {t(`effort.${effort}.label`)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </details>
       {profile.mode === "direct" ? (
         <div className="mesh-form">
           <label>
             {t("ui.overview.provider")}
             <select
               value={profile.lockedModel?.credential ?? ""}
-              onChange={(event) =>
-                setProfile({
-                  ...profile,
-                  lockedModel: { credential: event.target.value, model: profile.lockedModel?.model ?? "" },
-                })
-              }
+              onChange={(event) => {
+                const credential = event.target.value;
+                setProfile({ ...profile, lockedModel: { credential, model: "" } });
+                if (credential && !catalogs[credential]) void discover(credential);
+              }}
             >
               <option value="">{t("ui.profile.selectProvider")}</option>
               {providers}
             </select>
           </label>
-          <label>
-            {t("ui.profile.candidate")}
-            <input
-              value={profile.lockedModel?.model ?? ""}
-              onChange={(event) =>
-                setProfile({
-                  ...profile,
-                  lockedModel: {
-                    credential: profile.lockedModel?.credential ?? "",
-                    model: event.target.value,
-                  },
-                })
-              }
-            />
-          </label>
+          <ModelPicker
+            key={profile.lockedModel?.credential}
+            credential={profile.lockedModel?.credential ?? ""}
+            value={profile.lockedModel?.model ?? ""}
+            catalog={catalogs[profile.lockedModel?.credential ?? ""]}
+            discover={discover}
+            onChange={(model) =>
+              setProfile({
+                ...profile,
+                lockedModel: { credential: profile.lockedModel?.credential ?? "", model },
+              })
+            }
+          />
         </div>
       ) : (
         <div className="mesh-stack">
@@ -354,52 +558,71 @@ function ProfileEditor({ data, client, act }: PageProps) {
                     <select
                       aria-label={t("ui.overview.provider")}
                       value={candidate.credential}
-                      onChange={(event) => change(index, { credential: event.target.value })}
+                      onChange={(event) => {
+                        const credential = event.target.value;
+                        change(index, { credential, model: "" });
+                        if (credential && !catalogs[credential]) void discover(credential);
+                      }}
                     >
                       <option value="">{t("ui.profile.selectProvider")}</option>
                       {providers}
                     </select>
-                    <input
-                      aria-label={t("ui.profile.candidate")}
-                      placeholder={t("ui.profile.candidate")}
+                    <ModelPicker
+                      key={candidate.credential}
+                      credential={candidate.credential}
                       value={candidate.model}
-                      onChange={(event) => change(index, { model: event.target.value })}
+                      onChange={(model) => change(index, { model })}
+                      catalog={catalogs[candidate.credential]}
+                      discover={discover}
                     />
                   </div>
-                  <fieldset className="mesh-chips">
-                    <legend>{t("ui.profile.intent")}</legend>
-                    {intents.map((intent) => (
-                      <label key={intent} className="mesh-chip-toggle">
-                        <input
-                          type="checkbox"
-                          checked={candidate.intents?.includes(intent) ?? false}
-                          onChange={(event) =>
-                            change(index, {
-                              intents: toggleChoice(candidate.intents, intent, event.target.checked, intents),
-                            })
-                          }
-                        />
-                        {t(`ui.intent.${intent === "long_context" ? "longContext" : intent}`)}
-                      </label>
-                    ))}
-                  </fieldset>
-                  <fieldset className="mesh-chips">
-                    <legend>{t("ui.overview.effort")}</legend>
-                    {efforts.map((effort) => (
-                      <label key={effort} className="mesh-chip-toggle">
-                        <input
-                          type="checkbox"
-                          checked={candidate.efforts?.includes(effort) ?? false}
-                          onChange={(event) =>
-                            change(index, {
-                              efforts: toggleChoice(candidate.efforts, effort, event.target.checked, efforts),
-                            })
-                          }
-                        />
-                        {t(`effort.${effort}.label`)}
-                      </label>
-                    ))}
-                  </fieldset>
+                  <details className="mesh-provider-advanced">
+                    <summary>{t("ui.provider.filters")}</summary>
+                    <fieldset className="mesh-chips">
+                      <legend>{t("ui.profile.intent")}</legend>
+                      {intents.map((intent) => (
+                        <label key={intent} className="mesh-chip-toggle">
+                          <input
+                            type="checkbox"
+                            checked={candidate.intents?.includes(intent) ?? false}
+                            onChange={(event) =>
+                              change(index, {
+                                intents: toggleChoice(
+                                  candidate.intents,
+                                  intent,
+                                  event.target.checked,
+                                  intents,
+                                ),
+                              })
+                            }
+                          />
+                          {t(`ui.intent.${intent === "long_context" ? "longContext" : intent}`)}
+                        </label>
+                      ))}
+                    </fieldset>
+                    <fieldset className="mesh-chips">
+                      <legend>{t("ui.overview.effort")}</legend>
+                      {efforts.map((effort) => (
+                        <label key={effort} className="mesh-chip-toggle">
+                          <input
+                            type="checkbox"
+                            checked={candidate.efforts?.includes(effort) ?? false}
+                            onChange={(event) =>
+                              change(index, {
+                                efforts: toggleChoice(
+                                  candidate.efforts,
+                                  effort,
+                                  event.target.checked,
+                                  efforts,
+                                ),
+                              })
+                            }
+                          />
+                          {t(`effort.${effort}.label`)}
+                        </label>
+                      ))}
+                    </fieldset>
+                  </details>
                 </div>
                 <div className="mesh-candidate-side">
                   <label className="mesh-switch">
@@ -491,7 +714,13 @@ function ProfileEditor({ data, client, act }: PageProps) {
   );
 }
 
-export function CatalogPage({ data, client, act, openProviders }: PageProps & { openProviders: () => void }) {
+export function CatalogPage({
+  data,
+  client,
+  act,
+  openProviders,
+  openPublication,
+}: PageProps & { openProviders: () => void; openPublication: (id: string) => void }) {
   const { t } = useTranslation();
   const [source, setSource] = useState<CatalogModel["source"]>("catalog");
   const [term, setTerm] = useState("");
@@ -501,6 +730,8 @@ export function CatalogPage({ data, client, act, openProviders }: PageProps & { 
   const [models, setModels] = useState<CatalogModel[]>([]);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [pendingUntil, setPendingUntil] = useState(0);
+  const [modelAction, setModelAction] = useState<{ id: string; action: "load" | "benchmark" }>();
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -521,24 +752,45 @@ export function CatalogPage({ data, client, act, openProviders }: PageProps & { 
     };
   }, [client, source, query]);
   const downloading = models.some((model) => model.downloading === true && !model.installed);
+  const benchmarking = data.engine?.phase === "preparing";
   useEffect(() => {
-    if (!downloading) return;
+    if (!downloading && !benchmarking && !pendingUntil) return;
     let active = true;
-    const timer = setInterval(() => {
-      void client
-        .run("list_catalog", { source, search: query })
-        .then((updated) => {
-          if (active) setModels(updated);
-        })
-        .catch(() => {
-          if (active) setError(true);
-        });
-    }, 4000);
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const updated = await client.run("list_catalog", { source, search: query });
+        if (active) {
+          setModels(updated);
+          setError(false);
+        }
+      } catch {
+        if (active) setError(true);
+      } finally {
+        if (active) {
+          if (pendingUntil && Date.now() >= pendingUntil) setPendingUntil(0);
+          timer = setTimeout(refresh, 2500);
+        }
+      }
+    }
+    timer = setTimeout(refresh, 2500);
     return () => {
       active = false;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
-  }, [client, downloading, query, source]);
+  }, [benchmarking, client, downloading, pendingUntil, query, source]);
+  async function runModelAction(id: string, action: "load" | "benchmark") {
+    setModelAction({ id, action });
+    try {
+      await act(async () => {
+        await client.run("catalog_action", { id, action });
+        if (action === "benchmark") setPendingUntil(Date.now() + 15000);
+        setModels(await client.run("list_catalog", { source, search: query }));
+      });
+    } finally {
+      setModelAction(undefined);
+    }
+  }
   const visible = models.filter((model) => !commercial || model.commercialUse === true);
   return (
     <div className="mesh-stack">
@@ -586,12 +838,39 @@ export function CatalogPage({ data, client, act, openProviders }: PageProps & { 
           <ul className="mesh-record-list">
             {visible.map((model) => (
               <li key={`${model.id}/${model.detail ?? ""}`}>
-                <span>{model.name}</span>
+                <span>
+                  {model.name}
+                  {(model.modality || model.format) && (
+                    <small>
+                      {[
+                        model.modality && t(`ui.catalog.modality.${model.modality}`),
+                        model.format,
+                        model.quantization,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
+                  )}
+                  {model.benchmark && (
+                    <small>
+                      {t("ui.catalog.benchmarkResult", {
+                        engine: model.benchmark.engine,
+                        rate: model.benchmark.tokensPerSecond.toFixed(1),
+                      })}
+                    </small>
+                  )}
+                </span>
                 <small>{model.license ?? t("ui.catalog.unknownLicense")}</small>
                 {model.commercialUse === false && <small>{t("ui.catalog.notCommercial")}</small>}
                 {model.installed || model.downloading ? (
                   <span className="mesh-chip">
-                    {t(model.installed ? "ui.catalog.installed" : "ui.catalog.downloadRequested")}
+                    {t(
+                      model.loaded
+                        ? "ui.catalog.loaded"
+                        : model.installed
+                          ? "ui.catalog.installed"
+                          : "ui.catalog.downloadRequested",
+                    )}
                   </span>
                 ) : source === "hf" && !model.detail ? (
                   <button
@@ -613,11 +892,66 @@ export function CatalogPage({ data, client, act, openProviders }: PageProps & { 
                           source,
                           ...(model.detail && { detail: model.detail }),
                         });
+                        setPendingUntil(Date.now() + 15000);
                         setModels(await client.run("list_catalog", { source, search: query }));
                       })
                     }
                   >
                     {t(source === "local" ? "ui.action.import" : "ui.action.download")}
+                  </button>
+                )}
+                {model.download && (
+                  <div className="mesh-actions">
+                    <progress
+                      aria-label={t("ui.catalog.downloadRequested")}
+                      {...(model.download.total && {
+                        max: model.download.total,
+                        value: model.download.bytes,
+                      })}
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void act(async () => {
+                          if (!model.download) return;
+                          await client.run("catalog_action", { id: model.download.id, action: "cancel" });
+                          setModels(await client.run("list_catalog", { source, search: query }));
+                        })
+                      }
+                    >
+                      {t("ui.catalog.cancelDownload")}
+                    </button>
+                  </div>
+                )}
+                {model.installed && model.format === "GGUF" && data.engine?.kind === "ignis" && (
+                  <div className="mesh-actions">
+                    {!model.loaded && (
+                      <button
+                        type="button"
+                        disabled={!!modelAction || benchmarking}
+                        onClick={() => void runModelAction(model.id, "load")}
+                      >
+                        {t(
+                          modelAction?.id === model.id && modelAction.action === "load"
+                            ? "ui.catalog.loadingModel"
+                            : "ui.catalog.loadModel",
+                        )}
+                      </button>
+                    )}
+                    {model.modality !== "embeddings" && (
+                      <button
+                        type="button"
+                        disabled={!!modelAction || benchmarking}
+                        onClick={() => void runModelAction(model.id, "benchmark")}
+                      >
+                        {t(benchmarking ? "ui.catalog.benchmarking" : "ui.catalog.benchmark")}
+                      </button>
+                    )}
+                  </div>
+                )}
+                {model.installed && data.engine?.kind === "ignis" && (
+                  <button type="button" onClick={() => openPublication(model.id)}>
+                    {t("ui.publish.action")}
                   </button>
                 )}
               </li>
@@ -1092,7 +1426,12 @@ export function BudgetPage({ data, client, act }: PageProps) {
   );
 }
 
-export function ConnectPage({ data, client, act }: PageProps) {
+export function ConnectPage({
+  data,
+  client,
+  act,
+  initialModel,
+}: PageProps & { initialModel?: string | undefined }) {
   const { t } = useTranslation();
   const [key, setKey] = useState("");
   const [selected, setSelected] = useState("openai");
@@ -1126,6 +1465,15 @@ export function ConnectPage({ data, client, act }: PageProps) {
   };
   return (
     <div className="mesh-stack">
+      {data.engine?.kind === "ignis" && data.publication && (
+        <Publications
+          data={data}
+          client={client}
+          act={act}
+          initialModel={initialModel}
+          publication={data.publication}
+        />
+      )}
       <section className="mesh-panel">
         <h2>{t(`ui.connect.${data.hasLocalKey ? "keyActive" : "keyNone"}`)}</h2>
         {!key && (

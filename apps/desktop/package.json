@@ -6,8 +6,8 @@
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {
-    "build": "vite build",
-    "dev": "vite",
+    "build": "node scripts/prepare-ignis-ui.mjs && vite build",
+    "dev": "node scripts/prepare-ignis-ui.mjs && vite",
     "preview": "vite preview",
     "sidecars": "node scripts/build-sidecars.mjs",
     "tauri": "tauri",
