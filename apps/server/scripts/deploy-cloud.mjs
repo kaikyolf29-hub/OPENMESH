@@ -87,19 +87,18 @@ if (!hasBucket) {
 const wrangler = (args, options = {}) =>
   execFileSync("pnpm", ["exec", "wrangler", ...args], { env: wranglerEnv, stdio: "inherit", ...options });
 
-let origin;
-if (env.CUSTOM_DOMAIN) origin = `https://${env.CUSTOM_DOMAIN}`;
-else {
-  let sub = await cf(`/accounts/${accountId}/workers/subdomain`);
-  if (!sub.ok) {
-    sub = await cf(`/accounts/${accountId}/workers/subdomain`, {
-      method: "PUT",
-      body: JSON.stringify({ subdomain: `openmesh-${accountId.slice(0, 8)}` }),
-    });
-    if (!sub.ok) throw new Error(`workers.dev subdomain: ${JSON.stringify(sub.errors)}`);
-  }
-  origin = `https://openmesh.${sub.result.subdomain}.workers.dev`;
+const customDomain =
+  env.CUSTOM_DOMAIN || (env.GITHUB_REPOSITORY === "kaikyolf29-hub/OPENMESH" ? "kaiky.space" : undefined);
+let sub = await cf(`/accounts/${accountId}/workers/subdomain`);
+if (!sub.ok) {
+  sub = await cf(`/accounts/${accountId}/workers/subdomain`, {
+    method: "PUT",
+    body: JSON.stringify({ subdomain: `openmesh-${accountId.slice(0, 8)}` }),
+  });
+  if (!sub.ok) throw new Error(`workers.dev subdomain: ${JSON.stringify(sub.errors)}`);
 }
+const workersOrigin = `https://openmesh.${sub.result.subdomain}.workers.dev`;
+const origin = customDomain ? `https://${customDomain}` : workersOrigin;
 log(`Deploying to ${origin}`);
 
 // Read secret names without deploying new site assets against the previous checkout price.
@@ -218,7 +217,9 @@ const deploy = [
   "deploy",
   "--var",
   `PUBLIC_URL:${origin}`,
-  ...(env.CUSTOM_DOMAIN ? ["--domain", env.CUSTOM_DOMAIN] : []),
+  "--var",
+  `WORKERS_DEV_URL:${workersOrigin}`,
+  ...(customDomain ? ["--domain", customDomain] : []),
 ];
 if (Object.keys(secrets).length) {
   const dir = mkdtempSync(join(tmpdir(), "openmesh-"));
