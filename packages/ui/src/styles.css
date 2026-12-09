@@ -482,6 +482,14 @@ ul {
 .mesh-main {
   min-width: 0;
 }
+.mesh-ignis-panel {
+  display: block;
+  width: 100%;
+  height: clamp(420px, calc(100dvh - 155px), 900px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--canvas);
+}
 .mesh-content {
   width: min(100%, 1080px);
   margin-inline: auto;

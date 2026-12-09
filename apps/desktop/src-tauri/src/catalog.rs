@@ -263,7 +263,7 @@ fn format_model(model: &Value, source: &str, search: &str) -> Option<Value> {
 }
 
 fn model_modality(model: &Value) -> &'static str {
-    if model["embeddings"] == true {
+    if model["embeddings"] == true || model["tipo"] == "embeddings" {
         "embeddings"
     } else if model["visao"] == true || model["mmproj"].is_object() {
         "vision"
@@ -328,4 +328,26 @@ fn media_models(desktop: &Desktop, source: &str, search: &str, models: &Value) -
             })))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{apply_installed, format_model, json};
+
+    #[test]
+    fn curated_embedding_keeps_its_modality_after_installation() {
+        let catalog = json!({
+            "id": "qwen3-embedding-0.6b",
+            "nome": "Qwen3 Embedding 0.6B",
+            "tipo": "embeddings",
+        });
+        let mut row = format_model(&catalog, "catalog", "").expect("catalog model");
+        assert_eq!(row["modality"], "embeddings");
+        assert_eq!(row["installed"], false);
+
+        apply_installed(&mut row, &json!({ "embeddings": true, "carregado": true }));
+        assert_eq!(row["modality"], "embeddings");
+        assert_eq!(row["installed"], true);
+        assert_eq!(row["loaded"], true);
+    }
 }

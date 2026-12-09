@@ -3,6 +3,7 @@ import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { prepareIgnisSource } from "./ignis-source.mjs";
 
 const desktop = fileURLToPath(new URL("../", import.meta.url));
 const binaries = join(desktop, "src-tauri", "binaries");
@@ -21,8 +22,6 @@ if (Number(process.versions.node.split(".")[0]) < 26) {
 const windows = process.platform === "win32";
 const extension = windows ? ".exe" : "";
 const core = join(binaries, `openmesh-core-${target}${extension}`);
-const ignisRepository = "https://github.com/kaikydev1-jpg/Ignis.git";
-const ignisRevision = "c67297aa5b7dd458e0d9cd965e31a132a4d380e6";
 const winRuntime = ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"];
 
 await mkdir(binaries, { recursive: true });
@@ -48,17 +47,8 @@ try {
   if (process.platform === "darwin") execFileSync("codesign", ["--force", "--sign", "-", core]);
 
   if (process.platform !== "darwin") {
-    const source = join(work, "ignis");
+    const source = await prepareIgnisSource();
     const targetDir = join(desktop, "src-tauri", "target", "ignis");
-    execFileSync("git", ["init", "--quiet", source], { stdio: "inherit" });
-    execFileSync("git", ["fetch", "--quiet", "--depth=1", "--no-tags", ignisRepository, ignisRevision], {
-      cwd: source,
-      stdio: "inherit",
-    });
-    execFileSync("git", ["checkout", "--quiet", "--detach", ignisRevision], {
-      cwd: source,
-      stdio: "inherit",
-    });
     execFileSync("cargo", ["build", "--locked", "--release", "-p", "ignis-cli", "--target-dir", targetDir], {
       cwd: source,
       stdio: "inherit",

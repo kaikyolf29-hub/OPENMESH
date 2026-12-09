@@ -16,6 +16,10 @@ No Windows e Linux, abra o app e selecione **Preparar motor local** na primeira 
 baixa o motor e o modelo de teste. Na tela **Conectar**, gere e copie a chave do Core. O endereço
 padrão é `http://127.0.0.1:11471`. A tela mostra os exemplos dos clientes.
 
+A aba **Ignis** reúne as telas Placa, Modelos, Voz, Motor e Status do mesmo motor que o Desktop
+usa para inferência. **Publicar API** abre a tela para escolher quais modelos instalados uma
+chave pode usar. Ative a rede privada nessa tela para compartilhar a publicação pela LAN ou VPN.
+
 O arquivo `settings.json` na pasta local do OpenMesh guarda referências para o cofre do sistema.
 O último evento de recuperação de sidecar fica em `sidecar-recovery.log`, com hora, componente e resultado.
 

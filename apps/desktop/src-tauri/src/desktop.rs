@@ -280,7 +280,65 @@ impl Desktop {
         self.ignis = self
             .ignis_binary
             .as_ref()
-            .and_then(|binary| Engine::start(binary, &self.data_dir.join("ignis")).ok());
+            .and_then(|binary| Engine::start(binary, &self.ignis_home()).ok());
+        if let Some(reference) = &self.settings.ignis_hf_token_ref
+            && let Ok(token) = storage::read_secret(reference)
+            && let Ok(target) = self.engine_target()
+        {
+            let _ = target.restore_hf_token(&token);
+        }
+    }
+
+    pub fn ignis_home(&self) -> PathBuf {
+        self.data_dir.join("ignis")
+    }
+
+    pub fn set_ignis_hf_token(&mut self, token: &str) -> AppResult<Value> {
+        let target = self.engine_target()?;
+        target.require_hf_memory()?;
+        let previous = self.settings.ignis_hf_token_ref.as_deref();
+        let previous_token = previous
+            .map(storage::read_secret)
+            .transpose()?
+            .unwrap_or_default();
+        let reference = (!token.is_empty())
+            .then(|| storage::store_secret(token))
+            .transpose()?;
+        let change = target
+            .send(
+                Method::POST,
+                "/motor/hf/conta",
+                &[],
+                Some(&json!({ "token": token })),
+                Some(Duration::from_secs(30)),
+            )
+            .and_then(|response| {
+                let status = response.status();
+                let body = response.json::<Value>().map_err(|_| "engine")?;
+                Ok((status, body))
+            });
+        let (status, body) = match change {
+            Ok(result) => result,
+            Err(reason) => {
+                let _ = target.restore_hf_token(&previous_token);
+                let _ = storage::delete_secret(reference.as_deref());
+                return Err(reason);
+            }
+        };
+        if !status.is_success() {
+            let _ = storage::delete_secret(reference.as_deref());
+            return Ok(json!({ "status": status.as_u16(), "corpo": body }));
+        }
+        let mut next = self.settings.clone();
+        let old = std::mem::replace(&mut next.ignis_hf_token_ref, reference.clone());
+        if let Err(reason) = storage::persist(&self.settings_file(), &next) {
+            let _ = target.restore_hf_token(&previous_token);
+            let _ = storage::delete_secret(reference.as_deref());
+            return Err(reason);
+        }
+        self.settings = next;
+        let _ = storage::delete_secret(old.as_deref());
+        Ok(json!({ "status": status.as_u16(), "corpo": body }))
     }
 
     fn start_core(&mut self) -> AppResult<()> {

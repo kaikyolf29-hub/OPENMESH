@@ -5,6 +5,7 @@ import {
   Copy,
   Cpu,
   Database,
+  Flame,
   History,
   Minus,
   PanelTop,
@@ -14,7 +15,7 @@ import {
   SunMoon,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { syncAccount, syncingClient } from "./account-sync.js";
 import type { DesktopClient, EngineMetrics, Locale, ModelId, Snapshot } from "./desktop-client.js";
@@ -25,6 +26,7 @@ const navigation = [
   { id: "overview", icon: PanelTop },
   { id: "providers", icon: Blocks },
   { id: "catalog", icon: Database },
+  { id: "ignis", icon: Flame },
   { id: "history", icon: History },
   { id: "budget", icon: Shield },
   { id: "studio", icon: Clapperboard },
@@ -68,9 +70,11 @@ interface WindowControls {
 
 export function Dashboard({
   client: native,
+  ignisPanel,
   windowControls,
 }: {
   client: DesktopClient;
+  ignisPanel?: ((theme: "light" | "dark") => ReactNode) | undefined;
   windowControls?: WindowControls | undefined;
 }) {
   const { t, i18n } = useTranslation();
@@ -104,7 +108,7 @@ export function Dashboard({
       } catch {
         if (active) setError("ui.common.error");
       } finally {
-        if (active) timer = setTimeout(update, 2500);
+        if (active) timer = setTimeout(update, view === "ignis" ? 7000 : 2500);
       }
     };
     void update();
@@ -112,7 +116,7 @@ export function Dashboard({
       active = false;
       clearTimeout(timer);
     };
-  }, [client]);
+  }, [client, view]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -192,6 +196,7 @@ export function Dashboard({
       />
     ),
     history: data && <HistoryPage data={data} client={client} />,
+    ignis: view === "ignis" && ignisPanel?.(dark ? "dark" : "light"),
     budget: data && <BudgetPage data={data} client={client} act={act} />,
     studio: data && <StudioPage data={data} client={client} act={act} queue={studioJobs} />,
     connect: data && <ConnectPage data={data} client={client} act={act} initialModel={publicationModel} />,
@@ -206,22 +211,24 @@ export function Dashboard({
           {t("ui.app.title")}
         </div>
         <nav className="mesh-nav" aria-label={t("ui.app.title")}>
-          {navigation.map(({ id, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              aria-current={view === id ? "page" : undefined}
-              onClick={() => {
-                setPublicationModel(undefined);
-                setView(id);
-                setError(undefined);
-                setNotice(false);
-              }}
-            >
-              <Icon size={17} aria-hidden="true" />
-              <span>{t(`ui.nav.${id}`)}</span>
-            </button>
-          ))}
+          {navigation
+            .filter(({ id }) => id !== "ignis" || ignisPanel)
+            .map(({ id, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                aria-current={view === id ? "page" : undefined}
+                onClick={() => {
+                  setPublicationModel(undefined);
+                  setView(id);
+                  setError(undefined);
+                  setNotice(false);
+                }}
+              >
+                <Icon size={17} aria-hidden="true" />
+                <span>{t(`ui.nav.${id}`)}</span>
+              </button>
+            ))}
         </nav>
         <div className="mesh-sidebar-foot">
           <div className="mesh-status">
@@ -258,6 +265,18 @@ export function Dashboard({
         <div className="mesh-content">
           <header className="mesh-page-head">
             <h1>{t(`ui.nav.${view}`)}</h1>
+            {view === "ignis" && data?.publication && (
+              <button
+                type="button"
+                className="mesh-button"
+                onClick={() => {
+                  setPublicationModel(undefined);
+                  setView("connect");
+                }}
+              >
+                {t("ui.publish.action")}
+              </button>
+            )}
             {client.preview && <span className="mesh-preview">{t("ui.app.preview")}</span>}
           </header>
           <div className="mesh-feedback" aria-live="polite">

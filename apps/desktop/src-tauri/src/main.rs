@@ -4,6 +4,7 @@ mod catalog;
 mod cloud;
 mod desktop;
 mod engine;
+mod ignis_panel;
 mod process;
 mod storage;
 mod updates;
@@ -128,6 +129,40 @@ async fn catalog_action(app: AppHandle, input: CatalogAction) -> AppResult<()> {
     async_runtime::spawn_blocking(move || catalog::model_action(&target, input))
         .await
         .map_err(|_| "service")?
+}
+
+#[tauri::command]
+async fn ignis_panel(app: AppHandle, input: ignis_panel::Input) -> AppResult<Value> {
+    match input {
+        ignis_panel::Input::Api { method, path, body }
+            if method == "POST" && path == "/motor/hf/conta" =>
+        {
+            let token = ignis_panel::hugging_face_token(body.as_ref())?.to_owned();
+            with_desktop(app, move |desktop| desktop.set_ignis_hf_token(&token)).await
+        }
+        ignis_panel::Input::Api { method, path, body } => {
+            let target = with_desktop(app, |desktop| desktop.engine_target()).await?;
+            async_runtime::spawn_blocking(move || {
+                ignis_panel::api(&target, &method, &path, body.as_ref())
+            })
+            .await
+            .map_err(|_| "service")?
+        }
+        ignis_panel::Input::OpenLink { url } => {
+            async_runtime::spawn_blocking(move || ignis_panel::open_link(&url))
+                .await
+                .map_err(|_| "service")??;
+            Ok(Value::Null)
+        }
+        ignis_panel::Input::OpenFolder { which } => {
+            let home = with_desktop(app, |desktop| Ok(desktop.ignis_home())).await?;
+            async_runtime::spawn_blocking(move || ignis_panel::open_folder(&home, which))
+                .await
+                .map_err(|_| "service")??;
+            Ok(Value::Null)
+        }
+        ignis_panel::Input::WindowButtons => Ok(Value::Null),
+    }
 }
 
 #[tauri::command]
@@ -440,6 +475,7 @@ fn main() {
             list_catalog,
             install_model,
             catalog_action,
+            ignis_panel,
             prepare_engine,
             list_publishable_models,
             publish_models,
