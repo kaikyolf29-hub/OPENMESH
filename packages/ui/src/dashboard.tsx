@@ -74,7 +74,7 @@ export function Dashboard({
   windowControls,
 }: {
   client: DesktopClient;
-  ignisPanel?: ((theme: "light" | "dark") => ReactNode) | undefined;
+  ignisPanel?: ((theme: "light" | "dark", locale: Locale) => ReactNode) | undefined;
   windowControls?: WindowControls | undefined;
 }) {
   const { t, i18n } = useTranslation();
@@ -196,7 +196,7 @@ export function Dashboard({
       />
     ),
     history: data && <HistoryPage data={data} client={client} />,
-    ignis: view === "ignis" && ignisPanel?.(dark ? "dark" : "light"),
+    ignis: view === "ignis" && ignisPanel?.(dark ? "dark" : "light", i18n.language === "pt" ? "pt" : "en"),
     budget: data && <BudgetPage data={data} client={client} act={act} />,
     studio: data && <StudioPage data={data} client={client} act={act} queue={studioJobs} />,
     connect: data && <ConnectPage data={data} client={client} act={act} initialModel={publicationModel} />,
