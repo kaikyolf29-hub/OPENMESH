@@ -1,6 +1,7 @@
 import { copyFile, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withPanelConfirm } from "./ignis-confirm.mjs";
 import { englishIgnisUi } from "./ignis-english.mjs";
 import { prepareIgnisSource } from "./ignis-source.mjs";
 
@@ -25,8 +26,11 @@ for (const [anchor, replacement] of [
   html = html.replace(anchor, replacement);
 }
 
+// The panel answers the Ignis confirmations itself; see scripts/ignis-confirm.mjs.
+const app = withPanelConfirm(await readFile(join(ui, "app.js"), "utf8"));
+
 // The Ignis frontend is Portuguese only; the desktop serves an English copy next to it.
-const english = englishIgnisUi(html, await readFile(join(ui, "app.js"), "utf8"));
+const english = englishIgnisUi(html, app.script);
 if (english.missing.length > 0) {
   console.warn(
     `Ignis English copy: ${english.missing.length} snippet(s) not found in the pinned Ignis UI; they stay in Portuguese. Update scripts/ignis-english.mjs:\n${english.missing.map((snippet) => `  ${snippet}`).join("\n")}`,
@@ -41,6 +45,7 @@ await cp(ui, output, { recursive: true });
 await copyFile(join(source, "LICENSE"), join(output, "LICENSE"));
 await Promise.all([
   writeFile(join(output, "index.html"), html),
+  writeFile(join(output, "app.js"), app.script),
   writeFile(join(output, "index.en.html"), english.html),
   writeFile(join(output, "app.en.js"), english.script),
   ...files.map((file, index) => writeFile(join(output, file), overlays[index])),

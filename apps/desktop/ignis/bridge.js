@@ -55,6 +55,39 @@
       },
     },
   };
+  // The sandbox (no allow-modals) and the macOS webview both turn window.confirm() into an
+  // instant "no". scripts/ignis-confirm.mjs points the Ignis calls here instead.
+  window.openmeshConfirm = (message) =>
+    new Promise((resolve) => {
+      const english = document.documentElement.lang === "en";
+      const dialog = document.createElement("dialog");
+      dialog.className = "openmesh-confirm";
+      const text = document.createElement("p");
+      text.id = "openmesh-confirm-text";
+      text.textContent = String(message);
+      dialog.setAttribute("aria-labelledby", text.id);
+      const actions = document.createElement("div");
+      const choice = (label, className, answer) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = className;
+        button.textContent = label;
+        button.addEventListener("click", () => dialog.close(answer));
+        actions.append(button);
+        return button;
+      };
+      const cancel = choice(english ? "Cancel" : "Cancelar", "botao", "no");
+      choice(english ? "Confirm" : "Confirmar", "botao primario", "yes");
+      dialog.append(text, actions);
+      // Escape closes the dialog with no answer, which counts as "no".
+      dialog.addEventListener("close", () => {
+        dialog.remove();
+        resolve(dialog.returnValue === "yes");
+      });
+      document.body.append(dialog);
+      dialog.showModal();
+      cancel.focus();
+    });
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText: (text) => request({ operation: "copy", text }) },
   });
