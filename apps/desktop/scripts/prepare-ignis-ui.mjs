@@ -1,6 +1,7 @@
 import { copyFile, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withPanelConfirm } from "./ignis-confirm.mjs";
 import { prepareIgnisSource } from "./ignis-source.mjs";
 
 const source = await prepareIgnisSource();
@@ -24,6 +25,9 @@ for (const [anchor, replacement] of [
   html = html.replace(anchor, replacement);
 }
 
+// The panel answers the Ignis confirmations itself; see scripts/ignis-confirm.mjs.
+const app = withPanelConfirm(await readFile(join(ui, "app.js"), "utf8"));
+
 // Verify both tracked overlays are present before replacing the generated directory.
 const overlays = await Promise.all(files.map((file) => readFile(join(overlay, file))));
 await mkdir(publicDir, { recursive: true });
@@ -32,5 +36,6 @@ await cp(ui, output, { recursive: true });
 await copyFile(join(source, "LICENSE"), join(output, "LICENSE"));
 await Promise.all([
   writeFile(join(output, "index.html"), html),
+  writeFile(join(output, "app.js"), app.script),
   ...files.map((file, index) => writeFile(join(output, file), overlays[index])),
 ]);

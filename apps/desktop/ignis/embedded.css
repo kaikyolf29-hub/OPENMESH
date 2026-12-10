@@ -106,6 +106,33 @@ html[data-embedded] .grupo:has(.caixa-uso) {
   display: none;
 }
 
+/* The panel's own confirmation dialog (see bridge.js). */
+html[data-embedded] .openmesh-confirm {
+  max-width: min(28rem, calc(100vw - 32px));
+  padding: 20px;
+  border: 1px solid var(--linha-forte);
+  border-radius: 10px;
+  background: var(--painel);
+  color: var(--texto);
+  font: inherit;
+}
+
+html[data-embedded] .openmesh-confirm::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+html[data-embedded] .openmesh-confirm p {
+  margin: 0 0 18px;
+  line-height: 1.45;
+  white-space: pre-line;
+}
+
+html[data-embedded] .openmesh-confirm div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 @media (max-width: 760px) {
   html[data-embedded] .rodape {
     display: none;
