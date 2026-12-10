@@ -4,8 +4,9 @@
 
 O OpenMesh oferece uma API compatível com a OpenAI que reúne provedores de nuvem e motores
 locais. A CLI aceita `openmesh` e `om`. O Mesh Go reúne APIs gratuitas e motores locais.
-O Mesh Pro usa chaves próprias de provedores pagos. O Kanata 3.1 aparece no catálogo
-de modelos virtuais, com jobs de mídia previstos para uma etapa posterior.
+O Mesh Pro usa chaves próprias de provedores pagos. O Kanata 3.1 cria vídeos e modelos 3D
+como jobs de mídia assíncronos pelo fal.ai: adicione uma credencial com `"provider": "fal"` em
+`credentials`, envie `POST /v1/media/jobs` e consulte `GET /v1/media/jobs/{id}`.
 
 ## Rodar localmente
 

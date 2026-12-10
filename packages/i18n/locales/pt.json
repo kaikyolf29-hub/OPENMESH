@@ -586,7 +586,7 @@
           "title": "Aponte seus apps para o OpenMesh"
         },
         "download": {
-          "body": "Windows e Linux. Os modelos locais já vêm embutidos, não precisa instalar mais nada.",
+          "body": "Windows e Linux. Os modelos locais já vêm embutidos, não precisa instalar mais nada. No Windows, se aparecer \"O Windows protegeu o computador\", clique em Mais informações e depois em Executar assim mesmo.",
           "title": "Instale o app Desktop"
         },
         "signIn": {
@@ -662,7 +662,11 @@
           "a": "Windows e Linux hoje. O macOS está nos planos.",
           "q": "Quais sistemas são suportados?"
         },
-        "title": "Perguntas frequentes"
+        "title": "Perguntas frequentes",
+        "windows": {
+          "a": "O instalador ainda não tem um certificado pago de assinatura de código, então o SmartScreen do Windows mostra \"O Windows protegeu o computador\". Clique em Mais informações e depois em Executar assim mesmo. Baixe só por este site.",
+          "q": "Por que o Windows mostra um aviso na instalação?"
+        }
       },
       "features": {
         "budget": {

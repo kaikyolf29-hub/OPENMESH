@@ -586,7 +586,7 @@
           "title": "Point your apps at OpenMesh"
         },
         "download": {
-          "body": "Windows and Linux. Local models come built in, nothing else to install.",
+          "body": "Windows and Linux. Local models come built in, nothing else to install. On Windows, if you see \"Windows protected your PC\", click More info and then Run anyway.",
           "title": "Install the Desktop app"
         },
         "signIn": {
@@ -662,7 +662,11 @@
           "a": "Windows and Linux today. macOS is planned.",
           "q": "Which systems are supported?"
         },
-        "title": "Frequently asked questions"
+        "title": "Frequently asked questions",
+        "windows": {
+          "a": "The installer doesn't have a paid code-signing certificate yet, so Windows SmartScreen shows \"Windows protected your PC\". Click More info and then Run anyway. Download it only from this site.",
+          "q": "Why does Windows warn me when I install it?"
+        }
       },
       "features": {
         "budget": {

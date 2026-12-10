@@ -8,8 +8,9 @@ OpenMesh puts free cloud AI APIs, your own paid keys (OpenAI, Anthropic, Gemini)
 
 [Leia em português](README.pt-BR.md)
 
-OpenMesh Core serves text today through Mesh Go and Mesh Pro. Kanata 3.1 is
-listed as a virtual model, with asynchronous media jobs planned for a later stage.
+OpenMesh Core serves text through Mesh Go and Mesh Pro. Kanata 3.1 makes videos and 3D
+models as asynchronous media jobs through fal.ai: add a credential with `"provider": "fal"`
+to `credentials`, send `POST /v1/media/jobs` and poll `GET /v1/media/jobs/{id}`.
 
 - Product spec: [docs/SPEC.md](docs/SPEC.md)
 - Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
