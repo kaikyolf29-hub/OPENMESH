@@ -159,7 +159,7 @@ const PLAN_ROWS = [
   ["history", false],
   ["sync", false],
 ] as const;
-const FAQ = ["free", "claudeCode", "keys", "lifetime", "payment", "gpu", "systems"] as const;
+const FAQ = ["free", "claudeCode", "keys", "lifetime", "payment", "gpu", "systems", "windows"] as const;
 const DESKTOP_SCREENS = ["hardware", "providers", "publication"] as const;
 
 function DesktopGallery() {

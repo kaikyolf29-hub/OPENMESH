@@ -13,18 +13,20 @@ describe("landing page", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it.each([
-    { locale: "en", browserLanguage: "en-US", price: "US$ 19" },
-    { locale: "pt", browserLanguage: "pt-BR", price: "R$ 79" },
+    { locale: "en", browserLanguage: "en-US", price: "US$ 19", runAnyway: "Run anyway" },
+    { locale: "pt", browserLanguage: "pt-BR", price: "R$ 79", runAnyway: "Executar assim mesmo" },
   ] as const)(
     "renders every section in $locale with no missing keys",
-    async ({ locale, browserLanguage, price }) => {
+    async ({ locale, browserLanguage, price, runAnyway }) => {
       vi.stubGlobal("navigator", { language: browserLanguage });
       const html = await render(locale);
       for (const id of ["how", "features", "pricing", "faq"]) expect(html).toContain(`id="${id}"`);
       // An untranslated key renders as its dotted path.
       expect(html).not.toMatch(/web\.landing\.|virtualModel\./);
-      expect(html.match(/<details>/g)).toHaveLength(7);
+      expect(html.match(/<details>/g)).toHaveLength(8);
       expect(html).toContain(price);
+      // The unsigned Windows installer: the FAQ tells buyers how to get past SmartScreen.
+      expect(html).toContain(runAnyway);
     },
   );
 
