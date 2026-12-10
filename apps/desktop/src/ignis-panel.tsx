@@ -1,4 +1,4 @@
-import { t } from "@openmesh/i18n";
+import { type Locale, t } from "@openmesh/i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef } from "react";
 
@@ -12,7 +12,10 @@ type Request = {
     | { operation: "copy"; text: string };
 };
 
-export function IgnisPanel({ theme }: { theme: Theme }) {
+// The Ignis frontend is Portuguese only; the build adds an English copy (scripts/ignis-english.mjs).
+const PAGES: Record<Locale, string> = { en: "/ignis/index.en.html", pt: "/ignis/index.html" };
+
+export function IgnisPanel({ theme, locale }: { theme: Theme; locale: Locale }) {
   const channel = useRef<MessagePort | null>(null);
 
   useEffect(() => () => channel.current?.close(), []);
@@ -21,7 +24,7 @@ export function IgnisPanel({ theme }: { theme: Theme }) {
   return (
     <iframe
       className="mesh-ignis-panel"
-      src="/ignis/index.html"
+      src={PAGES[locale]}
       title={t("ui.nav.ignis")}
       sandbox="allow-scripts"
       onLoad={(event) => {
