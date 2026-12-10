@@ -43,6 +43,6 @@ if (root)
     <Dashboard
       client={client}
       windowControls={framedWindow}
-      ignisPanel={hasIgnisPanel ? (theme) => <IgnisPanel theme={theme} /> : undefined}
+      ignisPanel={hasIgnisPanel ? (theme, locale) => <IgnisPanel theme={theme} locale={locale} /> : undefined}
     />,
   );

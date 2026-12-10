@@ -2,10 +2,12 @@ import { expect, type Page, test } from "@playwright/test";
 
 // The Ignis dashboard asks before removing or downloading models. In the sandboxed panel the
 // browser's confirm() always answers "no", so these actions must go through the panel dialog.
-async function openModels(page: Page) {
-  await page.addInitScript(() => {
+const NAV = { pt: ["Seções", "Modelos"], en: ["Sections", "Models"] } as const;
+
+async function openModels(page: Page, locale: keyof typeof NAV = "pt") {
+  await page.addInitScript((locale) => {
     if (window !== window.top) return;
-    localStorage.setItem("openmesh-locale", "pt");
+    localStorage.setItem("openmesh-locale", locale);
     Object.defineProperty(navigator, "userAgent", { value: "Windows NT 10.0" });
     Object.defineProperty(window, "isTauri", { value: true });
     const actions: string[] = [];
@@ -22,7 +24,7 @@ async function openModels(page: Page) {
               online: true,
               port: 11471,
               hasLocalKey: false,
-              locale: "pt",
+              locale,
               inspector: false,
               license: "unavailable",
               providers: [],
@@ -83,11 +85,12 @@ async function openModels(page: Page) {
         },
       },
     });
-  });
+  }, locale);
   await page.goto("/");
   await page.getByRole("button", { name: "Ignis", exact: true }).click();
   const ignis = page.frameLocator('iframe[title="Ignis"]');
-  await ignis.getByRole("navigation", { name: "Seções" }).getByRole("button", { name: "Modelos" }).click();
+  const [sections, models] = NAV[locale];
+  await ignis.getByRole("navigation", { name: sections }).getByRole("button", { name: models }).click();
   await expect(ignis.locator("#instalados")).toContainText("Modelo de teste");
   return ignis;
 }
@@ -122,4 +125,14 @@ test("downloading a model that does not fit asks first, then downloads", async (
   await expect(dialog).toContainText("não cabe inteiro na placa");
   await dialog.locator(".botao.primario").click();
   await expect.poll(() => actions(page)).toContain("/motor/modelos/baixar");
+});
+
+test("the panel dialog follows the English app language", async ({ page }) => {
+  const ignis = await openModels(page, "en");
+  await ignis.locator('[data-acao="remover"][data-id="local-fixture"]').click();
+  const dialog = ignis.getByRole("dialog");
+  await expect(dialog).toContainText('Delete "Modelo de teste" from disk?');
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await expect.poll(() => actions(page)).toContain("/motor/modelos/remover");
 });

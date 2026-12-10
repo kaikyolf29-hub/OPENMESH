@@ -46,7 +46,11 @@
           case "abrir_pasta":
             return request({ operation: "openFolder", which: args.qual });
           default:
-            return Promise.reject(new Error("Comando indisponível"));
+            return Promise.reject(
+              new Error(
+                document.documentElement.lang === "en" ? "Command unavailable" : "Comando indisponível",
+              ),
+            );
         }
       },
     },
