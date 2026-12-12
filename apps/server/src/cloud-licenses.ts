@@ -60,9 +60,10 @@ export class D1LicenseService implements LicenseIssuer {
     return { licenseId: input.id, key, created: result.meta.changes > 0 };
   }
 
+  /** Keeps the first revocation time: a retried refund event changes nothing. */
   async revoke(licenseId: string): Promise<void> {
     await this.options.db
-      .prepare("update licenses set revoked_at = ? where id = ?")
+      .prepare("update licenses set revoked_at = ? where id = ? and revoked_at is null")
       .bind(this.now(), licenseId)
       .run();
   }

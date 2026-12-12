@@ -38,13 +38,22 @@ async function setup() {
     STRIPE_PRICE_ID: "price_pro",
   };
   const stripeCalls: { url: string; body: string }[] = [];
+  /** PaymentIntent -> the Checkout Session it paid, as Stripe's session list answers it. */
+  const sessionsByIntent = new Map<string, string>();
   const stripe = (async (url: string | URL | Request, init?: RequestInit) => {
     stripeCalls.push({ url: String(url), body: String(init?.body) });
+    const lookup = new URL(String(url));
+    if (lookup.pathname === "/v1/checkout/sessions" && lookup.searchParams.has("payment_intent")) {
+      const intent = lookup.searchParams.get("payment_intent") ?? "";
+      if (intent === "pi_stripe_down") return Response.json({ error: {} }, { status: 500 });
+      const id = sessionsByIntent.get(intent);
+      return Response.json({ object: "list", data: id ? [{ id }] : [] });
+    }
     return Response.json({ id: "cs_test_1", url: "https://checkout.stripe.com/c/pay/cs_test_1" });
   }) as typeof fetch;
   const app = createCloudApp({ fetch: stripe });
   const call = (path: string, init: RequestInit = {}) => app.request(path, init, env);
-  return { env, db, app, call, stripeCalls };
+  return { env, db, app, call, stripeCalls, sessionsByIntent };
 }
 
 type Call = Awaited<ReturnType<typeof setup>>["call"];
@@ -198,6 +207,68 @@ describe("cloud worker (Stage 3)", { timeout: 30_000 }, () => {
       license: { plan: string };
     };
     expect(free.license?.plan).toBe("pro");
+  });
+
+  it("revokes the Pro license on a full refund or a lost dispute, and only then", async () => {
+    const { call, db, sessionsByIntent } = await setup();
+    const user = await signIn(call);
+    const userId = (await db.prepare("select id from user").first<{ id: string }>())?.id;
+    const license = async () =>
+      ((await (await call("/v1/account", { headers: user })).json()) as { license: unknown }).license;
+    const revokedAt = async (id: string) => {
+      const row = await db
+        .prepare("select revoked_at from licenses where id = ?")
+        .bind(id)
+        .first<{ revoked_at: number | null }>();
+      return row?.revoked_at;
+    };
+    const buy = async (session: string, intent: string) => {
+      sessionsByIntent.set(intent, session);
+      await call(
+        "/v1/stripe/webhook",
+        stripeEvent("checkout.session.completed", {
+          id: session,
+          client_reference_id: userId,
+          payment_status: "paid",
+        }),
+      );
+      expect(await license()).not.toBeNull();
+    };
+    const send = async (type: string, object: Record<string, unknown>) =>
+      (await call("/v1/stripe/webhook", stripeEvent(type, object))).status;
+
+    await buy("cs_refund", "pi_refund");
+    // A partial refund keeps the license.
+    expect(await send("charge.refunded", { payment_intent: "pi_refund", refunded: false })).toBe(200);
+    expect(await license()).not.toBeNull();
+    // A refund of another product on the same Stripe account changes nothing.
+    expect(await send("charge.refunded", { payment_intent: "pi_other_product", refunded: true })).toBe(200);
+    expect(await license()).not.toBeNull();
+    // When Stripe can't answer, the webhook fails so Stripe delivers the event again later.
+    expect(await send("charge.refunded", { payment_intent: "pi_stripe_down", refunded: true })).toBe(500);
+    expect(await license()).not.toBeNull();
+
+    // The full refund takes the license back, on the account and for the Desktop.
+    expect(await send("charge.refunded", { payment_intent: "pi_refund", refunded: true })).toBe(200);
+    expect(await license()).toBeNull();
+    const first = await revokedAt("lic_cs_refund");
+    expect(first).toEqual(expect.any(Number));
+    // A retried delivery keeps the first revocation time.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(await send("charge.refunded", { payment_intent: "pi_refund", refunded: true })).toBe(200);
+    expect(await revokedAt("lic_cs_refund")).toBe(first);
+    // The person can buy Pro again.
+    expect((await call("/v1/account/checkout", { method: "POST", headers: user })).status).toBe(200);
+
+    // A dispute only counts once it's lost: an open or won one keeps the license.
+    await buy("cs_dispute", "pi_dispute");
+    const opened = { payment_intent: "pi_dispute", status: "needs_response" };
+    expect(await send("charge.dispute.created", opened)).toBe(200);
+    expect(await send("charge.dispute.closed", { payment_intent: "pi_dispute", status: "won" })).toBe(200);
+    expect(await license()).not.toBeNull();
+    expect(await send("charge.dispute.closed", { payment_intent: "pi_dispute", status: "lost" })).toBe(200);
+    expect(await license()).toBeNull();
+    expect(await revokedAt("lic_cs_dispute")).toEqual(expect.any(Number));
   });
 
   it("activates the account's license on the Desktop with the existing client", async () => {
