@@ -4,7 +4,7 @@ param()
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 $prefix = [System.IO.Path]::GetFullPath($env:ProgramFiles) + "\"
-$node = (Get-Command node.exe -CommandType Application).Source
+$node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
 if (-not ($root.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and $node.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase))) {
   throw "Install Node.js and OpenMesh under Program Files."
 }
