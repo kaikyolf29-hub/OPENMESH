@@ -1,0 +1,23 @@
+[Unit]
+Description=OpenMesh publication server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=openmesh
+Group=openmesh
+WorkingDirectory=/opt/openmesh
+StateDirectory=openmesh
+StateDirectoryMode=0700
+UMask=0077
+Environment=OPENMESH_HOME=/var/lib/openmesh
+EnvironmentFile=-/etc/openmesh.env
+ExecStart=/opt/openmesh/om server start
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

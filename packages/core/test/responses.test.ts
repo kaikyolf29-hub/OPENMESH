@@ -123,6 +123,13 @@ describe("Responses API", () => {
     });
     const final = await stream.finalResponse();
     expect(final.model).toBe(model);
+    expect(types.filter((t) => t === "response.output_item.done")).toHaveLength(4);
+    expect(types.indexOf("response.reasoning_summary_text.done")).toBeLessThan(
+      types.indexOf("response.output_text.delta"),
+    );
+    expect(types.indexOf("response.output_text.done")).toBeLessThan(
+      types.indexOf("response.function_call_arguments.delta"),
+    );
     expect(seq).toEqual(seq.map((_, index) => index));
     expect(types.slice(0, 2)).toEqual(["response.created", "response.in_progress"]);
     expect(types.at(-1)).toBe("response.completed");

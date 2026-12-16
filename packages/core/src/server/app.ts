@@ -105,6 +105,17 @@ export function createApp(options: AppOptions): Hono {
       const meta = {
         line: vm.line,
         kind: vm.kind,
+        origin: "router",
+        processing: "routed",
+        billing: "unknown",
+        price_micros: null,
+        capabilities: vm.kind === "chat" ? ["chat"] : ["video", "3d", "jobs"],
+        input_formats: vm.kind === "chat" ? ["text"] : ["text", "image"],
+        output_formats: vm.kind === "chat" ? ["text"] : ["video", "3d"],
+        endpoints:
+          vm.kind === "chat"
+            ? ["/v1/chat/completions", "/v1/messages", "/v1/responses"]
+            : ["/v1/media/jobs", "/v1/media/jobs/{id}"],
         name: t(vm.nameKey),
         description: t(vm.descriptionKey),
         efforts: [...EFFORTS],

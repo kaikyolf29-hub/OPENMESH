@@ -39,6 +39,8 @@ impl Credential {
 
 #[derive(Clone, Deserialize, PartialEq, Serialize)]
 pub struct Publication {
+    #[serde(default)]
+    pub all_local: bool,
     pub id: String,
     pub models: Vec<String>,
     pub secret_ref: String,

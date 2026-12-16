@@ -3,6 +3,7 @@ import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import {
   configSchema,
+  inspectIgnis,
   type PublicationConfig,
   publicationHostAllowed,
   type RequestRecord,
@@ -94,7 +95,14 @@ export async function startDesktopCore(input: SidecarInput, record: (value: Requ
     let published: Awaited<ReturnType<typeof startPublishedServer>> | undefined;
     try {
       if (input.publication?.grants.length && input.embedded && fetcher) {
-        published = await startPublishedServer(input.publication, input.embedded.origin, fetcher, hooks);
+        const { origin } = input.embedded;
+        const inspect = () =>
+          inspectIgnis(async (path) => {
+            const response = await fetcher(origin + path, { signal: AbortSignal.timeout(5000) });
+            if (!response.ok) throw Error("catalog_unavailable");
+            return response.json();
+          });
+        published = await startPublishedServer({ ...input.publication, inspect }, origin, fetcher, hooks);
       }
     } catch {
       // A saved LAN address can disappear when changing networks. Keep the local gateway usable.

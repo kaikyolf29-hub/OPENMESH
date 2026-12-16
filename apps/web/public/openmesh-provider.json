@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMesh model provider",
-    "version": "0.2.1",
-    "description": "Provider contract for OpenMesh Desktop. Use the address and matching key shown in Connect. Discover capabilities on each connection. The router serves Mesh Go, Mesh Pro and Kanata 3.1. The publication address serves only the installed models selected for that revocable key."
+    "version": "0.3.0",
+    "description": "OpenMesh router, Desktop and headless publication protocol. Keep each URL and key together. Model ids are opaque. Discover routes on every connection."
   },
   "servers": [
     {
@@ -23,8 +23,9 @@
       "setup": "Connect > Generate local key. Kanata requires a configured media provider. Its jobs produce video or 3D. A still image uses a published image model."
     },
     "publication": {
-      "setup": "Ignis > Models > import or install. Connect > Publish local models > select models > create publication key. For another device, enable access on a private interface and copy its address.",
-      "revocation": "A revoked publication key receives HTTP 401. Refresh the catalog when the connection or permissions change."
+      "setup": "Choose a fixed list or all runnable local models. The server command is om server publish ID... or om server publish all-local. External services always require an explicit ID.",
+      "revocation": "A revoked publication key receives HTTP 401. Refresh the catalog when the connection or permissions change.",
+      "jobs": "Pass a published model ID and its kind. Send one inline PNG/JPEG if needed. Poll with the original key. DELETE cancels locally. For success, GET /media/jobs/{id}/result from the same baseURL. Result retention is at most one hour and ends at server restart or key revocation."
     },
     "integracao-em-portugues": {
       "conexao": "O provedor é OpenMesh. Guarde o par URL base + referência segura à chave para cada conexão. Copie a URL do Desktop em Conectar. O domínio da loja distribui este arquivo e o instalador. A inferência acontece no endereço do Desktop.",
@@ -32,7 +33,7 @@
       "modelos": "GET /models com Authorization: Bearer <chave>. Use data[].id sem remover barras ou mudar maiúsculas. Em uma consulta bem-sucedida, uma lista vazia é válida. Trate 401 como chave inválida ou revogada. Recarregue ao trocar URL ou chave, na abertura e ao atualizar o seletor.",
       "arquivo-local": "No Desktop, abra Ignis > Modelos. Informe o caminho de um GGUF compatível em uma unidade montada ou importe um modelo detectado. Depois abra Conectar > Publicar modelos locais, selecione o modelo e crie uma chave. Mantenha o arquivo disponível no caminho usado, inclusive em HD externo ou pendrive.",
       "valkode-0.3.3": "O seletor antigo em app/modelos/openmesh.mjs aceita somente IDs começando com mesh-. Use openmesh.kind para mostrar modelos de conversa, inclusive IDs como arquivo/Qwen3-0.6B-Q8_0. No roteador antigo, sem metadados, mesh-go e mesh-pro são os IDs de conversa conhecidos. Preserve a ferramenta Kanata e a chave do roteador. Uma conexão de publicação pode ter portas personalizadas.",
-      "modalidades": "chat usa chat/completions, responses ou messages. Embeddings, imagens e áudio usam as rotas indicadas por openmesh.endpoints. Kanata recebe vídeo ou 3D via POST /media/jobs no roteador. Para uma imagem 2D estática, selecione um modelo publicado de kind image e use images/generations.",
+      "modalidades": "Descubra as rotas em openmesh.endpoints. O roteador mantém o Kanata para vídeo e 3D. A publicação pode oferecer jobs diretos de imagem, vídeo e 3D. Um cliente só de chat precisa implementar as rotas de mídia para baixar um GLB.",
       "exemplos": {
         "listar": "GET {baseURL}/models",
         "conversar": {
@@ -575,8 +576,8 @@
     "/media/jobs": {
       "post": {
         "operationId": "createMediaJob",
-        "summary": "Start a Kanata 3.1 video or 3D job",
-        "x-openmesh-server": "router",
+        "summary": "Submit a Kanata job or address a published media model directly",
+        "x-openmesh-server": "router or publication",
         "requestBody": {
           "required": true,
           "content": {
@@ -606,6 +607,10 @@
           {
             "url": "http://127.0.0.1:11471/v1",
             "description": "Default router on the OpenMesh computer"
+          },
+          {
+            "url": "http://127.0.0.1:11473/v1",
+            "description": "Default publication on the OpenMesh computer. Replace with the address displayed by the Desktop for another host or port."
           }
         ]
       }
@@ -613,8 +618,8 @@
     "/media/jobs/{id}": {
       "get": {
         "operationId": "getMediaJob",
-        "summary": "Poll until succeeded or failed and read result_urls",
-        "x-openmesh-server": "router",
+        "summary": "Poll status. Kanata returns result_urls. Publication returns an authenticated download path.",
+        "x-openmesh-server": "router or publication",
         "parameters": [
           {
             "in": "path",
@@ -627,7 +632,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Poll until succeeded or failed and read result_urls",
+            "description": "Poll status. Kanata returns result_urls. Publication returns an authenticated download path.",
             "content": {
               "application/json": {
                 "schema": {
@@ -644,8 +649,97 @@
           {
             "url": "http://127.0.0.1:11471/v1",
             "description": "Default router on the OpenMesh computer"
+          },
+          {
+            "url": "http://127.0.0.1:11473/v1",
+            "description": "Default publication on the OpenMesh computer. Replace with the address displayed by the Desktop for another host or port."
           }
         ]
+      },
+      "delete": {
+        "operationId": "cancelPublishedMedia",
+        "summary": "Cancel a published job. The underlying executor may continue processing.",
+        "servers": [
+          {
+            "url": "http://127.0.0.1:11473/v1",
+            "description": "Default publication on the OpenMesh computer. Replace with the address displayed by the Desktop for another host or port."
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Poll status. Kanata returns result_urls. Publication returns an authenticated download path.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaJob"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/media/jobs/{id}/result": {
+      "get": {
+        "operationId": "downloadPublishedMedia",
+        "summary": "Read the artifact using the same publication key",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "servers": [
+          {
+            "url": "http://127.0.0.1:11473/v1",
+            "description": "Default publication on the OpenMesh computer. Replace with the address displayed by the Desktop for another host or port."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Binary media",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "model/gltf-binary": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
       }
     }
   },
@@ -684,7 +778,7 @@
             "properties": {
               "kind": {
                 "type": "string",
-                "enum": ["chat", "media", "embedding", "speech", "image", "transcription"]
+                "enum": ["chat", "media", "embedding", "speech", "image", "transcription", "3d", "video"]
               },
               "endpoints": {
                 "type": "array",
@@ -700,6 +794,43 @@
               },
               "name": {
                 "type": "string"
+              },
+              "origin": {
+                "type": "string"
+              },
+              "processing": {
+                "enum": ["local", "external", "routed"]
+              },
+              "billing": {
+                "enum": ["free", "paid", "unknown"]
+              },
+              "price_micros": {
+                "type": ["integer", "null"],
+                "description": "null means unknown, never assume zero."
+              },
+              "capabilities": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "input_formats": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "output_formats": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "state": {
+                "type": "string"
+              },
+              "limits": {
+                "type": "object"
               }
             }
           }
@@ -788,6 +919,72 @@
         "required": ["choices"]
       },
       "MediaRequest": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/KanataRequest"
+          },
+          {
+            "$ref": "#/components/schemas/PublishedJobRequest"
+          }
+        ]
+      },
+      "MediaJob": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["queued", "running", "succeeded", "failed", "cancelled"]
+          },
+          "result_urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "error": {
+            "type": "object"
+          },
+          "model": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "duration_ms": {
+            "type": ["integer", "null"]
+          },
+          "download_url": {
+            "type": "string"
+          },
+          "content_type": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "status"]
+      },
+      "ApiError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "KanataRequest": {
         "type": "object",
         "properties": {
           "model": {
@@ -822,41 +1019,39 @@
         },
         "required": ["kind", "prompt"]
       },
-      "MediaJob": {
+      "PublishedJobRequest": {
         "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
+        "additionalProperties": false,
+        "required": ["model", "kind"],
+        "anyOf": [
+          {
+            "required": ["prompt"]
           },
-          "status": {
+          {
+            "required": ["inputs"]
+          }
+        ],
+        "properties": {
+          "model": {
             "type": "string",
-            "enum": ["queued", "running", "succeeded", "failed"]
+            "minLength": 1
           },
-          "result_urls": {
+          "kind": {
+            "enum": ["image", "video", "3d"]
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "inputs": {
             "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
             "items": {
-              "type": "string"
-            }
-          },
-          "error": {}
-        },
-        "required": ["id", "status"]
-      },
-      "ApiError": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "object",
-            "properties": {
-              "code": {
-                "type": "string"
-              },
-              "type": {
-                "type": "string"
-              },
-              "message": {
-                "type": "string"
-              }
+              "type": "string",
+              "maxLength": 8000000,
+              "pattern": "^data:image/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$"
             }
           }
         }

@@ -30,6 +30,8 @@ export class ResponsesOutput {
   readonly items: OutputItem[] = [];
   usage?: TokenUsage;
   private sequence = 0;
+  private closed = new Set<number>();
+  private finished = false;
   private finishReason: FinishReason = "stop";
   private textIndex: number | undefined;
   private reasoningIndex: number | undefined;
@@ -93,6 +95,7 @@ export class ResponsesOutput {
   }
 
   *push(chunk: NormalizedChunk): Generator<WireEvent> {
+    if (this.finished) return;
     switch (chunk.type) {
       case "usage":
         this.usage = chunk.usage;
@@ -102,6 +105,7 @@ export class ResponsesOutput {
         return;
       case "text": {
         if (!chunk.text) return;
+        yield* this.finishPart(this.reasoningIndex);
         this.reasoningIndex = undefined;
         if (this.textIndex === undefined) {
           this.textIndex = this.items.length;
@@ -137,6 +141,7 @@ export class ResponsesOutput {
       }
       case "reasoning": {
         if (!chunk.text) return;
+        yield* this.finishPart(this.textIndex);
         this.textIndex = undefined;
         if (this.reasoningIndex === undefined) {
           this.reasoningIndex = this.items.length;
@@ -177,6 +182,8 @@ export class ResponsesOutput {
             return;
           }
           this.pendingCalls.delete(chunk.index);
+          yield* this.finishPart(this.textIndex);
+          yield* this.finishPart(this.reasoningIndex);
           this.textIndex = undefined;
           this.reasoningIndex = undefined;
           index = this.items.length;
@@ -204,37 +211,45 @@ export class ResponsesOutput {
     }
   }
 
-  *done(): Generator<WireEvent> {
-    if (this.pendingCalls.size) throw new Error("Upstream function call ended without a name");
-    for (const [output_index, item] of this.items.entries()) {
-      if ("status" in item) item.status = this.status;
-      const ids = { output_index, item_id: item.id };
-      if (item.type === "message") {
-        const part = item.content[0] as TextPart;
-        yield this.event("response.output_text.done", {
-          ...ids,
-          content_index: 0,
-          text: part.text,
-          logprobs: [],
-        });
-        yield this.event("response.content_part.done", { ...ids, content_index: 0, part });
-      } else if (item.type === "reasoning") {
-        const part = item.summary[0] as { type: "summary_text"; text: string };
-        yield this.event("response.reasoning_summary_text.done", {
-          ...ids,
-          summary_index: 0,
-          text: part.text,
-        });
-        yield this.event("response.reasoning_summary_part.done", { ...ids, summary_index: 0, part });
-      } else {
-        yield this.event("response.function_call_arguments.done", {
-          ...ids,
-          name: item.name,
-          arguments: item.arguments,
-        });
-      }
-      yield this.event("response.output_item.done", { output_index, item });
+  private *finishPart(output_index: number | undefined): Generator<WireEvent> {
+    if (output_index === undefined || this.closed.has(output_index)) return;
+    const item = this.items[output_index];
+    if (!item) return;
+    this.closed.add(output_index);
+    if ("status" in item) item.status = this.status;
+    const ids = { output_index, item_id: item.id };
+    if (item.type === "message") {
+      const part = item.content[0] as TextPart;
+      yield this.event("response.output_text.done", {
+        ...ids,
+        content_index: 0,
+        text: part.text,
+        logprobs: [],
+      });
+      yield this.event("response.content_part.done", { ...ids, content_index: 0, part });
+    } else if (item.type === "reasoning") {
+      const part = item.summary[0] as { type: "summary_text"; text: string };
+      yield this.event("response.reasoning_summary_text.done", {
+        ...ids,
+        summary_index: 0,
+        text: part.text,
+      });
+      yield this.event("response.reasoning_summary_part.done", { ...ids, summary_index: 0, part });
+    } else {
+      yield this.event("response.function_call_arguments.done", {
+        ...ids,
+        name: item.name,
+        arguments: item.arguments,
+      });
     }
+    yield this.event("response.output_item.done", { output_index, item });
+  }
+
+  *done(): Generator<WireEvent> {
+    if (this.finished) return;
+    if (this.pendingCalls.size) throw new Error("Upstream function call ended without a name");
+    this.finished = true;
+    for (const index of this.items.keys()) yield* this.finishPart(index);
     yield this.event(`response.${this.status}`, { response: this.response(this.status) });
   }
 }

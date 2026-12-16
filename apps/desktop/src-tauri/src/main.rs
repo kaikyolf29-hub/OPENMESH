@@ -212,12 +212,17 @@ async fn list_publishable_models(app: AppHandle) -> AppResult<Vec<Value>> {
 
 #[derive(Deserialize)]
 struct PublicationInput {
+    #[serde(default, rename = "allLocal")]
+    all_local: bool,
     models: Vec<String>,
 }
 
 #[tauri::command]
 async fn publish_models(app: AppHandle, input: PublicationInput) -> AppResult<Value> {
-    with_desktop(app, move |desktop| desktop.publish_models(input.models)).await
+    with_desktop(app, move |desktop| {
+        desktop.publish_models(input.models, input.all_local)
+    })
+    .await
 }
 
 #[tauri::command]
