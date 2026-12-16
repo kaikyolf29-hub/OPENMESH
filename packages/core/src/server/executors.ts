@@ -64,7 +64,11 @@ async function comfyRun(
       if (result?.outputs) {
         const outputs = result.outputs[config.outputNode];
         const file =
-          outputs?.images?.[0] ?? outputs?.files?.[0] ?? outputs?.mesh?.[0] ?? outputs?.videos?.[0];
+          // Native SaveGLB uses "3d". A preview in "images" must not override the requested mesh.
+          (input.kind === "3d" ? (outputs?.["3d"]?.[0] ?? outputs?.mesh?.[0]) : undefined) ??
+          (input.kind === "video" ? outputs?.videos?.[0] : undefined) ??
+          outputs?.files?.[0] ??
+          outputs?.images?.[0];
         if (
           file?.type !== "output" ||
           typeof file.filename !== "string" ||
@@ -117,7 +121,9 @@ export function executor(config: ExecutorConfig, env: NodeJS.ProcessEnv): MediaE
   )
     throw Error("config");
   const key = config.keyEnv ? env[config.keyEnv] : undefined;
-  const missing = external && (!config.keyEnv || !Object.hasOwn(env, config.keyEnv) || !key?.trim());
+  const missing =
+    (external || !!(config.keyEnv && !config.comfy)) &&
+    (!config.keyEnv || !Object.hasOwn(env, config.keyEnv) || !key?.trim());
   return {
     id: config.id,
     name: config.name,
@@ -127,7 +133,8 @@ export function executor(config: ExecutorConfig, env: NodeJS.ProcessEnv): MediaE
     memoryMiB: config.memoryMiB,
     requiresImage: !!(config.comfy || config.requiresImage),
     async available() {
-      if (external) return !missing;
+      if (missing) return false;
+      if (external) return true;
       if (config.comfy) {
         const { workflow, imageNode, outputNode, promptNode } = config.comfy;
         if (
