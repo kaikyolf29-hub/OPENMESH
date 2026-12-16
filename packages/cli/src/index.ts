@@ -3,6 +3,7 @@ import { DEFAULT_LOCALE, isLocale, setLocale, t } from "@openmesh/i18n";
 import { Command, CommanderError, Help } from "commander";
 import { getConfigValue, parseConfigValue, setConfigValue } from "./config-file.js";
 import { CliError, hasErrorCode } from "./errors.js";
+import { publicationCommand } from "./publication.js";
 import { readLastModel, readLogs, readServerStatus, startCliServer } from "./runtime.js";
 
 export interface CliOptions {
@@ -59,6 +60,13 @@ export async function runCli(argv: readonly string[], options: CliOptions = {}):
     .action(() => {
       if (program.opts<{ about?: boolean }>().about) print(t("cli.about"));
       else program.outputHelp();
+    });
+
+  program
+    .command("server <action> [values...]")
+    .description(t("cli.server.description"))
+    .action(async (action: string, values: string[]) => {
+      await publicationCommand(action, values, options.env ?? process.env, print);
     });
 
   program

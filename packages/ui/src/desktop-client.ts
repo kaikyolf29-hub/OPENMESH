@@ -101,7 +101,7 @@ export interface PublicationState {
   host: string;
   port: number;
   listening: boolean;
-  grants: { id: string; models: string[] }[];
+  grants: { id: string; allLocal?: boolean; models: string[] }[];
 }
 
 export interface Snapshot {
@@ -208,7 +208,7 @@ export interface DesktopCommands {
   catalog_action: Command<{ id: string; action: "load" | "benchmark" | "cancel" }, void>;
   prepare_engine: Command<undefined, void>;
   list_publishable_models: Command<undefined, PublishableModel[]>;
-  publish_models: Command<{ models: string[] }, { id: string; key: string }>;
+  publish_models: Command<{ allLocal?: boolean; models: string[] }, { id: string; key: string }>;
   revoke_publication: Command<{ id: string }, void>;
   set_publication_address: Command<{ host: string; port: number }, void>;
   generate_local_key: Command<undefined, { key: string }>;

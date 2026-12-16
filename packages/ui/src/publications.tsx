@@ -75,7 +75,8 @@ export function Publications({ data, client, act, initialModel, publication }: P
   const [catalogState, setCatalogState] = useState<"loading" | "ready" | "error">("loading");
   const [reload, setReload] = useState(0);
   const [selected, setSelected] = useState<string[]>(initialModel ? [initialModel] : []);
-  const [secret, setSecret] = useState<{ id: string; key: string }>();
+  const [allLocal, setAllLocal] = useState(false);
+  const [secret, setSecret] = useState<{ id: string; key: string; models: string[]; allLocal: boolean }>();
   const [grantId, setGrantId] = useState("");
   const [exampleModel, setExampleModel] = useState("");
   const [format, setFormat] = useState<ClientFormat>("openai");
@@ -86,7 +87,7 @@ export function Publications({ data, client, act, initialModel, publication }: P
   const base = `http://${publication.host}:${publication.port}`;
   const endpoint = `${base}/v1`;
   const grant = publication.grants.find((g) => g.id === grantId) ?? publication.grants[0];
-  const authorized = models.filter((m) => grant?.models.includes(m.id));
+  const authorized = models.filter((m) => grant?.allLocal || grant?.models.includes(m.id));
   const model = authorized.find((m) => m.id === exampleModel) ?? authorized[0];
   const example = model && publicationExample(model, base, model.kind === "chat" ? format : "openai");
   const selection = selected.filter((id) => models.some((m) => m.id === id));
@@ -134,11 +135,16 @@ export function Publications({ data, client, act, initialModel, publication }: P
       ) : (
         <fieldset className="mesh-publish-selection">
           <legend>{t("ui.publish.models")}</legend>
+          <label>
+            <input type="checkbox" checked={allLocal} onChange={(e) => setAllLocal(e.target.checked)} />
+            <span>{t("ui.publish.allLocal")}</span>
+          </label>
           {models.map((m) => (
             <label key={m.id}>
               <input
                 type="checkbox"
-                checked={selected.includes(m.id)}
+                disabled={allLocal}
+                checked={allLocal || selected.includes(m.id)}
                 onChange={(e) =>
                   setSelected(e.target.checked ? [...selected, m.id] : selected.filter((id) => id !== m.id))
                 }
@@ -155,12 +161,15 @@ export function Publications({ data, client, act, initialModel, publication }: P
           <button
             type="button"
             className="mesh-primary"
-            disabled={!data.online || !selection.length || !!secret}
+            disabled={!data.online || (!allLocal && !selection.length) || !!secret}
             onClick={() =>
               void act(async () => {
-                const result = await client.run("publish_models", { models: selection });
+                const result = await client.run(
+                  "publish_models",
+                  allLocal ? { models: [], allLocal: true } : { models: selection },
+                );
                 setGrantId(result.id);
-                setSecret(result);
+                setSecret({ ...result, models: allLocal ? models.map((m) => m.id) : selection, allLocal });
                 setCopied(false);
               })
             }
@@ -176,6 +185,26 @@ export function Publications({ data, client, act, initialModel, publication }: P
           <div className="mesh-actions">
             <button type="button" onClick={() => copy(secret.key)}>
               {t(copied ? "ui.publish.copied" : "ui.action.copy")}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                copy(
+                  JSON.stringify(
+                    {
+                      provider: "OpenMesh",
+                      baseURL: endpoint,
+                      key: secret.key,
+                      models: secret.models,
+                      allLocal: secret.allLocal,
+                    },
+                    null,
+                    2,
+                  ),
+                )
+              }
+            >
+              {t("ui.publish.copyConfig")}
             </button>
             <button type="button" onClick={() => setSecret(undefined)}>
               {t("ui.action.dismiss")}
@@ -249,7 +278,7 @@ export function Publications({ data, client, act, initialModel, publication }: P
             {publication.grants.map((g) => (
               <li key={g.id}>
                 <span>
-                  <strong>{g.models.join(", ")}</strong>
+                  <strong>{g.allLocal ? t("ui.publish.allLocal") : g.models.join(", ")}</strong>
                   <small>{g.id.slice(-8)}</small>
                 </span>
                 <button

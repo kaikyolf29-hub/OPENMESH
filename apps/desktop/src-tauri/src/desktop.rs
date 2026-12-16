@@ -251,7 +251,7 @@ impl Desktop {
             "publication": {
                 "listening": online && self.publication_listening, "addresses": self.private_addresses,
                 "host": self.settings.publication_host, "port": self.settings.publication_port,
-                "grants": self.settings.publications.iter().map(|p| json!({"id": p.id, "models": p.models})).collect::<Vec<_>>(),
+                "grants": self.settings.publications.iter().map(|p| json!({"id": p.id, "models": p.models, "allLocal": p.all_local})).collect::<Vec<_>>(),
             },
             "hasLocalKey": self.settings.local_key_ref.is_some(), "providers": providers,
             "profiles": self.settings.profiles, "latest": latest, "engine": engine_status,
@@ -643,14 +643,14 @@ impl Desktop {
         }).collect())
     }
 
-    pub fn publish_models(&mut self, mut models: Vec<String>) -> AppResult<Value> {
+    pub fn publish_models(&mut self, mut models: Vec<String>, all_local: bool) -> AppResult<Value> {
         if !self.core.as_mut().is_some_and(Sidecar::online) {
             return Err("service");
         }
         models.sort();
         models.dedup();
         let installed = self.publishable_models()?;
-        if models.is_empty()
+        if models.is_empty() != all_local
             || !models.iter().all(|id| {
                 installed
                     .iter()
@@ -664,6 +664,7 @@ impl Desktop {
         let reference = storage::store_secret(&key)?;
         let mut next = self.settings.clone();
         next.publications.push(storage::Publication {
+            all_local,
             id: id.clone(),
             models,
             secret_ref: reference.clone(),
@@ -807,7 +808,7 @@ impl Desktop {
             .iter()
             .map(|p| {
                 let key = storage::read_secret(&p.secret_ref)?;
-                Ok(json!({ "key": key, "models": p.models }))
+                Ok(json!({ "key": key, "models": p.models, "allLocal": p.all_local }))
             })
             .collect::<AppResult<_>>()?;
         Ok(without_nulls(json!({

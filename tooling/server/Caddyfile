@@ -1,0 +1,7 @@
+{$OPENMESH_DOMAIN} {
+    @published path /v1/*
+    reverse_proxy @published 127.0.0.1:11473 {
+        flush_interval -1
+    }
+    respond 404
+}

@@ -43,6 +43,11 @@
       "description": "Inicie o servidor local compatível com a OpenAI.",
       "listening": "O OpenMesh está escutando em {url}/v1."
     },
+    "server": {
+      "description": "Gerencie o servidor de publicação. Use start, stop, status, list, catalog, prepare, import, download, cancel, remove, engine, load, unload, publish, grants ou revoke.",
+      "failed": "Operação recusada. Confira o perfil, o servidor e os argumentos.",
+      "unavailable": "Motor indisponível. Confira o executável e o perfil do Ignis."
+    },
     "status": {
       "description": "Mostre o status do servidor e o último modelo real usado.",
       "lastModel": "Última resposta: {provider} / {model}",
@@ -112,6 +117,7 @@
       "mediaModel": "{model} não gera mídia. Use kanata-3.1 para vídeo e 3D.",
       "mediaNotFound": "Pedido de mídia não encontrado. Os pedidos ficam guardados até o servidor reiniciar.",
       "mediaUnavailable": "Nenhum provedor de vídeo ou 3D configurado. Adicione uma chave da fal.ai para usar o Kanata 3.1.",
+      "memoryLimit": "A solicitação excede a memória reservada para este dispositivo.",
       "missingApiKey": "A chave de API do servidor não está definida: defina a variável de ambiente {env}.",
       "modelNotChat": "O {model} gera mídia e não responde chat completions. Use a API de jobs de mídia.",
       "modelNotFound": "O modelo \"{model}\" não existe. Use um destes: {models}.",
@@ -119,6 +125,7 @@
       "notFound": "Rota não encontrada.",
       "promptTooLong": "A conversa ficou longa demais para os modelos por trás de {model}. Encurte a conversa ou comece outra.",
       "promptTooLongCompact": "prompt is too long (capability_rejected: prompt_too_long). A conversa ficou longa demais para os modelos por trás de {model}. Encurte a conversa ou comece outra.",
+      "queueFull": "A fila do dispositivo está cheia. Tente novamente mais tarde.",
       "streamInterrupted": "O provedor parou no meio da resposta e nenhum outro provedor conseguiu continuar.",
       "unauthorized": "Chave de API ausente ou inválida. Envie como \"Authorization: Bearer <chave>\" ou \"x-api-key: <chave>\"."
     },
@@ -401,11 +408,13 @@
     "publish": {
       "action": "Publicar API",
       "address": "Endereço IPv4 privado deste computador",
+      "allLocal": "Todos os modelos locais executáveis, inclusive os que eu instalar depois",
       "clientClaude": "Claude Code",
       "clientCodex": "Codex",
       "clientOpenai": "OpenAI SDK",
       "configure": "Configurar cliente",
       "copied": "Copiado",
+      "copyConfig": "Copiar configuração com chave",
       "download": "Baixar {name}",
       "empty": "Instale um modelo no catálogo para publicar a API.",
       "engineError": "O motor de modelos locais está indisponível.",

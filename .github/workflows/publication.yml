@@ -1,0 +1,52 @@
+name: Publication
+on:
+  pull_request:
+    paths: ["packages/**", "tooling/server*", "tooling/server/**", ".github/workflows/publication.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publication-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            variant: windows-cpu
+          - os: ubuntu-24.04
+            variant: linux-cpu
+          - os: ubuntu-24.04-arm
+            variant: linux-cpu-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec turbo run build --filter=@openmesh/cli...
+      - name: Package and install outside checkout
+        shell: bash
+        run: |
+          node tooling/package-server.mjs "$RUNNER_TEMP/staging"
+          tar -czf openmesh-${{ matrix.variant }}.tar.gz -C "$RUNNER_TEMP/staging" .
+          mkdir "$RUNNER_TEMP/pkg"
+          tar -xzf openmesh-${{ matrix.variant }}.tar.gz -C "$RUNNER_TEMP/pkg"
+      - name: Verify engine and model, infer twice, restart, revoke
+        shell: bash
+        run: |
+          node tooling/server-fixture.mjs "$RUNNER_TEMP/fixture" ${{ matrix.variant }}
+          TEST_MOTORS="$RUNNER_TEMP/fixture/motors" node tooling/server-smoke.mjs "$RUNNER_TEMP/pkg" "$RUNNER_TEMP/fixture/Qwen3-0.6B-Q8_0.gguf" ${{ matrix.variant }}
+      - name: Isolated client and server over TLS
+        if: matrix.variant == 'linux-cpu'
+        run: bash tooling/server-network.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openmesh-${{ matrix.variant }}
+          path: openmesh-*.tar.gz

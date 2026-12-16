@@ -43,6 +43,11 @@
       "description": "Start the local OpenAI-compatible server.",
       "listening": "OpenMesh is listening at {url}/v1."
     },
+    "server": {
+      "description": "Manage the publication server. Use start, stop, status, list, catalog, prepare, import, download, cancel, remove, engine, load, unload, publish, grants or revoke.",
+      "failed": "Request refused. Check the profile, server and arguments.",
+      "unavailable": "Engine unavailable. Check the Ignis executable and profile."
+    },
     "status": {
       "description": "Show server status and the last real model used.",
       "lastModel": "Last response: {provider} / {model}",
@@ -112,6 +117,7 @@
       "mediaModel": "{model} does not make media. Use kanata-3.1 for video and 3D.",
       "mediaNotFound": "Media job not found. Jobs are kept until the server restarts.",
       "mediaUnavailable": "No video or 3D provider is set up. Add a fal.ai key to use Kanata 3.1.",
+      "memoryLimit": "The request exceeds the device memory budget.",
       "missingApiKey": "The server API key is not set: define the environment variable {env}.",
       "modelNotChat": "{model} generates media and does not answer chat completions. Use the media jobs API.",
       "modelNotFound": "The model \"{model}\" does not exist. Use one of: {models}.",
@@ -119,6 +125,7 @@
       "notFound": "Route not found.",
       "promptTooLong": "The conversation is too long for the models behind {model}. Shorten it or start a new one.",
       "promptTooLongCompact": "prompt is too long (capability_rejected: prompt_too_long). The conversation is too long for the models behind {model}. Shorten it or start a new one.",
+      "queueFull": "Device queue full. Try again later.",
       "streamInterrupted": "The provider stopped in the middle of the answer and no other provider could continue it.",
       "unauthorized": "Missing or invalid API key. Send it as \"Authorization: Bearer <key>\" or \"x-api-key: <key>\"."
     },
@@ -401,11 +408,13 @@
     "publish": {
       "action": "Publish API",
       "address": "Private IPv4 address of this computer",
+      "allLocal": "All runnable local models, including future installations",
       "clientClaude": "Claude Code",
       "clientCodex": "Codex",
       "clientOpenai": "OpenAI SDK",
       "configure": "Client setup",
       "copied": "Copied",
+      "copyConfig": "Copy configuration with key",
       "download": "Download {name}",
       "empty": "Install a model in the catalog to publish it.",
       "engineError": "The local model engine is unavailable.",
