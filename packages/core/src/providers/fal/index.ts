@@ -50,7 +50,13 @@ export function falResultUrls(output: unknown): string[] {
 /** fal queue URLs are only ever ours to call: anything else in a job id is refused. */
 function queueUrl(value: string): URL {
   const url = new URL(value);
-  if (url.origin !== FAL_QUEUE_URL || !url.pathname.endsWith("/status"))
+  if (
+    url.username ||
+    url.password ||
+    url.hash ||
+    url.origin !== FAL_QUEUE_URL ||
+    !url.pathname.endsWith("/status")
+  )
     throw new Error("Invalid fal job id");
   return url;
 }
@@ -80,6 +86,7 @@ export class FalAdapter implements MediaProviderAdapter {
     const key = await cred.getSecret?.();
     const response = await this.fetch(url, {
       ...init,
+      redirect: "error",
       headers: { ...(key && { authorization: `Key ${key}` }), "content-type": "application/json" },
       ...(signal && { signal }),
     });

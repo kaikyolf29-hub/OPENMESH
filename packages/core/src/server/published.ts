@@ -23,7 +23,7 @@ export interface PublicationConfig {
   grants: Grant[];
   executors?: MediaExecutor[];
   jobs?: PublicationJobs;
-  available?: (id: string) => boolean;
+  inspect?: () => ReturnType<typeof inspectIgnis>;
   memoryMiB?: (id: string) => number;
 }
 
@@ -68,6 +68,8 @@ export function modelEntry(raw: {
     contexto_possivel?: number;
     disponivel?: boolean;
     encaixe?: string;
+    licenca?: string;
+    uso_comercial?: string;
   };
 }) {
   if (
@@ -115,9 +117,42 @@ export function modelEntry(raw: {
       output_formats: io[kind][1],
       endpoints: paths[kind],
       state: meta?.carregado ? "loaded" : "available",
-      limits: { context: meta?.contexto_possivel ?? meta?.contexto_max ?? null },
+      limits: {
+        context: meta?.contexto_possivel ?? meta?.contexto_max ?? null,
+        license: meta?.licenca ?? null,
+        commercial_use: meta?.uso_comercial ?? null,
+      },
     },
   };
+}
+
+export async function inspectIgnis(call: (path: string) => Promise<unknown>) {
+  type Item = {
+    id: string;
+    encaixe?: string;
+    existe?: boolean;
+    carregado?: boolean;
+    visao?: boolean;
+    memoria_placa_mb?: number;
+    memoria_ram_mb?: number;
+  };
+  const [data, backends] = (await Promise.all([call("/motor/modelos"), call("/motor/motores")])) as [
+    { instalados: Item[] },
+    { ordem: string[]; forcado?: string },
+  ];
+  return data.instalados.map((m) => {
+    const reason =
+      m.existe === false
+        ? "file_unavailable"
+        : m.encaixe === "nao-cabe" && !m.carregado
+          ? "memory_limit"
+          : backends.forcado && !backends.ordem.includes(backends.forcado)
+            ? "accelerator_unavailable"
+            : !backends.ordem.length
+              ? "engine_unavailable"
+              : null;
+    return { ...m, state: reason ? "unavailable" : m.carregado ? "loaded" : "available", reason };
+  });
 }
 
 export async function startPublishedServer(
@@ -158,11 +193,13 @@ export async function startPublishedServer(
       ...(hooks && { hooks }),
     });
     const app = createApp({ router, boundModel: model });
+    if (chats.size >= 128) chats.clear();
     chats.set(model, app);
     return app;
   };
   const app = new Hono<{ Variables: { grant: Grant; owner: string } }>();
   app.use("*", async (c, next) => {
+    c.header("cache-control", "private, no-store");
     const keys = [
       c.req
         .header("authorization")
@@ -188,12 +225,14 @@ export async function startPublishedServer(
     });
     if (!res.ok) throw Error("catalog_unavailable");
     const { data } = (await res.json()) as { data: Parameters<typeof modelEntry>[0][] };
+    const inspected = new Map(((await publication.inspect?.()) ?? []).map((m) => [m.id, m]));
     const local = data
-      .map(modelEntry)
-      .filter(
-        (m): m is NonNullable<typeof m> =>
-          !!m && allowed(grant, m.id) && publication.available?.(m.id) !== false,
-      );
+      .map((raw) => {
+        const info = inspected.get(raw.id ?? "");
+        if (info?.reason) return undefined;
+        return modelEntry(info?.visao ? { ...raw, ignis: { ...raw.ignis, visao: true } } : raw);
+      })
+      .filter((m): m is NonNullable<typeof m> => !!m && allowed(grant, m.id));
     const media = [];
     for (const ex of executors) {
       if (

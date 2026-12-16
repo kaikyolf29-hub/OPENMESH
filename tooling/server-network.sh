@@ -5,6 +5,7 @@ work=$(mktemp -d)
 trap 'docker rm -f om-test om-tls >/dev/null 2>&1 || true; docker network rm om-private >/dev/null 2>&1 || true' EXIT
 docker network create --internal --subnet 172.29.21.0/24 om-private
 mkdir -p "$work/profile/ignis/dados/motores"
+chmod 700 "$work/profile"
 cp -r "$RUNNER_TEMP/fixture/motors" "$work/profile/ignis/dados/motores/b12271"
 echo '{"host":"172.29.21.2","port":11473}' > "$work/profile/server.json"
 docker run -d --name om-test --network om-private --ip 172.29.21.2 -e OPENMESH_HOME=/data \

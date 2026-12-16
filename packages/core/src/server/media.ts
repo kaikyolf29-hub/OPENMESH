@@ -22,7 +22,17 @@ export const mediaJobBodySchema = z.object({
   credential_id: z.string().min(1).max(128).optional(),
   prompt: z.string().min(1).max(4000),
   /** Provider parameters, passed as they are (duration, aspect_ratio, texture...). */
-  params: z.record(z.string(), z.unknown()).optional(),
+  params: z
+    .record(z.string(), z.unknown())
+    .refine(
+      (p) =>
+        !Object.keys(p).some((k) =>
+          /^(?:model|url|endpoint|credential_id|provider_model|provider|base_?url|authorization|api_?key|prompt|image_url|webhook_url|__proto__|constructor)$/i.test(
+            k,
+          ),
+        ),
+    )
+    .optional(),
   /** Reference image as an https or data URL. */
   inputs: z.array(z.string().max(10_000_000)).max(4).optional(),
   /** A specific model at the provider (a fal endpoint id) instead of the default for the kind. */
@@ -30,6 +40,7 @@ export const mediaJobBodySchema = z.object({
     .string()
     .max(200)
     .regex(/^[\w.-]+(\/[\w.-]+)*$/)
+    .refine((id) => id.split("/").every((part) => part !== "." && part !== ".."))
     .optional(),
 });
 
@@ -204,6 +215,7 @@ export class MediaJobs {
       provider_model: job.request.model,
       credential_id: job.credential.id,
       status: status.state,
+      price_micros: status.costMicros ?? (job.adapter.estimateCostMicros(job.request) || null),
       created_at: Math.floor(job.createdAt / 1000),
       ...(status.progress !== undefined && { progress: status.progress }),
       ...(status.resultUrls && { result_urls: status.resultUrls }),
@@ -219,6 +231,7 @@ export class MediaJobs {
     job.recorded = true;
     const failure: ProviderFailure | undefined = job.status.failure;
     const ok = outcome === "ok";
+    const cost = job.status.costMicros ?? (job.adapter.estimateCostMicros(job.request) || undefined);
     const record: RequestRecord = {
       requestId: job.id,
       createdAt: job.createdAt,
@@ -240,9 +253,10 @@ export class MediaJobs {
                 outcome: ok ? "ok" : (failure?.kind ?? "server"),
                 latencyMs: this.now() - job.createdAt,
                 // A finished job is billed at the adapter's estimate (the provider reports no usage).
-                ...(ok && {
-                  costMicros: job.status.costMicros ?? job.adapter.estimateCostMicros(job.request),
-                }),
+                ...(ok &&
+                  cost !== undefined && {
+                    costMicros: cost,
+                  }),
                 reachedProvider: job.externalId !== "",
               },
             ],

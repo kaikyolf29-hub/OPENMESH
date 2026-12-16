@@ -32,17 +32,21 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec turbo run build --filter=@openmesh/cli...
       - name: Package and install outside checkout
-        shell: bash
+        shell: pwsh
         run: |
-          node tooling/package-server.mjs "$RUNNER_TEMP/staging"
-          tar -czf openmesh-${{ matrix.variant }}.tar.gz -C "$RUNNER_TEMP/staging" .
-          mkdir "$RUNNER_TEMP/pkg"
-          tar -xzf openmesh-${{ matrix.variant }}.tar.gz -C "$RUNNER_TEMP/pkg"
+          node tooling/package-server.mjs "$env:RUNNER_TEMP/staging"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          tar -czf openmesh-${{ matrix.variant }}.tar.gz -C "$env:RUNNER_TEMP/staging" .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/pkg" | Out-Null
+          tar -xzf openmesh-${{ matrix.variant }}.tar.gz -C "$env:RUNNER_TEMP/pkg"
       - name: Verify engine and model, infer twice, restart, revoke
-        shell: bash
+        shell: pwsh
         run: |
-          node tooling/server-fixture.mjs "$RUNNER_TEMP/fixture" ${{ matrix.variant }}
-          TEST_MOTORS="$RUNNER_TEMP/fixture/motors" node tooling/server-smoke.mjs "$RUNNER_TEMP/pkg" "$RUNNER_TEMP/fixture/Qwen3-0.6B-Q8_0.gguf" ${{ matrix.variant }}
+          node tooling/server-fixture.mjs "$env:RUNNER_TEMP/fixture" ${{ matrix.variant }}
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:TEST_MOTORS = "$env:RUNNER_TEMP/fixture/motors"
+          node tooling/server-smoke.mjs "$env:RUNNER_TEMP/pkg" "$env:RUNNER_TEMP/fixture/Qwen3-0.6B-Q8_0.gguf" ${{ matrix.variant }}
       - name: Isolated client and server over TLS
         if: matrix.variant == 'linux-cpu'
         run: bash tooling/server-network.sh

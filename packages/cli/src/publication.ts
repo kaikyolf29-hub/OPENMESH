@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { cpus, homedir, release } from "node:os";
 import { join, resolve } from "node:path";
@@ -34,7 +34,7 @@ async function save(path: string, value: unknown) {
 const fail = () => {
   throw new CliError("cli.server.failed");
 };
-async function admin(socketPath: string, args: string[]) {
+async function admin(socketPath: string, proof: string) {
   return new Promise<string>((resolve, reject) => {
     const req = request({ socketPath, path: "/", method: "POST", agent: false }, (res) => {
       let data = "";
@@ -48,7 +48,7 @@ async function admin(socketPath: string, args: string[]) {
       res.on("error", reject);
     });
     req.on("error", reject);
-    req.end(JSON.stringify(args));
+    req.end(proof);
   });
 }
 
@@ -60,12 +60,21 @@ export async function publicationCommand(
 ) {
   const home = resolve(env.OPENMESH_HOME || join(homedir(), ".openmesh-server"));
   await mkdir(home, { recursive: true, mode: 0o700 });
+  // A named pipe alone is not authentication. Only the profile owner can submit a one-use request.
+  if (process.platform !== "win32" && ((await stat(home)).mode & 0o077) !== 0) return fail();
   const endpoint = join(home, "admin.json");
   const current = await read<{ pid: number; socket: string } | null>(endpoint, null);
   if (action !== "start") {
     if (!current) return fail();
     const values = action === "import" ? args.map((v) => resolve(v)) : args;
-    print(await admin(current.socket, [action, ...values]));
+    const proof = randomBytes(32).toString("hex");
+    const pending = join(home, `request-${proof}`);
+    await writeFile(pending, JSON.stringify([action, ...values]), { flag: "wx", mode: 0o600 });
+    try {
+      print(await admin(current.socket, proof));
+    } finally {
+      await rm(pending, { force: true });
+    }
     return;
   }
   if (current) {
@@ -88,7 +97,11 @@ export async function publicationCommand(
   const binary =
     env.OPENMESH_IGNIS ||
     join(import.meta.dirname, process.platform === "win32" ? "ignis-cli.exe" : "ignis-cli");
-  const engine = await startEngine(binary, join(home, "ignis"));
+  const engine = await startEngine(
+    binary,
+    join(home, "ignis"),
+    (config.executors ?? []).flatMap((e) => (e.keyEnv ? [e.keyEnv] : [])),
+  );
   const socket =
     process.platform === "win32"
       ? `\\\\.\\pipe\\om-${randomBytes(32).toString("hex")}`
@@ -96,21 +109,35 @@ export async function publicationCommand(
   let closing = false;
   let listener: Awaited<ReturnType<typeof startPublishedServer>> | undefined;
   const inventory = async () => {
-    const result = (await engine.call("/motor/modelos")) as {
-      instalados?: { id: string; encaixe?: string; carregado?: boolean }[];
-    };
-    const runnable = new Set((await engine.list()).map((m) => m.id));
-    return (result.instalados ?? []).map((m: { id: string; encaixe?: string; carregado?: boolean }) => ({
-      ...m,
-      state:
-        m.encaixe === "nao-cabe" || !runnable.has(m.id)
-          ? "unavailable"
-          : m.carregado
-            ? "loaded"
-            : "available",
-      reason: m.encaixe === "nao-cabe" ? "memory_limit" : !runnable.has(m.id) ? "not_executable" : null,
-    }));
+    const inspection = await engine.inspect();
+    const ids = new Set((await engine.list()).map((m) => m.id));
+    return [
+      ...inspection.map((m) => ({
+        ...m,
+        reason: ids.has(m.id) ? m.reason : "file_unavailable",
+        state: ids.has(m.id) ? m.state : "unavailable",
+      })),
+      ...(await Promise.all(
+        executors.map(async (e) => ({
+          id: e.id,
+          name: e.name,
+          kind: e.kind,
+          state: (await e.available?.()) === false ? "unavailable" : "available",
+          billing: e.external ? "paid" : "free",
+          price_micros: e.external ? null : 0,
+        })),
+      )),
+    ];
   };
+  const estimates = new Map<string, number>();
+  async function availability() {
+    const inspected = await engine.inspect();
+
+    for (const m of inspected) {
+      estimates.set(m.id, Math.max(m.memoria_placa_mb ?? 0, m.memoria_ram_mb ?? 0));
+    }
+    return inspected;
+  }
   async function command([op, value, ...rest]: string[]) {
     const arg = () => value?.trim() || fail();
     switch (op) {
@@ -153,7 +180,11 @@ export async function publicationCommand(
       case "publish": {
         const allLocal = value === "all-local";
         const models = [...new Set(allLocal ? rest : [arg(), ...rest])];
-        const ids = new Set([...(await engine.list()).map((m) => m.id), ...executors.map((e) => e.id)]);
+        const blocked = new Set((await availability()).filter((m) => m.reason).map((m) => m.id));
+        const ids = new Set([
+          ...(await engine.list()).filter((m) => !blocked.has(m.id)).map((m) => m.id),
+          ...executors.map((e) => e.id),
+        ]);
         if (models.some((m) => !ids.has(m))) return fail();
         const key = `om-pub-${randomBytes(32).toString("hex")}`;
         const grant = { id: randomUUID(), digest: keyDigest(key), models, allLocal };
@@ -188,7 +219,10 @@ export async function publicationCommand(
         body += chunk;
         if (body.length > 65536) return fail();
       }
-      const args = JSON.parse(body);
+      if (!/^[a-f0-9]{64}$/.test(body)) return fail();
+      const pending = join(home, `request-${body}`);
+      const args = JSON.parse(await readFile(pending, "utf8"));
+      await rm(pending);
       if (!Array.isArray(args) || !args.every((a) => typeof a === "string")) return fail();
       const result = tail.then(() => command(args));
       tail = result.then(
@@ -214,7 +248,15 @@ export async function publicationCommand(
   }
   try {
     listener = await startPublishedServer(
-      { host, port, grants, jobs, executors, memoryMiB: (id) => config.modelMemoryMiB?.[id] ?? 0 },
+      {
+        host,
+        port,
+        grants,
+        jobs,
+        executors,
+        inspect: availability,
+        memoryMiB: (id) => config.modelMemoryMiB?.[id] ?? estimates.get(id) ?? 0,
+      },
       engine.origin,
       engine.request,
     );

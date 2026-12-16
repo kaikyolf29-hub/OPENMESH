@@ -2,18 +2,20 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
-import { modelEntry } from "@openmesh/core";
+import { inspectIgnis, modelEntry } from "@openmesh/core";
 import { CliError } from "./errors.js";
 
-export async function startEngine(binary: string, profile: string) {
+export async function startEngine(binary: string, profile: string, secrets: string[] = []) {
   const token = randomBytes(32).toString("hex");
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const key of secrets) delete env[key];
   const child = spawn(
     binary,
     ["servir", "--embutido", "--pasta", profile, "--porta", "0", "--pai", String(process.pid)],
     {
       windowsHide: true,
       stdio: ["pipe", "pipe", "ignore"],
-      env: { ...process.env, IGNIS_TOKEN: token },
+      env: { ...env, IGNIS_TOKEN: token },
     },
   );
   try {
@@ -52,7 +54,8 @@ export async function startEngine(binary: string, profile: string) {
       const { data } = (await call("/v1/models")) as { data: Parameters<typeof modelEntry>[0][] };
       return data.map(modelEntry).filter((m) => m !== undefined);
     }
-    return { origin, request, call, list, ended, stop: () => child.kill() };
+    const inspect = () => inspectIgnis(call);
+    return { origin, request, call, list, inspect, ended, stop: () => child.kill() };
   } catch {
     child.kill();
     throw new CliError("cli.server.unavailable");

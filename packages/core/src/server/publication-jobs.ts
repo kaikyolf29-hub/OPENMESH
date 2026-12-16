@@ -5,7 +5,13 @@ import { CapacityError, DeviceQueue } from "./device-queue.js";
 const reference = z
   .string()
   .max(8_000_000)
-  .regex(/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/);
+  .regex(/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/)
+  .refine((value) => {
+    const bytes = Buffer.from(value.slice(value.indexOf(",") + 1), "base64");
+    return value.startsWith("data:image/png;")
+      ? bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
+      : bytes.subarray(0, 3).toString("hex") === "ffd8ff";
+  });
 export const directJob = z
   .strictObject({
     model: z.string().min(1),

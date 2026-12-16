@@ -1,0 +1,175 @@
+import { randomUUID } from "node:crypto";
+import { afterEach, expect, it, vi } from "vitest";
+import {
+  type Grant,
+  keyDigest,
+  type MediaExecutor,
+  PublicationJobs,
+  publicationHostAllowed,
+  startPublishedServer,
+} from "../src/index.js";
+import { DeviceQueue } from "../src/server/device-queue.js";
+
+const close: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  await Promise.all(close.splice(0).map((fn) => fn()));
+});
+
+function glb() {
+  const json = JSON.stringify({
+    asset: { version: "2.0" },
+    scenes: [{ nodes: [0] }],
+    nodes: [{ name: "fixture" }],
+  });
+  const bytes = Buffer.from(json.padEnd(Math.ceil(json.length / 4) * 4));
+  const out = Buffer.alloc(20 + bytes.length);
+  out.write("glTF");
+  out.writeUInt32LE(2, 4);
+  out.writeUInt32LE(out.length, 8);
+  out.writeUInt32LE(bytes.length, 12);
+  out.write("JSON", 16);
+  bytes.copy(out, 20);
+  return out;
+}
+async function setup() {
+  const a = randomUUID(),
+    b = randomUUID(),
+    c = randomUUID();
+  const data = [{ id: "arquivo/Qwen", ignis: { nome: "Qwen" } }];
+  const local: MediaExecutor = {
+    id: "local/mesh",
+    name: "Mesh",
+    kind: "3d",
+    external: false,
+    memoryMiB: 1,
+    device: "gpu0",
+    requiresImage: true,
+    run: vi.fn(async () => glb()),
+  };
+  const paid = { ...local, external: true, id: "external/mesh", run: vi.fn(async () => glb()) };
+  const grants: Grant[] = [
+    { digest: keyDigest(a), models: ["arquivo/Qwen", "local/mesh"] },
+    { key: b, models: [], allLocal: true },
+    { key: c, models: [paid.id] },
+  ];
+  const jobs = new PublicationJobs();
+  const server = await startPublishedServer(
+    { host: "127.0.0.1", port: 0, grants, executors: [local, paid], jobs },
+    "http://127.0.0.1:11470",
+    async () => Response.json({ data }),
+  );
+  close.push(server.close);
+  const call = (key: string, path: string, body?: object, method = body ? "POST" : "GET") =>
+    fetch(`${server.url}/v1/${path}`, {
+      method,
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      ...(body && { body: JSON.stringify(body) }),
+    });
+  const models = async (key: string) =>
+    (
+      (await (await call(key, "models")).json()) as {
+        data: { id: string; openmesh: { price_micros: number | null } }[];
+      }
+    ).data;
+  const input = {
+    kind: "3d",
+    model: local.id,
+    inputs: [
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    ],
+  };
+  return { call, models, data, a, b, c, grants, local, paid, input, jobs };
+}
+
+it("uses opaque ids, live local grants and explicitly opted-in paid destinations", async () => {
+  const { models, data, a, b, c, call, grants, paid } = await setup();
+  grants[0]?.models.splice(1);
+  expect(await models(a)).toMatchObject([
+    { id: "arquivo/Qwen", openmesh: { kind: "chat", name: "Qwen", processing: "local" } },
+  ]);
+  grants[0]?.models.push("local/mesh");
+  data.push({ id: "arquivo/second", ignis: { nome: "Second" } });
+  expect((await models(a)).map((m) => m.id)).toEqual(["arquivo/Qwen", "local/mesh"]);
+  expect((await models(b)).map((m) => m.id)).toEqual(["arquivo/Qwen", "arquivo/second", "local/mesh"]);
+  expect(await models(c)).toMatchObject([{ id: paid.id, openmesh: { billing: "paid", price_micros: null } }]);
+  expect((await call(a, "models/arquivo%2FQwen")).status).toBe(200);
+  data.shift();
+  expect((await models(a)).map((m) => m.id)).toEqual(["local/mesh"]);
+  expect((await models(b)).map((m) => m.id)).toEqual(["arquivo/second", "local/mesh"]);
+  expect((await call(a, "chat/completions", { model: "arquivo/second" })).status).toBe(404);
+  expect((await call(a, "motor/estado")).status).toBe(404);
+});
+it("checks key and model for reference-only requests, reconnects, downloads, cancellation and revocation", async () => {
+  const { a, b, call, input, grants, local, paid } = await setup();
+  const response = await call(a, "media/jobs", input);
+  expect(response.status).toBe(202);
+  const { id } = (await response.json()) as { id: string };
+  const path = `media/jobs/${id}`;
+  await vi.waitFor(async () =>
+    expect(await (await call(a, path)).json()).toMatchObject({
+      status: "succeeded",
+      model: local.id,
+      duration_ms: expect.any(Number),
+    }),
+  );
+  for (const [suffix, method] of [
+    ["", "GET"],
+    ["", "DELETE"],
+    ["/result", "GET"],
+  ])
+    expect((await call(b, path + suffix, undefined, method)).status).toBe(404);
+  const artifact = await call(a, `${path}/result`);
+  expect(artifact.headers.get("content-type")).toBe("model/gltf-binary");
+  expect(Buffer.from(await artifact.arrayBuffer())).toEqual(glb());
+  grants[0]?.models.pop();
+  expect((await call(a, path)).status).toBe(404);
+  grants.shift();
+  expect((await call(a, `${path}/result`)).status).toBe(401);
+  expect((await call(b, "models")).status).toBe(200);
+  expect(paid.run).not.toHaveBeenCalled();
+});
+it("never forwards routing parameters or falls back to a paid executor", async () => {
+  const { call, b, input, local, paid } = await setup();
+  for (const extra of [
+    { params: { url: "https://invalid.example" } },
+    { credential_id: "other" },
+    { provider_model: "other" },
+    { inputs: ["https://invalid.example"] },
+    { inputs: [] },
+  ]) {
+    expect((await call(b, "media/jobs", { ...input, ...extra })).status).toBe(400);
+  }
+  expect((await call(b, "media/jobs", { ...input, model: paid.id })).status).toBe(404);
+  expect(local.run).not.toHaveBeenCalled();
+  local.run = async () => Buffer.from("broken");
+  const job = (await (await call(b, "media/jobs", input)).json()) as { id: string };
+  await vi.waitFor(async () =>
+    expect(await (await call(b, `media/jobs/${job.id}`)).json()).toMatchObject({ status: "failed" }),
+  );
+  expect(paid.run).not.toHaveBeenCalled();
+});
+it("cancels only the owner's active job and returns the device slot", async () => {
+  const { call, b, input, local, jobs } = await setup();
+  local.run = (_, signal) =>
+    new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+  const job = (await (await call(b, "media/jobs", input)).json()) as { id: string };
+  expect(await (await call(b, `media/jobs/${job.id}`, undefined, "DELETE")).json()).toMatchObject({
+    status: "cancelled",
+  });
+  await vi.waitFor(() => expect(jobs.status().gpu0?.active).toBe(0));
+});
+it("limits memory, releases cancelled waiters and holds a slot while streaming", async () => {
+  const device = new DeviceQueue(1, 1, 100);
+  const ctrl = new AbortController();
+  const r = await device.stream(ctrl.signal, 90, async () => new Response("ok"));
+  const waiter = new AbortController();
+  const queued = device.acquire(waiter.signal, 80);
+  await expect(device.acquire(ctrl.signal, 10)).rejects.toThrow("queue_full");
+  await expect(device.acquire(ctrl.signal, 101)).rejects.toThrow("memory_limit");
+  waiter.abort();
+  await expect(queued).rejects.toThrow();
+  expect(device.status.active).toBe(1);
+  expect(await r.text()).toBe("ok");
+  expect(device.status).toMatchObject({ reservedMiB: 0, active: 0, queued: 0 });
+  expect(["0.0.0.0", "8.8.8.8", "::", "example.org"].some(publicationHostAllowed)).toBe(false);
+});
