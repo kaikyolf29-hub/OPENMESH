@@ -86,6 +86,15 @@ impl Engine {
         std::fs::create_dir_all(data).map_err(|_| "engine")?;
         let token = random_id("ignis-")?;
         let mut command = Command::new(binary);
+        for (key, _) in std::env::vars_os() {
+            if key
+                .to_string_lossy()
+                .to_ascii_uppercase()
+                .starts_with("OPENMESH_EXECUTOR_")
+            {
+                command.env_remove(key);
+            }
+        }
         command
             .args(["servir", "--embutido", "--pasta"])
             .arg(data)

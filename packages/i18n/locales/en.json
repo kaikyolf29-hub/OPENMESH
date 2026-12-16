@@ -106,6 +106,7 @@
   },
   "server": {
     "error": {
+      "accelerator": "The active engine differs from your selection. Check the accelerator or select automatic mode.",
       "allFailed": "No provider could answer for {model} right now. Try again in a moment.",
       "badRequestUpstream": "The providers behind {model} rejected this request. Check the messages, tools and parameters.",
       "cancelled": "The request was cancelled.",
@@ -406,6 +407,7 @@
       "workersFree": "Use an account on Cloudflare Workers Free and the account-specific Workers AI URL."
     },
     "publish": {
+      "accelerator_unavailable": "Accelerator unavailable",
       "action": "Publish API",
       "address": "Private IPv4 address of this computer",
       "allLocal": "All runnable local models, including future installations",
@@ -415,24 +417,35 @@
       "configure": "Client setup",
       "copied": "Copied",
       "copyConfig": "Copy configuration with key",
+      "dependency_unavailable": "Check the executor and its dependencies",
       "download": "Download {name}",
       "empty": "Install a model in the catalog to publish it.",
       "engineError": "The local model engine is unavailable.",
+      "engine_paused": "Engine paused",
+      "engine_unavailable": "Engine unavailable",
       "env": "On the client computer, set {name} to the publication key.",
+      "file_unavailable": "File unavailable",
+      "format_unsupported": "Unsupported format",
       "generate": "Create publication key",
       "grants": "Published APIs",
       "help": "Choose the installed models this key can list and run.",
+      "license_restricted": "License restriction",
       "listening": "Listening at",
+      "loaded": "Loaded",
+      "memory_limit": "Insufficient memory",
+      "missing_key": "Missing server credential",
       "model": "Model",
       "modelError": "This model is unavailable for this request.",
       "models": "Authorized models",
       "network": "Network access",
       "offline": "Offline at",
+      "paid": "Paid service · unknown price",
       "port": "Publication port",
       "refresh": "Refresh models",
       "remote": "Allow access to all publications from my private network or VPN",
       "title": "Publish local models",
-      "unavailable": "The Ignis catalog is unavailable."
+      "unavailable": "The Ignis catalog is unavailable.",
+      "unavailableModel": "Unavailable"
     },
     "studio": {
       "account": "fal.ai account",

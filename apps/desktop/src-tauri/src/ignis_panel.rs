@@ -127,13 +127,13 @@ impl<'a> ApiRoute<'a> {
                     validate_custom_engine(path.as_str().ok_or("invalid")?)?;
                 }
             }
-            ("POST", "/motor/atualizacoes/aplicar") => {
+            ("POST", "/motor/atualizacoes/aplicar")
                 if !matches!(
                     body.and_then(|body| body["item"].as_str()),
                     Some("motor" | "catalogo")
-                ) {
-                    return Err("invalid");
-                }
+                ) =>
+            {
+                return Err("invalid");
             }
             _ => (),
         }

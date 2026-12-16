@@ -94,7 +94,11 @@ export interface EngineMetrics {
 export interface PublishableModel {
   id: string;
   name: string;
-  kind: "chat" | "embedding" | "speech" | "image" | "transcription";
+  kind: "chat" | "embedding" | "speech" | "image" | "transcription" | "3d" | "video";
+  jobs?: boolean;
+  billing?: "free" | "paid";
+  reason?: string | null;
+  state?: "available" | "unavailable" | "loaded";
 }
 export interface PublicationState {
   addresses?: string[];

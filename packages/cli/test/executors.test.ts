@@ -16,7 +16,12 @@ it("requires explicit HTTPS and a server key for paid work", async () => {
   const key = randomUUID();
   const fetcher = vi.fn(async () => new Response("binary"));
   vi.stubGlobal("fetch", fetcher);
-  expect(() => executor(config, {})).toThrow();
+  const disabled = executor(config, {});
+  expect(await disabled.available?.()).toBe(false);
+  await expect(
+    disabled.run({ kind: "3d", model: config.id, prompt: "test" }, new AbortController().signal),
+  ).rejects.toThrow("missing_key");
+  expect(fetcher).not.toHaveBeenCalled();
   for (const url of [
     "http://example.invalid",
     "https://example.invalid?key=x",

@@ -29,9 +29,18 @@ async function api(path, body, method = body ? "POST" : "GET") {
 }
 const { data } = await (await api("/models")).json();
 function choose(kind) {
-  const candidates = data.filter(
-    (m) => (m.openmesh?.kind ?? (["mesh-go", "mesh-pro"].includes(m.id) ? "chat" : undefined)) === kind,
-  );
+  const candidates = data.filter((m) => {
+    const meta = m.openmesh;
+    if (!meta) return kind === "chat" && ["mesh-go", "mesh-pro"].includes(m.id);
+    if (meta.kind !== kind || meta.state === "unavailable") return false;
+    if (meta.billing === "paid" && env.OPENMESH_MODEL !== m.id) return false;
+    if (
+      meta.endpoints &&
+      !meta.endpoints.includes(kind === "chat" ? "/v1/chat/completions" : "/v1/media/jobs")
+    )
+      return false;
+    return !meta.capabilities || meta.capabilities.includes(kind === "chat" ? "chat" : "jobs");
+  });
   const choice = env.OPENMESH_MODEL
     ? candidates.find((m) => m.id === env.OPENMESH_MODEL)
     : candidates.length === 1
@@ -73,6 +82,7 @@ else if (op === "chat" || op === "tool") {
     for (const line of lines) {
       if (!line.startsWith("data:") || line.endsWith("[DONE]") || line.endsWith("[DONE]\r")) continue;
       const delta = JSON.parse(line.slice(5)).choices?.[0]?.delta;
+      if (delta?.reasoning_summary) process.stderr.write(delta.reasoning_summary);
       if (delta?.content) process.stdout.write(delta.content);
       for (const part of delta?.tool_calls ?? []) {
         const call = calls.get(part.index) ?? { arguments: "" };

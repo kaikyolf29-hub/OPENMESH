@@ -24,7 +24,8 @@ export interface PublicationConfig {
   executors?: MediaExecutor[];
   jobs?: PublicationJobs;
   inspect?: () => ReturnType<typeof inspectIgnis>;
-  memoryMiB?: (id: string) => number;
+  memoryMiB?: (id: string) => number | undefined;
+  verify?: (id: string) => Promise<boolean>;
 }
 
 /** Explicit private interface only (including Tailscale's shared-address range). */
@@ -64,6 +65,8 @@ export function modelEntry(raw: {
     tipo?: string;
     embeddings?: boolean;
     carregado?: boolean;
+    cache_kv?: string;
+    contexto_carregado?: number;
     contexto_max?: number;
     contexto_possivel?: number;
     disponivel?: boolean;
@@ -126,33 +129,192 @@ export function modelEntry(raw: {
   };
 }
 
-export async function inspectIgnis(call: (path: string) => Promise<unknown>) {
-  type Item = {
+type EngineCall = (path: string, body?: object) => Promise<unknown>;
+type Item = {
+  id: string;
+  nome?: string;
+  arquivo?: string;
+  uso_comercial?: string;
+  embeddings?: boolean;
+  encaixe?: string;
+  existe?: boolean;
+  carregado?: boolean;
+  visao?: boolean;
+  memoria_placa_mb?: number;
+  memoria_ram_mb?: number;
+  velocidades?: { variante: string; geracao_tps: number }[];
+};
+type State = {
+  pausado?: boolean;
+  somente_uso_comercial?: boolean;
+  modelos_carregados?: { id: string; motor: string }[];
+};
+type Engines = { ordem: string[]; forcado?: string };
+export async function inspectIgnis(call: EngineCall) {
+  const [data, backends, state] = (await Promise.all([
+    call("/motor/modelos"),
+    call("/motor/motores"),
+    call("/motor/estado"),
+  ])) as [{ instalados: Item[] }, Engines, State];
+  return { installed: data.instalados, backends, state };
+}
+
+export async function verifyBackend(call: EngineCall, id: string, load = true) {
+  const { forcado, ordem } = (await call("/motor/motores")) as Engines;
+  if (!forcado) return true;
+  if (!ordem.includes(forcado)) return false;
+  const actual = async () =>
+    (((await call("/motor/estado")) as State).modelos_carregados ?? []).find((m) => m.id === id)?.motor;
+  if ((await actual()) === forcado) return true;
+  if (!load) return false;
+  await call("/motor/carregar", { modelo: id });
+  return (await actual()) === forcado;
+}
+
+type Raw = Parameters<typeof modelEntry>[0];
+function reasonFor(
+  m: Item | undefined,
+  raw: Raw | undefined,
+  check: Awaited<ReturnType<typeof inspectIgnis>> | undefined,
+) {
+  if (m?.existe === false) return "file_unavailable";
+  if (m?.arquivo && !/\.gguf$/i.test(m.arquivo)) return "format_unsupported";
+  if (!raw) return "file_unavailable";
+  if (check?.state.pausado) return "engine_paused";
+  if (check?.state.somente_uso_comercial && (m?.uso_comercial ?? raw.ignis?.uso_comercial) === "nao")
+    return "license_restricted";
+  if (!raw.ignis?.tipo && check) {
+    if (!m) return "file_unavailable";
+    if (m.encaixe === "nao-cabe" && !m.carregado) return "memory_limit";
+    const { ordem, forcado } = check.backends;
+    if (forcado && !ordem.includes(forcado)) return "accelerator_unavailable";
+    if (!ordem.length) return "engine_unavailable";
+  }
+  return null;
+}
+
+export async function publicationInventory(
+  config: PublicationConfig,
+  origin: string,
+  request: typeof fetch,
+  signal: AbortSignal = new AbortController().signal,
+  grant?: Grant,
+) {
+  const executors = config.executors ?? [];
+  const visible = (id: string, external = false) =>
+    !grant || grant.models.includes(id) || (!external && grant.allLocal === true);
+  const [res, check] = await Promise.all([
+    request(`${origin}/v1/models`, { signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) }),
+    config.inspect?.(),
+  ]);
+  if (!res.ok) throw Error("catalog_unavailable");
+  const { data } = (await res.json()) as { data: Raw[] };
+  const inspected = new Map(check?.installed.map((m) => [m.id, m]));
+  const catalog = new Map(data.map((m) => [m.id, m]));
+  const local = [];
+  const rows: {
     id: string;
-    encaixe?: string;
-    existe?: boolean;
-    carregado?: boolean;
-    visao?: boolean;
-    memoria_placa_mb?: number;
-    memoria_ram_mb?: number;
-  };
-  const [data, backends] = (await Promise.all([call("/motor/modelos"), call("/motor/motores")])) as [
-    { instalados: Item[] },
-    { ordem: string[]; forcado?: string },
-  ];
-  return data.instalados.map((m) => {
+    name: string;
+    kind: string;
+    state: string;
+    reason: string | null;
+    billing: string;
+    price_micros: number | null;
+    jobs: boolean;
+    memoryMiB: number;
+    device: string;
+    backend?: string | null;
+    license?: string | null;
+    commercial_use?: string | null;
+    profiles?: unknown;
+    quality?: unknown;
+  }[] = [];
+  for (const id of new Set([...catalog.keys(), ...inspected.keys()])) {
+    if (!id || !visible(id) || id.trim() !== id || ["default", "padrao"].includes(id)) continue;
+    const raw = catalog.get(id),
+      m = inspected.get(id);
+    const entry = raw && modelEntry(m?.visao ? { ...raw, ignis: { ...raw.ignis, visao: true } } : raw);
+    const memoryMiB = config.memoryMiB?.(id) ?? Math.max(m?.memoria_placa_mb ?? 0, m?.memoria_ram_mb ?? 0);
+    const limit = config.jobs?.device("ignis").status.limitMiB;
     const reason =
-      m.existe === false
-        ? "file_unavailable"
-        : m.encaixe === "nao-cabe" && !m.carregado
-          ? "memory_limit"
-          : backends.forcado && !backends.ordem.includes(backends.forcado)
-            ? "accelerator_unavailable"
-            : !backends.ordem.length
-              ? "engine_unavailable"
-              : null;
-    return { ...m, state: reason ? "unavailable" : m.carregado ? "loaded" : "available", reason };
-  });
+      reasonFor(m, raw, check) ??
+      (limit != null && memoryMiB > limit ? "memory_limit" : !entry ? "format_unsupported" : null);
+    const backend = check?.state.modelos_carregados?.find((x) => x.id === id)?.motor ?? null;
+    const profiles = m?.velocidades?.length
+      ? m.velocidades.map(({ variante, geracao_tps }) => ({ backend: variante, generation_tps: geracao_tps }))
+      : null;
+    const quality = raw?.ignis?.cache_kv
+      ? { kv_cache: raw.ignis.cache_kv, context: raw.ignis.contexto_carregado ?? null }
+      : null;
+    const state = reason ? "unavailable" : (entry?.openmesh.state ?? "available");
+    rows.push({
+      id,
+      name: entry?.display_name ?? m?.nome ?? id,
+      kind: entry?.openmesh.kind ?? (m?.embeddings ? "embedding" : "chat"),
+      state,
+      reason,
+      billing: "free",
+      price_micros: 0,
+      jobs: false,
+      device: "ignis",
+      memoryMiB,
+      backend,
+      license: raw?.ignis?.licenca ?? null,
+      commercial_use: m?.uso_comercial ?? raw?.ignis?.uso_comercial ?? null,
+      profiles,
+      quality,
+    });
+    if (!reason && entry)
+      local.push({ ...entry, openmesh: { ...entry.openmesh, backend, profiles, quality } });
+  }
+  const media = [];
+  for (const ex of executors) {
+    if (!visible(ex.id, ex.external) || catalog.has(ex.id) || inspected.has(ex.id)) continue;
+    const limit = config.jobs?.device(ex.device).status.limitMiB;
+    const reason =
+      limit != null && ex.memoryMiB > limit
+        ? "memory_limit"
+        : (await ex.available?.().catch(() => false)) === false
+          ? (ex.unavailableReason ?? "dependency_unavailable")
+          : null;
+    const billing = ex.external ? "paid" : "free",
+      price_micros = ex.external ? null : 0;
+    rows.push({
+      id: ex.id,
+      name: ex.name,
+      kind: ex.kind,
+      state: reason ? "unavailable" : "available",
+      reason,
+      billing,
+      price_micros,
+      jobs: true,
+      device: ex.device,
+      memoryMiB: ex.memoryMiB,
+    });
+    if (reason) continue;
+    media.push({
+      id: ex.id,
+      object: "model",
+      created: 0,
+      owned_by: "openmesh",
+      display_name: ex.name,
+      openmesh: {
+        name: ex.name,
+        kind: ex.kind,
+        origin: "adapter",
+        processing: ex.external ? "external" : "local",
+        billing,
+        price_micros,
+        state: "available",
+        capabilities: [ex.kind, "jobs", "cancel"],
+        input_formats: ["text", "image/png", "image/jpeg"],
+        output_formats: [formats[ex.kind]],
+        limits: { requires_image: !!ex.requiresImage },
+        endpoints: ["/v1/media/jobs", "/v1/media/jobs/{id}", "/v1/media/jobs/{id}/result"],
+      },
+    });
+  }
+  return { rows, entries: [...local, ...media] };
 }
 
 export async function startPublishedServer(
@@ -219,51 +381,9 @@ export async function startPublishedServer(
     c.set("owner", grant.key ? keyDigest(grant.key) : (grant.digest ?? ""));
     return next();
   });
-  const catalog = async (grant: Grant, signal: AbortSignal) => {
-    const res = await fetchEngine(`${engine.origin}/v1/models`, {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
-    });
-    if (!res.ok) throw Error("catalog_unavailable");
-    const { data } = (await res.json()) as { data: Parameters<typeof modelEntry>[0][] };
-    const inspected = new Map(((await publication.inspect?.()) ?? []).map((m) => [m.id, m]));
-    const local = data
-      .map((raw) => {
-        const info = inspected.get(raw.id ?? "");
-        if (info?.reason) return undefined;
-        return modelEntry(info?.visao ? { ...raw, ignis: { ...raw.ignis, visao: true } } : raw);
-      })
-      .filter((m): m is NonNullable<typeof m> => !!m && allowed(grant, m.id));
-    const media = [];
-    for (const ex of executors) {
-      if (
-        !allowed(grant, ex.id, ex.external) ||
-        data.some((d) => d.id === ex.id) ||
-        (await ex.available?.()) === false
-      )
-        continue;
-      media.push({
-        id: ex.id,
-        object: "model",
-        created: 0,
-        owned_by: "openmesh",
-        display_name: ex.name,
-        openmesh: {
-          name: ex.name,
-          kind: ex.kind,
-          origin: "adapter",
-          processing: ex.external ? "external" : "local",
-          billing: ex.external ? "paid" : "free",
-          price_micros: ex.external ? null : 0,
-          capabilities: [ex.kind, "jobs", "cancel"],
-          input_formats: ["text", "image/png", "image/jpeg"],
-          output_formats: [formats[ex.kind]],
-          limits: { requires_image: !!ex.requiresImage },
-          endpoints: ["/v1/media/jobs", "/v1/media/jobs/{id}", "/v1/media/jobs/{id}/result"],
-        },
-      });
-    }
-    return [...local, ...media];
-  };
+  const inventory = (grant: Grant, signal: AbortSignal) =>
+    publicationInventory(publication, engine.origin, fetchEngine, signal, grant);
+  const catalog = async (grant: Grant, signal: AbortSignal) => (await inventory(grant, signal)).entries;
   app.onError((e, c) =>
     e instanceof CapacityError
       ? c.json(
@@ -297,12 +417,13 @@ export async function startPublishedServer(
       );
     const input = parsed.data;
     const executor = executors.find((e) => e.id === input.model && e.kind === input.kind);
-    if (
-      !executor ||
-      !(await catalog(c.get("grant"), c.req.raw.signal)).some(
-        (m) => m.id === input.model && m.openmesh.origin === "adapter",
-      )
-    )
+    if (!executor || !allowed(c.get("grant"), executor.id, executor.external)) return c.json(missing, 404);
+    const { entries, rows } = await inventory(c.get("grant"), c.req.raw.signal);
+    const row = rows.find((m) => m.id === executor.id && m.jobs);
+    if (row?.reason === "memory_limit") throw new CapacityError("memory_limit");
+    if (row?.reason)
+      return c.json({ error: { code: row.reason, message: t("ui.publish.engineError") } }, 503);
+    if (!entries.some((m) => m.id === input.model && m.openmesh.origin === "adapter"))
       return c.json(missing, 404);
     if (executor.requiresImage && !input.inputs?.length)
       return c.json(
@@ -352,9 +473,12 @@ export async function startPublishedServer(
     }
     const grant = c.get("grant");
     if (typeof model !== "string" || !allowed(grant, model)) return c.json(missing, 404);
-    const entry = (await catalog(grant, c.req.raw.signal)).find(
-      (m) => m.id === model && m.openmesh.origin === "ignis",
-    );
+    const { rows, entries } = await inventory(grant, c.req.raw.signal);
+    const row = rows.find((m) => m.id === model);
+    if (row?.reason === "memory_limit") throw new CapacityError("memory_limit");
+    if (row?.reason && !row.jobs && row.reason !== "file_unavailable")
+      return c.json({ error: { code: row.reason, message: t("ui.publish.engineError") } }, 503);
+    const entry = entries.find((m) => m.id === model && m.openmesh.origin === "ignis");
     if (!entry?.openmesh.endpoints.includes(path)) return c.json(missing, 404);
     const init = {
       method: "POST",
@@ -362,13 +486,27 @@ export async function startPublishedServer(
       signal: c.req.raw.signal,
       ...(typeof body === "string" && { headers: { "content-type": "application/json" } }),
     };
-    return jobs.device("ignis").stream(c.req.raw.signal, publication.memoryMiB?.(model) ?? 0, async () => {
+    return jobs.device("ignis").stream(c.req.raw.signal, row?.memoryMiB ?? 0, async () => {
       if (!publication.grants.includes(grant)) return c.json(missing, 404);
+      if (
+        (entry.openmesh.kind === "chat" || entry.openmesh.kind === "embedding") &&
+        publication.verify &&
+        !(await publication.verify(model))
+      )
+        return c.json(
+          { error: { code: "accelerator_unavailable", message: t("server.error.accelerator") } },
+          503,
+        );
+      if (!publication.grants.includes(grant)) return c.json(missing, 404);
+      const began = performance.now();
       if (entry.openmesh.kind === "chat") return chatApp(model).request(path, init);
       const response = await fetchEngine(engine.origin + path, init);
       return new Response(response.body, {
         status: response.status,
-        headers: { "content-type": response.headers.get("content-type") ?? "application/octet-stream" },
+        headers: {
+          "server-timing": `ignis;dur=${(performance.now() - began).toFixed(1)}`,
+          "content-type": response.headers.get("content-type") ?? "application/octet-stream",
+        },
       });
     });
   });

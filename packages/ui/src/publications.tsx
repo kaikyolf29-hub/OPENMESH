@@ -4,6 +4,17 @@ import type { PageProps } from "./dashboard.js";
 import type { PublicationState, PublishableModel } from "./desktop-client.js";
 
 type ClientFormat = "openai" | "claude" | "codex";
+const reasons = {
+  license_restricted: "ui.publish.license_restricted",
+  engine_paused: "ui.publish.engine_paused",
+  engine_unavailable: "ui.publish.engine_unavailable",
+  accelerator_unavailable: "ui.publish.accelerator_unavailable",
+  file_unavailable: "ui.publish.file_unavailable",
+  memory_limit: "ui.publish.memory_limit",
+  missing_key: "ui.publish.missing_key",
+  dependency_unavailable: "ui.publish.dependency_unavailable",
+  format_unsupported: "ui.publish.format_unsupported",
+} as const;
 const examples = {
   chat: 'client.chat.completions.create(model=model, messages=[{"role": "user", "content": "Hello"}])',
   embedding: 'client.embeddings.create(model=model, input="Hello")',
@@ -15,6 +26,35 @@ const examples = {
 
 export function publicationExample(model: PublishableModel, base: string, format: ClientFormat) {
   const apiBase = JSON.stringify(`${base}/v1`);
+  if (model.jobs || model.kind === "3d" || model.kind === "video")
+    return {
+      file: "client.py",
+      env: "OPENMESH_API_KEY",
+      content: [
+        "import base64, os, pathlib, requests, time",
+        `url = ${apiBase} + '/media/jobs'`,
+        'headers = {"Authorization": "Bearer " + os.environ["OPENMESH_API_KEY"]}',
+        'image = base64.b64encode(pathlib.Path("reference.png").read_bytes()).decode()',
+        'job = requests.post(url, headers=headers, json={"model": ' +
+          JSON.stringify(model.id) +
+          ', "kind": ' +
+          JSON.stringify(model.kind) +
+          ', "inputs": ["data:image/png;base64," + image]}, timeout=30, allow_redirects=False)',
+        "job.raise_for_status()",
+        'url += "/" + job.json()["id"]',
+        "while True:",
+        "    status = requests.get(url, headers=headers, timeout=30, allow_redirects=False)",
+        "    status.raise_for_status()",
+        '    if status.json()["status"] not in ("queued", "running"): break',
+        "    time.sleep(1)",
+        'if status.json()["status"] != "succeeded": raise RuntimeError(status.json()["status"])',
+        'result = requests.get(url + "/result", headers=headers, timeout=120, allow_redirects=False)',
+        "result.raise_for_status()",
+        'pathlib.Path("result.' +
+          ({ image: "png", video: "mp4", "3d": "glb" }[model.kind as "image" | "video" | "3d"] ?? "bin") +
+          '").write_bytes(result.content)',
+      ].join("\n"),
+    };
   if (format === "codex")
     return {
       file: "config.toml",
@@ -87,10 +127,14 @@ export function Publications({ data, client, act, initialModel, publication }: P
   const base = `http://${publication.host}:${publication.port}`;
   const endpoint = `${base}/v1`;
   const grant = publication.grants.find((g) => g.id === grantId) ?? publication.grants[0];
-  const authorized = models.filter((m) => grant?.allLocal || grant?.models.includes(m.id));
+  const authorized = models.filter(
+    (m) => !m.reason && ((grant?.allLocal && m.billing !== "paid") || grant?.models.includes(m.id)),
+  );
   const model = authorized.find((m) => m.id === exampleModel) ?? authorized[0];
   const example = model && publicationExample(model, base, model.kind === "chat" ? format : "openai");
-  const selection = selected.filter((id) => models.some((m) => m.id === id));
+  const selection = selected.filter((id) =>
+    models.some((m) => m.id === id && !m.reason && (!allLocal || m.billing === "paid")),
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: reload the catalog on reconnect or explicit refresh
   useEffect(() => {
     let active = true;
@@ -143,14 +187,21 @@ export function Publications({ data, client, act, initialModel, publication }: P
             <label key={m.id}>
               <input
                 type="checkbox"
-                disabled={allLocal}
-                checked={allLocal || selected.includes(m.id)}
+                disabled={!!m.reason || (allLocal && m.billing !== "paid")}
+                checked={!m.reason && ((allLocal && m.billing !== "paid") || selected.includes(m.id))}
                 onChange={(e) =>
                   setSelected(e.target.checked ? [...selected, m.id] : selected.filter((id) => id !== m.id))
                 }
               />
               <span>
-                {m.name} <code>{m.id}</code>
+                {m.name} <code>{m.id}</code> {m.billing === "paid" && <strong>{t("ui.publish.paid")}</strong>}{" "}
+                {m.reason ? (
+                  <small>
+                    {t(reasons[m.reason as keyof typeof reasons] ?? "ui.publish.unavailableModel")}
+                  </small>
+                ) : (
+                  m.state === "loaded" && <small>{t("ui.publish.loaded")}</small>
+                )}
               </span>
             </label>
           ))}
@@ -166,15 +217,26 @@ export function Publications({ data, client, act, initialModel, publication }: P
               void act(async () => {
                 const result = await client.run(
                   "publish_models",
-                  allLocal ? { models: [], allLocal: true } : { models: selection },
+                  allLocal ? { models: selection, allLocal: true } : { models: selection },
                 );
                 setGrantId(result.id);
-                setSecret({ ...result, models: allLocal ? models.map((m) => m.id) : selection, allLocal });
+                setSecret({
+                  ...result,
+                  models: allLocal
+                    ? models
+                        .filter((m) => !m.reason && (m.billing !== "paid" || selection.includes(m.id)))
+                        .map((m) => m.id)
+                    : selection,
+                  allLocal,
+                });
                 setCopied(false);
               })
             }
           >
             {t("ui.publish.generate")}
+          </button>
+          <button type="button" onClick={() => setReload((v) => v + 1)}>
+            {t("ui.publish.refresh")}
           </button>
         </div>
       )}
@@ -278,7 +340,9 @@ export function Publications({ data, client, act, initialModel, publication }: P
             {publication.grants.map((g) => (
               <li key={g.id}>
                 <span>
-                  <strong>{g.allLocal ? t("ui.publish.allLocal") : g.models.join(", ")}</strong>
+                  <strong>
+                    {g.allLocal ? [t("ui.publish.allLocal"), ...g.models].join(", ") : g.models.join(", ")}
+                  </strong>
                   <small>{g.id.slice(-8)}</small>
                 </span>
                 <button

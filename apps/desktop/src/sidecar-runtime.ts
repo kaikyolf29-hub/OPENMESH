@@ -1,16 +1,23 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import {
   configSchema,
+  type ExecutorConfig,
+  executor,
+  type Grant,
   inspectIgnis,
+  keyDigest,
   type PublicationConfig,
+  PublicationJobs,
   publicationHostAllowed,
+  publicationInventory,
   type RequestRecord,
   type RouterHooks,
   silentLogger,
   startPublishedServer,
   startServer,
+  verifyBackend,
 } from "@openmesh/core";
 import { createPro, type Pro } from "@openmesh/pro-features";
 
@@ -93,16 +100,83 @@ export async function startDesktopCore(input: SidecarInput, record: (value: Requ
       ...(pro ? { pro: { ...pro, hooks } } : { hooks }),
     });
     let published: Awaited<ReturnType<typeof startPublishedServer>> | undefined;
+    let inventory: () => ReturnType<typeof publicationInventory> = () => Promise.reject(Error("engine"));
+    let replaceGrants: (grants: Grant[]) => Promise<boolean> = () => Promise.reject(Error("engine"));
     try {
-      if (input.publication?.grants.length && input.embedded && fetcher) {
+      if (input.publication && input.embedded && fetcher) {
         const { origin } = input.embedded;
-        const inspect = () =>
-          inspectIgnis(async (path) => {
-            const response = await fetcher(origin + path, { signal: AbortSignal.timeout(5000) });
-            if (!response.ok) throw Error("catalog_unavailable");
-            return response.json();
+        const call = async (path: string, body?: object) => {
+          const response = await fetcher(origin + path, {
+            signal: AbortSignal.timeout(body ? 300000 : 5000),
+            ...(body && {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(body),
+            }),
           });
-        published = await startPublishedServer({ ...input.publication, inspect }, origin, fetcher, hooks);
+          if (!response.ok) throw Error("engine");
+          return response.json();
+        };
+        const path = input.dataDir && join(input.dataDir, "..", "publication.json");
+        const settings: {
+          executors?: ExecutorConfig[];
+          devices?: ConstructorParameters<typeof PublicationJobs>[0];
+          modelMemoryMiB?: Record<string, number>;
+        } = path && existsSync(path) ? JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, "")) : {};
+        const executors = (settings.executors ?? []).map((e) => {
+          if (e.keyEnv && !/^OPENMESH_EXECUTOR_[A-Z0-9_]+$/.test(e.keyEnv)) throw Error("config");
+          const ex = executor(e, process.env);
+          if (!ex.external) return ex;
+          return {
+            ...ex,
+            unavailableReason: ex.unavailableReason ?? "license_restricted",
+            available: async () => active() && !!(await ex.available?.()),
+            async run(...args: Parameters<typeof ex.run>) {
+              if (!active()) throw Error("license_restricted");
+              return ex.run(...args);
+            },
+          };
+        });
+        if (new Set(executors.map((e) => e.id)).size !== executors.length) throw Error("config");
+        const jobs = new PublicationJobs(settings.devices);
+        const { host, port } = input.publication;
+        const grants: Grant[] = [];
+        const publication: PublicationConfig = {
+          host,
+          port,
+          grants,
+          executors,
+          jobs,
+          inspect: () => inspectIgnis(call),
+          verify: (id) => verifyBackend(call, id),
+          memoryMiB: (id) => settings.modelMemoryMiB?.[id],
+        };
+        inventory = () => publicationInventory(publication, origin, fetcher);
+        replaceGrants = async (next) => {
+          const updated = next.map((g) => {
+            if (!g.key || !Array.isArray(g.models) || !g.models.every((v) => typeof v === "string"))
+              throw Error("grant");
+            const digest = keyDigest(g.key);
+            const existing = grants.find(
+              (prev) =>
+                prev.digest === digest &&
+                prev.allLocal === (g.allLocal === true) &&
+                JSON.stringify(prev.models) === JSON.stringify(g.models),
+            );
+            return existing ?? { digest, models: g.models, allLocal: g.allLocal === true };
+          });
+          for (const prev of grants) if (!updated.includes(prev)) jobs.remove(prev.digest);
+          grants.splice(0, grants.length, ...updated);
+          if (!grants.length) {
+            const current = published;
+            published = undefined;
+            await current?.close();
+          } else if (!published) {
+            published = await startPublishedServer(publication, origin, fetcher, hooks);
+          }
+          return !!published;
+        };
+        await replaceGrants(input.publication.grants);
       }
     } catch {
       // A saved LAN address can disappear when changing networks. Keep the local gateway usable.
@@ -114,7 +188,11 @@ export async function startDesktopCore(input: SidecarInput, record: (value: Requ
     );
     return {
       ...server,
-      publicationUrl: published?.url,
+      get publicationUrl() {
+        return published?.url;
+      },
+      publishableModels: async () => (await inventory()).rows,
+      replaceGrants,
       privateAddresses: [...new Set(addresses)],
       license: () => (pro ? pro.license.status().state : "unavailable"),
       async close() {

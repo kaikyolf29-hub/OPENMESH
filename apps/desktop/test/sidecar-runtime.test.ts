@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -127,5 +127,84 @@ it("runs Pro with its own database: paid routing opens once the license is activ
   expect(token).not.toBe("");
   for (const secret of ["paid-key-fixture", "local-auth-fixture", "OM-TEST", token]) {
     expect(disk).not.toContain(secret);
+  }
+});
+
+it("changes live grants without losing another owner's media result or exposing executor credentials", async () => {
+  const root = mkdtempSync(join(tmpdir(), "om-grants-"));
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const http = createServer((req, res) => {
+    if (req.url === "/render") {
+      res.end(png);
+      return;
+    }
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ data: [], instalados: [], ordem: [] }));
+  });
+  await new Promise<void>((done) => http.listen(0, "127.0.0.1", done));
+  const origin = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  const executor = {
+    id: "local/render",
+    kind: "image",
+    name: "Render",
+    url: `${origin}/render`,
+    memoryMiB: 1,
+    device: "test",
+  };
+  writeFileSync(
+    join(root, "publication.json"),
+    JSON.stringify({
+      executors: [
+        executor,
+        {
+          ...executor,
+          id: "external/service",
+          url: "https://example.invalid",
+          keyEnv: "OPENMESH_EXECUTOR_TEST",
+        },
+      ],
+    }),
+  );
+  const a = { key: "a", models: [executor.id] },
+    b = { key: "b", models: [], allLocal: true };
+  const core = await startDesktopCore(
+    {
+      env: { TEST: "fixture" },
+      config: { server: { apiKeyEnv: "TEST", port: 0 } },
+      dataDir: join(root, "pro"),
+      embedded: { origin, token: "private" },
+      publication: { host: "127.0.0.1", port: 0, grants: [] },
+    },
+    () => {},
+  );
+  try {
+    const inventory = await core.publishableModels();
+    expect(inventory[1]).toMatchObject({ billing: "paid", state: "unavailable", price_micros: null });
+    expect(JSON.stringify(inventory)).not.toContain("OPENMESH_EXECUTOR");
+    await core.replaceGrants([a, b]);
+    const base = `${core.publicationUrl}/v1`;
+    const api = (key: string, path: string, body?: object) =>
+      fetch(base + path, {
+        headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+        ...(body && { method: "POST", body: JSON.stringify(body) }),
+      });
+    const job = (await (
+      await api(b.key, "/media/jobs", { kind: "image", model: executor.id, prompt: "x" })
+    ).json()) as { id: string };
+    expect(job.id).toBeTruthy();
+    const result = `/media/jobs/${job.id}/result`;
+    expect((await api(a.key, result)).status).toBe(404);
+    await core.replaceGrants([b]);
+    expect((await api(a.key, "/models")).status).toBe(401);
+    await vi.waitFor(async () => expect((await api(b.key, result)).status).toBe(200));
+    expect(Buffer.from(await (await api(b.key, result)).arrayBuffer())).toEqual(png);
+    await core.replaceGrants([]);
+    expect(core.publicationUrl).toBeUndefined();
+  } finally {
+    await core.close();
+    http.close();
   }
 });

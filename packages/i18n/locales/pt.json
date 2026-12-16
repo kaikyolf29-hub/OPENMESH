@@ -106,6 +106,7 @@
   },
   "server": {
     "error": {
+      "accelerator": "O motor em uso difere do escolhido. Confira o acelerador ou selecione o modo automático.",
       "allFailed": "Nenhum provedor conseguiu responder pelo {model} agora. Tente de novo em instantes.",
       "badRequestUpstream": "Os provedores do {model} recusaram este pedido. Confira as mensagens, as ferramentas e os parâmetros.",
       "cancelled": "O pedido foi cancelado.",
@@ -406,6 +407,7 @@
       "workersFree": "Use uma conta no plano Cloudflare Workers Free e a URL do Workers AI da sua conta."
     },
     "publish": {
+      "accelerator_unavailable": "Acelerador indisponível",
       "action": "Publicar API",
       "address": "Endereço IPv4 privado deste computador",
       "allLocal": "Todos os modelos locais executáveis, inclusive os que eu instalar depois",
@@ -415,24 +417,35 @@
       "configure": "Configurar cliente",
       "copied": "Copiado",
       "copyConfig": "Copiar configuração com chave",
+      "dependency_unavailable": "Verifique o executor e suas dependências",
       "download": "Baixar {name}",
       "empty": "Instale um modelo no catálogo para publicar a API.",
       "engineError": "O motor de modelos locais está indisponível.",
+      "engine_paused": "Motor pausado",
+      "engine_unavailable": "Motor ausente",
       "env": "No computador cliente, defina {name} com a chave da publicação.",
+      "file_unavailable": "Arquivo ausente",
+      "format_unsupported": "Formato incompatível",
       "generate": "Criar chave de publicação",
       "grants": "APIs publicadas",
       "help": "Escolha os modelos instalados que esta chave poderá listar e executar.",
+      "license_restricted": "Restrição de licença",
       "listening": "Escutando em",
+      "loaded": "Em uso",
+      "memory_limit": "Memória insuficiente",
+      "missing_key": "Falta a credencial do servidor",
       "model": "Modelo",
       "modelError": "Este modelo está indisponível para esta solicitação.",
       "models": "Modelos autorizados",
       "network": "Acesso pela rede",
       "offline": "Desconectado em",
+      "paid": "Serviço pago · preço desconhecido",
       "port": "Porta de publicação",
       "refresh": "Atualizar modelos",
       "remote": "Permitir acesso a todas as publicações pela minha rede privada ou VPN",
       "title": "Publicar modelos locais",
-      "unavailable": "O catálogo do Ignis está indisponível."
+      "unavailable": "O catálogo do Ignis está indisponível.",
+      "unavailableModel": "Indisponível"
     },
     "studio": {
       "account": "Conta da fal.ai",
