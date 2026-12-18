@@ -35,8 +35,7 @@ export class DeviceQueue {
     }
   }
 
-  async acquire(signal: AbortSignal, memory = 0) {
-    signal.throwIfAborted();
+  check(memory: number) {
     if (!Number.isFinite(memory) || memory < 0 || memory > this.budget)
       throw new CapacityError("memory_limit");
     if (
@@ -44,6 +43,10 @@ export class DeviceQueue {
       this.waiting.length >= this.depth
     )
       throw new CapacityError("queue_full");
+  }
+  async acquire(signal: AbortSignal, memory = 0) {
+    signal.throwIfAborted();
+    this.check(memory);
     await new Promise<void>((resolve, reject) => {
       const cancel = () => {
         this.waiting = this.waiting.filter((t) => t !== ticket);

@@ -1,4 +1,4 @@
-# OpenMesh Server 0.3.0
+# OpenMesh Server 0.3.1
 
 O computador que hospeda o OpenMesh mantém os modelos, o Ignis e as credenciais dos executores. O cliente guarda a URL e uma chave por conexão. Comece com um perfil local vazio. Desktop e servidor compartilham a API de publicação, com perfis independentes. Para executar os dois na mesma máquina escolha portas diferentes.
 
@@ -30,6 +30,7 @@ O último comando mostra a chave uma vez. Execute-o em um terminal privado, sem 
 
 | Comando após `om server` | Efeito |
 | --- | --- |
+| `prepare speech`, `prepare commercial-speech`, `prepare transcription`, `prepare image` | Prepara uma família do Ignis. Confira a situação em `status` e aguarde o ID aparecer em `list`. |
 | `publish ID1 ID2` | Escopo fixo. Só aparecem os IDs disponíveis dessa lista. |
 | `publish all-local` | Inclui modelos locais atuais e futuros. Um adaptador marcado externo exige o seu ID explícito. |
 | `publish all-local external/video` | Habilita também o serviço pago indicado, sem fallback. |
@@ -38,7 +39,7 @@ O último comando mostra a chave uma vez. Execute-o em um terminal privado, sem 
 | `unload`, `remove ID` | Descarrega o motor ou remove o modelo do catálogo. A remoção pode apagar um peso gerenciado pelo Ignis. |
 | `stop` | Encerra o servidor em primeiro plano. Para serviços, use o gerenciador do sistema. |
 
-O status inclui sistema, CPU, aceleradores detectados, motores, RAM e VRAM quando informadas pelo Ignis. `list` mostra disponibilidade, motivos, licenças e velocidades medidas pelo motor. Valor ausente significa não medido. O Ignis pode escolher outra variante se a preferida não iniciar. Antes de aceitar uma medição confirme `engine.motor.backend`, `engine.modelo.camadas_na_placa` e os avisos. O teste do pacote falha se o dispositivo efetivo divergir. Confirme a licença do peso antes de expô-lo a terceiros.
+O status inclui sistema, CPU, aceleradores detectados, motores, RAM e VRAM quando informadas pelo Ignis. `list` mostra disponibilidade, motivos, licenças e velocidades medidas pelo motor. Valor ausente significa não medido. Em modo manual, o servidor confere a variante carregada antes de encaminhar texto e embeddings. Se a variante divergir, a solicitação é recusada. Use `engine auto` para devolver a escolha ao Ignis. Antes de aceitar uma medição confirme `engine.motor.backend`, `engine.modelo.camadas_na_placa` e os avisos. O teste do pacote falha se o dispositivo efetivo divergir. Confirme a licença do peso antes de expô-lo a terceiros.
 
 ## Windows sem sessão gráfica
 
@@ -66,6 +67,12 @@ O padrão é `http://127.0.0.1:11473/v1`. Para usar uma VPN, selecione o IPv4 pr
 
 Para HTTPS em uma VM, mantenha o servidor em loopback. Aponte um domínio seu para a VM, instale Caddy 2 e use o arquivo `support/Caddyfile` em uma instalação dedicada. Substitua `{$OPENMESH_DOMAIN}` pelo domínio real. Valide com `caddy validate --config /etc/caddy/Caddyfile` e recarregue o Caddy. Libere TCP 80 e 443 para o proxy. Use `https://seu-dominio/v1` no cliente com a mesma chave. O proxy encaminha somente /v1/*. Evite registrar cabeçalhos ou corpos das requisições. Uma chamada sem chave a /v1/models deve retornar 401. Repita com o cliente abaixo para obter o catálogo. A CI usa certificado interno confiado apenas pelo cliente de teste.
 
+## Publicação pelo Desktop
+
+Abra Publicar, selecione os modelos ou marque todos os locais e gere a chave. Um executor pago exige seleção individual mesmo com a opção de todos os locais. Copie a configuração no momento da geração. O campo models é uma fotografia dos IDs disponíveis. Se allLocal for verdadeiro, faça a descoberta de novo a cada conexão. Para desativar um cliente, revogue sua chave. Os outros clientes conservam os trabalhos e downloads quando uma chave é revogada.
+
+O Desktop no Windows e Linux aceita um arquivo opcional publication.json ao lado de settings.json na pasta local do aplicativo (no Windows, %LOCALAPPDATA%\io.openmesh.desktop). Use os campos devices, modelMemoryMiB e executors do exemplo abaixo. A interface controla a rede e as chaves. Reinicie o Desktop após editar o arquivo. Mantenha o arquivo sob controle do operador e nunca inclua segredos no JSON. Para serviços externos o Desktop exige Pro ativo e keyEnv com prefixo OPENMESH_EXECUTOR_ na sessão que inicia o aplicativo. Use limites de gasto do próprio fornecedor. Um adaptador direto não informa preço nem oferece garantia de teto de gastos do roteador.
+
 ## Configuração e executores
 
 Exemplo opcional de `server.json` no perfil. Ajuste os limites ao equipamento e remova os executores não instalados. Reinicie após editar.
@@ -85,7 +92,9 @@ Use o mesmo nome de dispositivo para disputar a mesma fila. Cada fila tem, por p
 
 O adaptador HTTP local espera GET /health e POST no caminho fixo configurado. O corpo contém kind, prompt opcional e inputs opcional com uma imagem data URL JPEG ou PNG. A resposta deve ser binária em PNG, MP4 ou GLB 2.0 independente. Para um serviço pago compatível use URL HTTPS, ID com prefixo `external/` e `keyEnv` com o **nome** da variável de ambiente do serviço. O servidor envia uma credencial Bearer somente ao destino configurado. Não há conversão automática para serviços de terceiros com outro protocolo. Custos desconhecidos têm preço nulo. Uma chamada externa pode gerar despesas.
 
-Para ComfyUI, defina a URL local, como `http://127.0.0.1:8188`, e adicione `comfy` ao executor com `workflow` contendo o grafo exportado no formato API, `imageNode`, `promptNode` opcional e `outputNode` como IDs de nós em texto. Use um grafo confiável que receba inputs.image e opcionalmente inputs.text. O nó final deve emitir images, files, videos ou mesh com um descritor de arquivo do tipo output. Confira os pesos, nós personalizados, licença e formato com o grafo instalado. O cliente não envia o grafo.
+Para ComfyUI, defina a URL local, como `http://127.0.0.1:8188`, e adicione `comfy` ao executor com `workflow` contendo o grafo exportado no formato API, `imageNode`, `promptNode` opcional e `outputNode` como IDs de nós em texto. Use um grafo confiável que receba inputs.image e opcionalmente inputs.text. O nó final deve emitir `3d` (SaveGLB), images, files, videos ou mesh com um descritor de arquivo do tipo output. Confira os pesos, nós personalizados, licença e formato com o grafo instalado. O cliente não envia o grafo.
+
+Para inspecionar a disponibilidade, use `om server list` ou atualize a lista no Desktop. Os códigos de indisponibilidade distinguem arquivo, formato, licença, dependências, credencial, motor, acelerador e memória. Apenas modelos executáveis aparecem na descoberta. Os campos backend e profiles mostram a variante carregada e as velocidades medidas quando disponíveis. O campo quality informa a configuração do cache KV e o contexto carregado. Não atribuímos nota de qualidade a modelos sem medição. Use engine.velocidade em status para separar leitura e geração. Em geração de imagem e áudio síncronos, Server-Timing registra o tempo até os cabeçalhos, sem fila. Para a duração completa, meça até consumir o corpo. Em jobs, duration_ms cobre o tempo de execução.
 
 ## Clientes
 
@@ -100,7 +109,7 @@ node support/client.mjs resume ID outro.glb
 node support/client.mjs cancel ID
 ```
 
-Use Ctrl+C para interromper um stream. Para mídia, anote o ID e use cancel ou resume com a mesma chave. O cliente separa texto e argumentos de ferramenta e não executa as ferramentas. Consulte openmesh-provider.json para Responses, Messages, embeddings e áudio. O suporte de ferramentas, resumo, raciocínio e saída estruturada depende do modelo. Guarde URL e referência de chave por conexão. Faça GET /v1/models novamente na reconexão. Filtre por openmesh.kind, capabilities e endpoints. Sem metadados, reconheça mesh-go e mesh-pro como chat antigo. Mantenha kanata-3.1 na conexão do roteador iniciada por `om serve`. O Valkode antigo filtra por prefixo. Para 3D o cliente precisa implementar jobs, mesmo que já fale chat OpenAI.
+Use Ctrl+C para interromper um stream. Para mídia, anote o ID e use cancel ou resume com a mesma chave. Se houver mais de uma opção compatível, defina `OPENMESH_MODEL` com o ID completo. Por segurança, o exemplo só seleciona modelo pago quando o ID é explícito. O cliente separa texto e argumentos de ferramenta e não executa as ferramentas. Consulte openmesh-provider.json para Responses, Messages, embeddings e áudio. O suporte de ferramentas, resumo, raciocínio e saída estruturada depende do modelo. Guarde URL e referência de chave por conexão. Faça GET /v1/models novamente na reconexão. Filtre por openmesh.kind, capabilities e endpoints. Sem metadados, reconheça mesh-go e mesh-pro como chat antigo. Mantenha kanata-3.1 na conexão do roteador iniciada por `om serve`. O Valkode antigo filtra por prefixo. Para 3D o cliente precisa implementar jobs, mesmo que já fale chat OpenAI.
 
 ## Atualizar e reverter
 

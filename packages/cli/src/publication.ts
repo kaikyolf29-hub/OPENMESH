@@ -4,7 +4,14 @@ import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { cpus, homedir, release } from "node:os";
 import { join, resolve } from "node:path";
-import { type Grant, keyDigest, PublicationJobs, startPublishedServer } from "@openmesh/core";
+import {
+  type Grant,
+  keyDigest,
+  PublicationJobs,
+  publicationInventory,
+  startPublishedServer,
+  verifyBackend,
+} from "@openmesh/core";
 import { t } from "@openmesh/i18n";
 import { startEngine } from "./engine.js";
 import { CliError, hasErrorCode } from "./errors.js";
@@ -79,10 +86,10 @@ export async function publicationCommand(
   }
   if (current) {
     try {
-      process.kill(current.pid, 0);
+      await admin(current.socket, "probe");
       return fail();
     } catch (e) {
-      if (!hasErrorCode(e, "ESRCH")) throw e;
+      if (!hasErrorCode(e, "ENOENT") && !hasErrorCode(e, "ECONNREFUSED")) throw e;
     }
   }
   const path = join(home, "grants.json");
@@ -108,36 +115,17 @@ export async function publicationCommand(
       : join(home, `${randomUUID()}.sock`);
   let closing = false;
   let listener: Awaited<ReturnType<typeof startPublishedServer>> | undefined;
-  const inventory = async () => {
-    const inspection = await engine.inspect();
-    const ids = new Set((await engine.list()).map((m) => m.id));
-    return [
-      ...inspection.map((m) => ({
-        ...m,
-        reason: ids.has(m.id) ? m.reason : "file_unavailable",
-        state: ids.has(m.id) ? m.state : "unavailable",
-      })),
-      ...(await Promise.all(
-        executors.map(async (e) => ({
-          id: e.id,
-          name: e.name,
-          kind: e.kind,
-          state: (await e.available?.()) === false ? "unavailable" : "available",
-          billing: e.external ? "paid" : "free",
-          price_micros: e.external ? null : 0,
-        })),
-      )),
-    ];
+  const publication = {
+    host,
+    port,
+    grants,
+    jobs,
+    executors,
+    inspect: engine.inspect,
+    memoryMiB: (id: string) => config.modelMemoryMiB?.[id],
+    verify: (id: string) => verifyBackend(engine.call, id),
   };
-  const estimates = new Map<string, number>();
-  async function availability() {
-    const inspected = await engine.inspect();
-
-    for (const m of inspected) {
-      estimates.set(m.id, Math.max(m.memoria_placa_mb ?? 0, m.memoria_ram_mb ?? 0));
-    }
-    return inspected;
-  }
+  const inventory = async () => (await publicationInventory(publication, engine.origin, engine.request)).rows;
   async function command([op, value, ...rest]: string[]) {
     const arg = () => value?.trim() || fail();
     switch (op) {
@@ -156,14 +144,27 @@ export async function publicationCommand(
       case "catalog":
         return ((await engine.call("/motor/modelos")) as { catalogo: unknown }).catalogo;
       case "prepare":
+        if (value) {
+          const families = new Map([
+            ["speech", "voz"],
+            ["commercial-speech", "voz-comercial"],
+            ["image", "imagem"],
+            ["transcription", "transcricao"],
+          ]);
+          const family = families.get(value) ?? fail();
+          return engine.call("/motor/audio/preparar", { familias: [family] });
+        }
         return engine.call("/motor/preparar", {});
       case "engine":
         return engine.call("/motor/motores/forcar", { variante: arg() === "auto" ? null : value });
-      case "load":
-        return engine.call("/motor/carregar", {
+      case "load": {
+        const loaded = await engine.call("/motor/carregar", {
           modelo: arg(),
           ...(rest[0] && { contexto: Number(rest[0]) }),
         });
+        if (!(await verifyBackend(engine.call, arg(), false))) return fail();
+        return loaded;
+      }
       case "unload":
         return engine.call("/motor/modelos/descarregar", {});
       case "import":
@@ -180,17 +181,23 @@ export async function publicationCommand(
       case "publish": {
         const allLocal = value === "all-local";
         const models = [...new Set(allLocal ? rest : [arg(), ...rest])];
-        const blocked = new Set((await availability()).filter((m) => m.reason).map((m) => m.id));
-        const ids = new Set([
-          ...(await engine.list()).filter((m) => !blocked.has(m.id)).map((m) => m.id),
-          ...executors.map((e) => e.id),
-        ]);
+        const available = (await inventory()).filter((m) => !m.reason);
+        const ids = new Set(available.map((m) => m.id));
         if (models.some((m) => !ids.has(m))) return fail();
         const key = `om-pub-${randomBytes(32).toString("hex")}`;
         const grant = { id: randomUUID(), digest: keyDigest(key), models, allLocal };
         await save(path, [...grants, grant]);
         grants.push(grant);
-        return { provider: "OpenMesh", baseURL: `${listener?.url}/v1`, key, id: grant.id, models, allLocal };
+        return {
+          provider: "OpenMesh",
+          baseURL: `${listener?.url}/v1`,
+          key,
+          id: grant.id,
+          models: available
+            .filter((m) => models.includes(m.id) || (allLocal && m.billing === "free"))
+            .map((m) => m.id),
+          allLocal,
+        };
       }
       case "revoke": {
         const match = grants.find((g) => g.id === arg());
@@ -218,6 +225,10 @@ export async function publicationCommand(
       for await (const chunk of req) {
         body += chunk;
         if (body.length > 65536) return fail();
+      }
+      if (body === "probe") {
+        res.end("{}");
+        return;
       }
       if (!/^[a-f0-9]{64}$/.test(body)) return fail();
       const pending = join(home, `request-${body}`);
@@ -247,19 +258,7 @@ export async function publicationCommand(
     await listener?.close();
   }
   try {
-    listener = await startPublishedServer(
-      {
-        host,
-        port,
-        grants,
-        jobs,
-        executors,
-        inspect: availability,
-        memoryMiB: (id) => config.modelMemoryMiB?.[id] ?? estimates.get(id) ?? 0,
-      },
-      engine.origin,
-      engine.request,
-    );
+    listener = await startPublishedServer(publication, engine.origin, engine.request);
     control.listen(socket);
     await once(control, "listening");
     await save(endpoint, { pid: process.pid, socket });

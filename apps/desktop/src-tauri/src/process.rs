@@ -9,7 +9,7 @@ use std::{
 
 use crate::AppResult;
 
-pub struct Sidecar(Child);
+pub struct Sidecar(Child, mpsc::Receiver<Value>);
 
 impl Sidecar {
     pub fn launch(
@@ -28,19 +28,22 @@ impl Sidecar {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|_| "service")?;
-        let mut sidecar = Self(child);
+        let (reply_tx, reply_rx) = mpsc::channel::<Value>();
+        let mut sidecar = Self(child, reply_rx);
         let stdout = sidecar.0.stdout.take().ok_or("service")?;
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         thread::spawn(move || {
             let mut ready = Some(ready_tx);
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                let Ok(message) = serde_json::from_str(&line) else {
+                let Ok(message) = serde_json::from_str::<Value>(&line) else {
                     continue;
                 };
                 if let Some(tx) = ready.take() {
                     if tx.send(message).is_err() {
                         break;
                     }
+                } else if message["openmesh"] == "reply" {
+                    let _ = reply_tx.send(message);
                 } else {
                     on_message(message);
                 }
@@ -63,6 +66,22 @@ impl Sidecar {
         let stdin = self.0.stdin.as_mut().ok_or("service")?;
         serde_json::to_writer(&mut *stdin, payload).map_err(|_| "service")?;
         stdin.write_all(b"\n").map_err(|_| "service")
+    }
+
+    pub fn request(&mut self, mut payload: Value) -> AppResult<Value> {
+        let id = crate::storage::random_id("control-")?;
+        payload["id"] = Value::String(id.clone());
+        self.send(&payload)?;
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let reply = self
+                .1
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .map_err(|_| "service")?;
+            if reply["id"] == id {
+                return reply.get("data").cloned().ok_or("engine");
+            }
+        }
     }
 
     pub fn online(&mut self) -> bool {

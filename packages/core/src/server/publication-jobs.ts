@@ -29,6 +29,7 @@ export interface MediaExecutor {
   device: string;
   memoryMiB: number;
   requiresImage?: boolean;
+  unavailableReason?: string;
   available?(): Promise<boolean>;
   run(input: DirectJob, signal: AbortSignal): Promise<Uint8Array>;
 }
@@ -63,9 +64,36 @@ function valid(kind: DirectJob["kind"], b: Buffer) {
   const end = 20 + b.readUInt32LE(12);
   if (end > b.length || end % 4) return false;
   const json = JSON.parse(b.toString("utf8", 20, end));
-  return (
-    json.asset?.version === "2.0" && ![...(json.images ?? []), ...(json.buffers ?? [])].some((r) => r.uri)
-  );
+  if (
+    json.asset?.version !== "2.0" ||
+    [...(json.images ?? []), ...(json.buffers ?? [])].some((r) => "uri" in r)
+  )
+    return false;
+  if (end === b.length) return !json.buffers?.length;
+  if (end + 8 > b.length || b.readUInt32LE(end + 4) !== 0x004e4942 || json.buffers?.length !== 1)
+    return false;
+  const size = b.readUInt32LE(end),
+    bytes = json.buffers[0].byteLength;
+  if (
+    size % 4 ||
+    end + 8 + size !== b.length ||
+    !Number.isSafeInteger(bytes) ||
+    bytes < 1 ||
+    bytes > size ||
+    size - bytes > 3
+  )
+    return false;
+  return (json.bufferViews ?? []).every((v: { buffer: number; byteOffset?: number; byteLength: number }) => {
+    const start = v.byteOffset ?? 0;
+    return (
+      v.buffer === 0 &&
+      Number.isSafeInteger(start) &&
+      start >= 0 &&
+      Number.isSafeInteger(v.byteLength) &&
+      v.byteLength > 0 &&
+      start + v.byteLength <= bytes
+    );
+  });
 }
 interface Job {
   id: string;
@@ -117,6 +145,7 @@ export class PublicationJobs {
       stop: new AbortController(),
     };
     const queue = this.device(executor.device);
+    queue.check(executor.memoryMiB);
     this.jobs.set(job.id, job);
     void this.execute(queue, job, executor, input);
     return this.view(job);

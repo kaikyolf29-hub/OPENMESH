@@ -626,21 +626,28 @@ impl Desktop {
         self.apply_settings(next)
     }
 
-    pub fn publishable_models(&self) -> AppResult<Vec<Value>> {
-        let catalog = self.ignis_request(Method::GET, "/v1/models", &[], None)?;
-        Ok(catalog["data"].as_array().ok_or("engine")?.iter().filter_map(|entry| {
-            let id = entry["id"].as_str()?;
-            if id.is_empty() || id.trim() != id || matches!(id, "default" | "padrao") { return None; }
-            let kind = match entry["ignis"]["tipo"].as_str() {
-                Some("voz") => "speech",
-                Some("imagem") => "image",
-                Some("transcricao") => "transcription",
-                None if entry["ignis"]["embeddings"] == true => "embedding",
-                None => "chat",
-                _ => return None,
-            };
-            Some(json!({"id": id, "name": entry["ignis"]["nome"].as_str().unwrap_or(id), "kind": kind}))
-        }).collect())
+    pub fn publishable_models(&mut self) -> AppResult<Vec<Value>> {
+        self.core
+            .as_mut()
+            .ok_or("service")?
+            .request(json!({"action":"inventory"}))?
+            .as_array()
+            .cloned()
+            .ok_or("engine")
+    }
+
+    fn update_grants(&mut self, next: &Settings) -> AppResult<()> {
+        let grants = Self::publication_grants(next)?;
+        let reply = self
+            .core
+            .as_mut()
+            .ok_or("service")?
+            .request(json!({"action":"grants","grants":grants}))?;
+        self.publication_listening = reply.as_bool().ok_or("service")?;
+        if !next.publications.is_empty() && !self.publication_listening {
+            return Err("publicationBind");
+        }
+        Ok(())
     }
 
     pub fn publish_models(&mut self, mut models: Vec<String>, all_local: bool) -> AppResult<Value> {
@@ -650,11 +657,13 @@ impl Desktop {
         models.sort();
         models.dedup();
         let installed = self.publishable_models()?;
-        if models.is_empty() != all_local
+        if (models.is_empty() && !all_local)
             || !models.iter().all(|id| {
-                installed
-                    .iter()
-                    .any(|m| m["id"].as_str() == Some(id.as_str()))
+                installed.iter().any(|m| {
+                    m["id"].as_str() == Some(id.as_str())
+                        && m["reason"].is_null()
+                        && (!all_local || m["billing"] == "paid")
+                })
             })
         {
             return Err("invalid");
@@ -669,10 +678,19 @@ impl Desktop {
             models,
             secret_ref: reference.clone(),
         });
-        if let Err(reason) = self.apply_settings(next) {
+        let path = self.settings_file();
+        if let Err(reason) = storage::persist(&path, &next) {
             let _ = storage::delete_secret(Some(&reference));
             return Err(reason);
         }
+        if let Err(reason) = self.update_grants(&next) {
+            self.core = None;
+            storage::persist(&path, &self.settings)?;
+            let _ = storage::delete_secret(Some(&reference));
+            let _ = self.start();
+            return Err(reason);
+        }
+        self.settings = next;
         Ok(json!({ "id": id, "key": key }))
     }
 
@@ -684,9 +702,14 @@ impl Desktop {
         let removed = next.publications.remove(index);
         storage::persist(&self.settings_file(), &next)?;
         let was_online = self.core.as_mut().is_some_and(Sidecar::online);
-        self.core = None;
+        let reload = was_online && self.update_grants(&next).is_err();
         self.settings = next;
-        let restart = if was_online { self.start() } else { Ok(()) };
+        let restart = if reload {
+            self.core = None;
+            self.start()
+        } else {
+            Ok(())
+        };
         storage::delete_secret(Some(&removed.secret_ref))?;
         restart
     }
@@ -751,7 +774,7 @@ impl Desktop {
         let previous = std::mem::replace(&mut self.settings, next);
         if self.core.as_mut().is_some_and(Sidecar::online) {
             self.core = None;
-            let started = self.start().and_then(|_| {
+            let started = self.start().and({
                 if check_publication && !self.publication_listening {
                     Err("publicationBind")
                 } else {
@@ -767,6 +790,17 @@ impl Desktop {
             }
         }
         Ok(())
+    }
+
+    fn publication_grants(settings: &Settings) -> AppResult<Vec<Value>> {
+        settings
+            .publications
+            .iter()
+            .map(|p| {
+                let key = storage::read_secret(&p.secret_ref)?;
+                Ok(json!({ "key": key, "models": p.models, "allLocal": p.all_local }))
+            })
+            .collect::<AppResult<_>>()
     }
 
     fn core_input(&self) -> AppResult<Value> {
@@ -802,15 +836,7 @@ impl Desktop {
                 remove_candidate(profile, LOCAL_ID);
             }
         }
-        let grants: Vec<_> = self
-            .settings
-            .publications
-            .iter()
-            .map(|p| {
-                let key = storage::read_secret(&p.secret_ref)?;
-                Ok(json!({ "key": key, "models": p.models, "allLocal": p.all_local }))
-            })
-            .collect::<AppResult<_>>()?;
+        let grants = Self::publication_grants(&self.settings)?;
         Ok(without_nulls(json!({
             "publication": { "host": self.settings.publication_host, "port": self.settings.publication_port, "grants": grants },
             "config": { "locale": self.settings.locale, "credentials": credentials, "profiles": profiles,

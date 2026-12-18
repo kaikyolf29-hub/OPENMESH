@@ -47,6 +47,13 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:TEST_MOTORS = "$env:RUNNER_TEMP/fixture/motors"
           node tooling/server-smoke.mjs "$env:RUNNER_TEMP/pkg" "$env:RUNNER_TEMP/fixture/Qwen3-0.6B-Q8_0.gguf" ${{ matrix.variant }}
+      - name: Install and restart the Windows boot task
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tooling/server-boot.ps1
+      - name: Install, enable and restart the systemd service
+        if: runner.os == 'Linux'
+        run: bash tooling/server-boot.sh
       - name: Isolated client and server over TLS
         if: matrix.variant == 'linux-cpu'
         run: bash tooling/server-network.sh

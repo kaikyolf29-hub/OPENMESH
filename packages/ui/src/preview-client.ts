@@ -285,11 +285,11 @@ export function previewClient(): DesktopClient {
           kind: item.modality === "speech" ? "speech" : "chat",
         }));
     },
-    publish_models({ models }) {
+    publish_models({ models, allLocal }) {
       const publication = state.publication;
-      if (!publication || !state.online || !models.length) throw "invalid";
+      if (!publication || !state.online || (!allLocal && !models.length)) throw "invalid";
       const id = crypto.randomUUID();
-      publication.grants.push({ id, models: [...models] });
+      publication.grants.push({ id, models: [...models], allLocal: allLocal === true });
       publication.listening = true;
       return { id, key: `om-pub-preview-${crypto.randomUUID()}` };
     },

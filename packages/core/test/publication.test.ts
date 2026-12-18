@@ -6,7 +6,9 @@ import {
   type MediaExecutor,
   PublicationJobs,
   publicationHostAllowed,
+  publicationInventory,
   startPublishedServer,
+  verifyBackend,
 } from "../src/index.js";
 import { DeviceQueue } from "../src/server/device-queue.js";
 
@@ -172,4 +174,86 @@ it("limits memory, releases cancelled waiters and holds a slot while streaming",
   expect(await r.text()).toBe("ok");
   expect(device.status).toMatchObject({ reservedMiB: 0, active: 0, queued: 0 });
   expect(["0.0.0.0", "8.8.8.8", "::", "example.org"].some(publicationHostAllowed)).toBe(false);
+});
+
+it("shares inventory across clients, excludes unavailable models and omits paths and credentials", async () => {
+  const inspect = async () => ({
+    installed: [
+      {
+        id: "local/q",
+        arquivo: "private/q.gguf",
+        visao: true,
+        velocidades: [{ variante: "cpu", geracao_tps: 10 }],
+      },
+      { id: "missing", existe: false },
+      { id: "blocked", uso_comercial: "nao" },
+      { id: "other", arquivo: "file.xyz" },
+      { id: "big", memoria_ram_mb: 1000 },
+    ],
+    state: { somente_uso_comercial: true, modelos_carregados: [{ id: "local/q", motor: "cpu" }] },
+    backends: { ordem: ["cpu"] },
+  });
+  const request = async () =>
+    Response.json({
+      data: [
+        { id: "local/q", ignis: { carregado: true, cache_kv: "q8" } },
+        { id: "other" },
+        { id: "blocked" },
+        { id: "big" },
+        { id: "voice", ignis: { tipo: "voz" } },
+        { id: "voice-nc", ignis: { tipo: "voz", uso_comercial: "nao" } },
+      ],
+    });
+  const { rows, entries } = await publicationInventory(
+    {
+      host: "127.0.0.1",
+      port: 0,
+      grants: [],
+      inspect,
+      jobs: new PublicationJobs({ ignis: { memoryMiB: 100 } }),
+    },
+    "http://127.0.0.1:1",
+    request,
+  );
+  expect(entries.map((m) => m.id)).toEqual(["local/q", "voice"]);
+  expect(entries[0]?.openmesh).toMatchObject({
+    backend: "cpu",
+    capabilities: ["chat", "vision"],
+    profiles: [{ backend: "cpu", generation_tps: 10 }],
+    quality: { kv_cache: "q8" },
+  });
+  expect(Object.fromEntries(rows.map((x) => [x.id, x.reason]))).toMatchObject({
+    missing: "file_unavailable",
+    big: "memory_limit",
+    blocked: "license_restricted",
+    other: "format_unsupported",
+    "voice-nc": "license_restricted",
+  });
+  expect(JSON.stringify({ rows, entries })).not.toContain("private/");
+});
+it("refuses an implicit CPU fallback when an accelerator has been pinned", async () => {
+  const call = vi.fn(async (path: string) =>
+    path === "/motor/motores"
+      ? { ordem: ["gpu", "cpu"], forcado: "gpu" }
+      : { modelos_carregados: [{ id: "model", motor: "cpu" }] },
+  );
+  expect(await verifyBackend(call, "model")).toBe(false);
+  expect(call).toHaveBeenCalledWith("/motor/carregar", { modelo: "model" });
+});
+it("rejects an over-budget or full device before returning a job id", async () => {
+  const jobs = new PublicationJobs({ gpu: { slots: 1, depth: 0, memoryMiB: 10 } });
+  const model: MediaExecutor = {
+    id: "local/x",
+    kind: "3d",
+    name: "x",
+    device: "gpu",
+    memoryMiB: 11,
+    external: false,
+    run: async () => glb(),
+  };
+  const input = { kind: "3d" as const, model: model.id, prompt: "x" };
+  expect(() => jobs.create("owner", model, input)).toThrow("memory_limit");
+  const release = await jobs.device("gpu").acquire(new AbortController().signal);
+  expect(() => jobs.create("owner", { ...model, memoryMiB: 0 }, input)).toThrow("queue_full");
+  release();
 });

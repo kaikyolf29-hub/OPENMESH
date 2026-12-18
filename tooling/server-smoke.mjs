@@ -71,6 +71,10 @@ try {
   await waitForEngine();
   const first = await command("publish", id);
   const second = await command("publish", "all-local");
+  assert(second.models.includes(id) && second.models.includes(fixture.config.id));
+  const mixed = await command("publish", id, fixture.config.id);
+  assert.deepEqual(mixed.models.sort(), [id, fixture.config.id].sort());
+  await command("revoke", mixed.id);
   const get = (key) => fetch(`${first.baseURL}/models`, { headers: { authorization: `Bearer ${key}` } });
   assert.equal((await get(randomUUID())).status, 401);
   assert.equal((await get(first.key)).status, 200);
@@ -119,6 +123,7 @@ try {
         "\n",
     );
     assert(variant.includes(backend));
+    assert.equal((await command("list")).find((m) => m.id === id)?.backend, variant);
     if (backend === "vulkan") assert(layers > 0);
   }
   const chat = await client("chat", "Say hello. /no_think");

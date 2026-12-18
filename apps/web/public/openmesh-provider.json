@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMesh model provider",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "description": "OpenMesh router, Desktop and headless publication protocol. Keep each URL and key together. Model ids are opaque. Discover routes on every connection."
   },
   "servers": [
@@ -361,6 +361,14 @@
                   "type": "object"
                 }
               }
+            },
+            "headers": {
+              "Server-Timing": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Elapsed time until Ignis sends response headers, in milliseconds. Excludes queue time."
+              }
             }
           },
           "default": {
@@ -408,6 +416,14 @@
                 "schema": {
                   "type": "object"
                 }
+              }
+            },
+            "headers": {
+              "Server-Timing": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Elapsed time until Ignis sends response headers, in milliseconds. Excludes queue time."
               }
             }
           },
@@ -461,6 +477,14 @@
                   "format": "binary"
                 }
               }
+            },
+            "headers": {
+              "Server-Timing": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Elapsed time until Ignis sends response headers, in milliseconds. Excludes queue time."
+              }
             }
           },
           "default": {
@@ -510,6 +534,14 @@
                   "type": "object"
                 }
               }
+            },
+            "headers": {
+              "Server-Timing": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Elapsed time until Ignis sends response headers, in milliseconds. Excludes queue time."
+              }
             }
           },
           "default": {
@@ -558,6 +590,14 @@
                 "schema": {
                   "type": "object"
                 }
+              }
+            },
+            "headers": {
+              "Server-Timing": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Elapsed time until Ignis sends response headers, in milliseconds. Excludes queue time."
               }
             }
           },
@@ -831,6 +871,29 @@
               },
               "limits": {
                 "type": "object"
+              },
+              "backend": {
+                "type": ["string", "null"],
+                "description": "Active engine variant when loaded."
+              },
+              "profiles": {
+                "type": ["array", "null"],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "backend": {
+                      "type": "string"
+                    },
+                    "generation_tps": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "description": "Measured generation rates, null when not benchmarked."
+              },
+              "quality": {
+                "type": ["object", "null"],
+                "description": "KV cache precision and loaded context where available. Not a quality score."
               }
             }
           }

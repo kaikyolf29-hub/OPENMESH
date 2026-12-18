@@ -1,4 +1,5 @@
 import { createInterface } from "node:readline";
+import type { Grant } from "@openmesh/core";
 import { isLocale, setLocale } from "@openmesh/i18n";
 import { startDesktopCore } from "./sidecar-runtime.js";
 
@@ -41,8 +42,26 @@ input.once("line", (line) => {
     .catch(() => process.exit(1));
   input.on("line", (command) => {
     try {
-      const message = JSON.parse(command) as { locale?: unknown };
+      const message = JSON.parse(command) as {
+        locale?: unknown;
+        id?: string;
+        action?: string;
+        grants?: Grant[];
+      };
       if (isLocale(message.locale)) setLocale(message.locale);
+      if (server && message.id) {
+        const result =
+          message.action === "inventory"
+            ? server.publishableModels()
+            : message.action === "grants" && Array.isArray(message.grants)
+              ? server.replaceGrants(message.grants)
+              : undefined;
+        const reply = { openmesh: "reply", id: message.id };
+        void result?.then(
+          (data) => send({ ...reply, data }),
+          () => send({ ...reply, error: true }),
+        );
+      }
     } catch {
       // Invalid private control frames leave the current locale unchanged.
     }
