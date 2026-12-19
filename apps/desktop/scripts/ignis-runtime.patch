@@ -1,0 +1,605 @@
+diff --git a/crates/ignis-core/Cargo.toml b/crates/ignis-core/Cargo.toml
+index 34aa09a..51f19bb 100644
+--- a/crates/ignis-core/Cargo.toml
++++ b/crates/ignis-core/Cargo.toml
+@@ -45,0 +46 @@ windows = { version = "0.61", features = [
++    "Win32_System_Diagnostics_ToolHelp",
+diff --git a/crates/ignis-core/src/api.rs b/crates/ignis-core/src/api.rs
+index d1c0351..0f8d9d9 100644
+--- a/crates/ignis-core/src/api.rs
++++ b/crates/ignis-core/src/api.rs
+@@ -223,0 +224 @@ async fn v1_models(State(m): M) -> Response {
++                    "readiness": info.as_ref().filter(|i|i.pedido==m.pedido_para(&x)&&i.readiness.current()).map(|i|json!({"tools":i.readiness.tools,"reasoning_off":i.readiness.reasoning_off,"reasoning_on":i.readiness.reasoning_on,"fingerprint":i.readiness.fingerprint})),
+@@ -979,0 +981,14 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
++    if b["restore"] == true {
++        if let Err(e) = m.restore_profile(&id) {
++            return e.into_response();
++        }
++    }
++    if let Some(v) = b.get("experts") {
++        let Ok(opts) = serde_json::from_value::<crate::prontidao::Experts>(v.clone()) else {
++            return err_response(400, "invalid_request_error", "Perfil MoE inválido");
++        };
++        let Some(backend) = m.settings().motor_forcado else {
++            return err_response(400, "invalid_request_error", "Selecione o motor antes do perfil MoE");
++        };
++        m.experts.lock().unwrap().insert((id.clone(), backend), opts);
++    }
+@@ -1016 +1031 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
+-            "memoria_cache_bytes": i.memoria_cache_bytes, "pedido": i.pedido,
++            "memoria_cache_bytes": i.memoria_cache_bytes, "pedido": i.pedido, "readiness":i.readiness,
+diff --git a/crates/ignis-core/src/lib.rs b/crates/ignis-core/src/lib.rs
+index 0d44b5a..b8c4214 100644
+--- a/crates/ignis-core/src/lib.rs
++++ b/crates/ignis-core/src/lib.rs
+@@ -30,0 +31 @@ pub mod supervisor;
++pub mod prontidao;
+diff --git a/crates/ignis-core/src/prontidao.rs b/crates/ignis-core/src/prontidao.rs
+new file mode 100644
+index 0000000..0a5a306
+--- /dev/null
++++ b/crates/ignis-core/src/prontidao.rs
+@@ -0,0 +1,399 @@
++//! Testes privados do processo recém-iniciado. Nenhum pedido de cliente entra aqui.
++use crate::{
++    budget::{Encaixe, Plano},
++    download::sha256_file,
++    engine::Backend,
++    gpu::Gpu,
++    models::InstalledModel,
++    supervisor::{LaunchSpec, Server},
++};
++use serde::{Deserialize, Serialize};
++use serde_json::{json, Value};
++use sha2::{Digest, Sha256};
++use std::{
++    collections::BTreeSet,
++    path::{Path, PathBuf},
++    time::Duration,
++};
++
++type Check<T> = Result<T, &'static str>;
++fn digest(data: &Value) -> String {
++    hex::encode(Sha256::digest(data.to_string().as_bytes()))
++}
++
++#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
++#[serde(deny_unknown_fields)]
++pub struct Experts {
++    #[serde(default)]
++    pub auto_fit: bool,
++    pub cpu_layers: Option<u32>,
++    pub cpu_share: Option<f64>,
++    pub cache_mib: Option<u32>,
++    pub tensor_cpu: Option<String>,
++}
++impl Experts {
++    fn flags(&self, help: &str) -> Check<Vec<String>> {
++        if self.auto_fit && (self.tensor_cpu.is_some() || self.cpu_layers.is_some() || self.cache_mib.is_some()) {
++            return Err("Ajuste automático incompatível com -ot, camadas ou cache manual. Selecione automático puro ou manual.");
++        }
++        let mut a = vec![];
++        let mut add = |flag: &str, val: Option<String>| -> Check<()> {
++            if !help.split_ascii_whitespace().any(|s| s.trim_end_matches(',') == flag) {
++                return Err("Opção MoE ausente no motor. Volte ao perfil padrão.");
++            }
++            a.push(flag.to_owned());
++            if let Some(v) = val {
++                a.push(v);
++            }
++            Ok(())
++        };
++        if self.auto_fit {
++            add("--moe-cache-fit", None)?;
++        }
++        if let Some(n) = self.cpu_layers {
++            add("--n-cpu-moe", Some(n.to_string()))?;
++        }
++        if let Some(x) = self.cpu_share {
++            if !(0.0..=1.0).contains(&x) {
++                return Err("Fração de CPU inválida");
++            }
++            add("--moe-cache-cpu-share", Some(x.to_string()))?;
++        }
++        if let Some(mib) = self.cache_mib {
++            add("--moe-cache-mib", Some(mib.to_string()))?;
++        }
++        if let Some(t) = &self.tensor_cpu {
++            if !matches!(t.as_str(), "per_layer_token_embd" | "ffn_.*_exps") || (t.contains("exps") && self.cpu_layers.is_some()) {
++                return Err("Selecione PLE ou especialistas na CPU, sem regras sobrepostas.");
++            }
++            add("--override-tensor", Some(format!("{t}=CPU")))?;
++        }
++        Ok(a)
++    }
++}
++
++#[derive(Debug, Clone, Serialize)]
++pub struct Cert {
++    pub fingerprint: String,
++    pub profile: Value,
++    pub tools: bool,
++    pub reasoning_off: bool,
++    pub reasoning_on: bool,
++    #[serde(skip)]
++    pub key: String,
++    #[serde(skip)]
++    stamps: Vec<(PathBuf, u64, std::time::SystemTime)>,
++}
++fn stamp(p: &Path) -> Check<(PathBuf, u64, std::time::SystemTime)> {
++    let m = p.metadata().map_err(|_| "Arquivo indisponível")?;
++    Ok((p.to_owned(), m.len(), m.modified().map_err(|_| "Data indisponível")?))
++}
++impl Cert {
++    pub fn current(&self) -> bool {
++        self.stamps.iter().all(|s| stamp(&s.0).as_ref() == Ok(s))
++    }
++}
++
++#[cfg(windows)]
++fn modules(pid: u32) -> BTreeSet<PathBuf> {
++    use std::os::windows::ffi::OsStringExt;
++    use windows::Win32::{Foundation::CloseHandle, System::Diagnostics::ToolHelp::*};
++    let mut set = BTreeSet::new();
++    // The snapshot is owned here, and every entry is copied before the next call.
++    unsafe {
++        if let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid) {
++            let mut m = MODULEENTRY32W { dwSize: std::mem::size_of::<MODULEENTRY32W>() as u32, ..Default::default() };
++            let mut next = Module32FirstW(snapshot, &mut m);
++            while next.is_ok() {
++                let len = m.szExePath.iter().position(|x| *x == 0).unwrap_or(m.szExePath.len());
++                set.insert(std::ffi::OsString::from_wide(&m.szExePath[..len]).into());
++                next = Module32NextW(snapshot, &mut m);
++            }
++            let _ = CloseHandle(snapshot);
++        }
++    }
++    set
++}
++#[cfg(target_os = "linux")]
++fn modules(pid: u32) -> BTreeSet<PathBuf> {
++    std::fs::read_to_string(format!("/proc/{pid}/maps"))
++        .unwrap_or_default()
++        .lines()
++        .filter_map(|l| l.find('/').map(|i| PathBuf::from(&l[i..])))
++        .collect()
++}
++#[cfg(not(any(windows, target_os = "linux")))]
++fn modules(_: u32) -> BTreeSet<PathBuf> {
++    BTreeSet::new()
++}
++
++async fn query(exe: &Path, flag: &str) -> Check<String> {
++    let mut command = tokio::process::Command::new(exe);
++    crate::util::hide_console(&mut command);
++    if let Some(dir) = exe.parent() {
++        command.current_dir(dir);
++        #[cfg(target_os = "linux")]
++        command.env(
++            "LD_LIBRARY_PATH",
++            std::env::join_paths(std::iter::once(dir.to_owned()).chain(crate::gpu::extra_lib_dirs())).map_err(|_| "Diretório inválido")?,
++        );
++    }
++    let out = tokio::time::timeout(Duration::from_secs(35), command.kill_on_drop(true).arg(flag).output())
++        .await
++        .map_err(|_| "Tempo de enumeração excedido")?
++        .map_err(|_| "Falha de enumeração")?;
++    if !out.status.success() {
++        return Err("Não foi possível consultar o motor");
++    }
++    Ok(format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
++}
++
++pub struct Plan {
++    details: Value,
++    stamps: Vec<(PathBuf, u64, std::time::SystemTime)>,
++    pub key: String,
++}
++pub async fn plan(spec: &mut LaunchSpec, plano: &Plano, model: &InstalledModel, gpu: Option<&Gpu>, manual: &Experts) -> Check<Plan> {
++    if plano.encaixe == Encaixe::NaoCabe {
++        return Err("Memória insuficiente. Escolha 2048 tokens, GGUF menor ou outro servidor.");
++    }
++    let mut files = vec![spec.exe.clone(), spec.modelo.clone()];
++    files.extend(model.partes.iter().cloned());
++    files.extend(spec.mmproj.iter().cloned());
++    let (stamps, hashes) = tokio::task::spawn_blocking(move || -> Check<_> {
++        let stamps = files.iter().map(|p| stamp(p)).collect::<Check<Vec<_>>>()?;
++        let hashes = files.iter().map(|p| sha256_file(p).map_err(|_| "Erro ao conferir SHA-256")).collect::<Check<Vec<_>>>()?;
++        Ok((stamps, hashes))
++    })
++    .await
++    .map_err(|_| "Erro ao conferir arquivos")??;
++    let accelerator = match spec.backend {
++        Backend::Cuda => Some("CUDA"),
++        Backend::Vulkan => Some("Vulkan"),
++        Backend::Rocm => Some("ROCm"),
++        _ => None,
++    };
++    let mut devices = vec![];
++    if let Some(prefix) = accelerator {
++        let list = query(&spec.exe, "--list-devices").await?;
++        for line in list.lines() {
++            if let Some((name, desc)) = line.trim().split_once(": ") {
++                if name.strip_prefix(prefix).is_some_and(|i| !i.is_empty() && i.bytes().all(|c| c.is_ascii_digit())) {
++                    devices.push(format!("{}: {}", name, desc.split(" (").next().unwrap_or(desc)));
++                }
++            }
++        }
++        if devices.is_empty() || spec.ngl == "0" {
++            return Err("Acelerador solicitado ausente ou sem camadas. Confira o pacote e selecione CPU explicitamente.");
++        }
++    }
++    if manual != &Experts::default() {
++        if manual.cpu_layers.is_some_and(|n| n > model.shape().camadas)
++            || manual
++                .cache_mib
++                .is_some_and(|m| m as u64 > gpu.and_then(|g| g.vram_livre_mb).unwrap_or(0).saturating_sub(plano.memoria_placa_mb))
++        {
++            return Err("Perfil MoE excede o orçamento.");
++        }
++        let meta =
++            crate::gguf::read_metadata(std::io::BufReader::new(std::fs::File::open(&model.arquivo).map_err(|_| "GGUF indisponível")?))
++                .map_err(|_| "Metadados GGUF inválidos")?;
++        if !meta.iter().any(|(k, v)| k.ends_with(".expert_count") && v.as_u64().unwrap_or(0) > 1) {
++            return Err("O modelo não é MoE");
++        }
++        spec.args_extras = manual.flags(&query(&spec.exe, "--help").await?)?;
++    }
++    let details = json!({"build_sha256":hashes[0],"gguf_sha256":hashes[1],"additional_sha256":hashes[2..].to_vec(),"backend":spec.variante,"devices":devices,
++        "driver":gpu.map(|g|(&g.nome,&g.driver,&g.versao_driver)),"context":spec.contexto,"parallel":1,"kv":spec.cache_kv,
++        "gpu_layers":plano.camadas_na_placa,"flash":spec.atencao_rapida,"experts":manual,"flags":spec.args_extras,
++        "disk_bytes":model.tamanho,"ram_estimate_mib":plano.memoria_ram_mb,"vram_estimate_mib":plano.memoria_placa_mb});
++    Ok(Plan { key: digest(&details), details, stamps })
++}
++
++async fn send(http: &reqwest::Client, server: &Server, path: &str, body: &Value) -> Check<String> {
++    let response = http
++        .post(format!("{}{}", server.base_url, path))
++        .json(body)
++        .timeout(Duration::from_secs(90))
++        .send()
++        .await
++        .map_err(|_| "O motor caiu ou excedeu o tempo de geração")?;
++    if !response.status().is_success() {
++        return Err("O motor recusou a verificação");
++    }
++    response.text().await.map_err(|_| "Resposta interrompida")
++}
++fn text(v: &Value) -> bool {
++    v.as_str().is_some_and(|s| !s.trim().is_empty())
++}
++fn message(s: &str) -> Value {
++    serde_json::from_str::<Value>(s).unwrap_or_default()["choices"][0]["message"].take()
++}
++fn tool(msg: &Value) -> bool {
++    let f = &msg["tool_calls"][0]["function"];
++    f["name"] == "probe" && f["arguments"].as_str().and_then(|s| serde_json::from_str::<Value>(s).ok()) == Some(json!({"n":7}))
++}
++fn streamed(s: &str) -> bool {
++    let mut content = false;
++    let mut finish = false;
++    for line in s.lines().filter_map(|l| l.strip_prefix("data:").map(str::trim)) {
++        if line == "[DONE]" {
++            return content && finish;
++        }
++        let Ok(v) = serde_json::from_str::<Value>(line) else { return false };
++        let choice = &v["choices"][0];
++        content |= text(&choice["delta"]["content"]);
++        finish |= choice["finish_reason"].is_string();
++    }
++    false
++}
++
++pub async fn prove(server: &mut Server, http: &reqwest::Client, mut plan: Plan, ctx: u32) -> Check<Cert> {
++    let spec = &server.spec;
++    let id = &spec.alias;
++    let mut tools = false;
++    let mut off = false;
++    let mut on = false;
++    let marks = server.hardware();
++    let mut effective = vec![];
++    let mut layers = 0;
++    for l in marks {
++        if let Some((_, tail)) = l.split_once("offloaded ") {
++            layers = tail.split('/').next().and_then(|n| n.parse::<usize>().ok()).unwrap_or_default();
++        }
++        if l.contains("using device") || l.contains("offloaded ") || l.contains("expert cache") || l.contains("n_cpu_moe") {
++            if let Some((_, device)) = l.split_once("using device ") {
++                effective.push(device.split(" - ").next().unwrap_or_default().chars().take(180).collect::<String>());
++            } else if let Some((_, tail)) = l.split_once("offloaded ") {
++                effective.push(tail.chars().take(60).collect::<String>());
++            } else if let Some((_, tail)) = l.split_once("n_cpu_moe") {
++                effective.push(format!("n_cpu_moe{}", tail.chars().take(24).collect::<String>()));
++            }
++        }
++    }
++    if !matches!(spec.backend, Backend::Cpu | Backend::Proprio) && layers == 0 {
++        return Err("A GPU não recebeu camadas. Verifique enumeração e bibliotecas.");
++    }
++    if spec.embeddings {
++        let data = send(http, server, "/v1/embeddings", &json!({"model":id,"input":"ok"})).await?;
++        if !serde_json::from_str::<Value>(&data).unwrap_or_default()["data"][0]["embedding"][0].is_number() {
++            return Err("Vetor indisponível");
++        }
++    } else {
++        let path = "/v1/chat/completions";
++        let mut body = json!({"model":id,"messages":[{"role":"user","content":"Reply with OK only. /no_think"}],"temperature":0,"max_tokens":48,"stream":false});
++        let normal = message(&send(http, server, path, &body).await?);
++        if !text(&normal["content"]) {
++            return Err("Geração de 48 tokens sem texto");
++        }
++        body["stream"] = json!(true);
++        if !streamed(&send(http, server, path, &body).await?) {
++            return Err("Fluxo sem texto ou incompleto");
++        }
++        body["stream"] = json!(false);
++        body["chat_template_kwargs"] = json!({"enable_thinking":false});
++        body["messages"][0]["content"] = json!("Reply with OK only.");
++        body["seed"] = json!(42);
++        if let Ok(r) = send(http, server, path, &body).await {
++            let m = message(&r);
++            off = text(&m["content"]) && !text(&m["reasoning_content"]) && !m["content"].as_str().unwrap_or_default().contains("<think>");
++        }
++        body["chat_template_kwargs"]["enable_thinking"] = json!(true);
++        body["messages"][0]["content"] = json!("How much is 2+2? Answer briefly.");
++        if let Ok(r) = send(http, server, path, &body).await {
++            on = text(&message(&r)["reasoning_content"]);
++        }
++        body["chat_template_kwargs"]["enable_thinking"] = json!(false);
++        body["messages"][0]["content"] = json!("Call probe with n=7. /no_think");
++        body["tools"] = json!([{"type":"function","function":{"name":"probe","description":"Echo n","parameters":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}}}]);
++        body["tool_choice"] = json!("required");
++        if let Ok(r) = send(http, server, path, &body).await {
++            tools = tool(&message(&r));
++        }
++        if !http
++            .get(format!("{}/health", server.base_url))
++            .timeout(Duration::from_secs(5))
++            .send()
++            .await
++            .is_ok_and(|r| r.status().is_success())
++        {
++            return Err("Verificação final do processo falhou");
++        }
++    }
++    let pid = server.pid().ok_or("Processo ausente")?;
++    let libs = tokio::task::spawn_blocking(move || {
++        modules(pid)
++            .into_iter()
++            .filter_map(|p| {
++                let n = p.file_name()?.to_str()?.to_lowercase();
++                if !["ggml", "llama.", "llama-", "vulkan", "cuda", "amdhip", "mtmd"].iter().any(|x| n.contains(x))
++                    || !(n.ends_with(".dll") || n.contains(".so") || n.ends_with(".dylib"))
++                {
++                    return None;
++                }
++                Some((stamp(&p).ok()?, json!([n, sha256_file(&p).ok()?])))
++            })
++            .collect::<Vec<_>>()
++    })
++    .await
++    .map_err(|_| "Bibliotecas indisponíveis")?;
++    let mut names = vec![];
++    for (st, name) in libs {
++        let lib = name[0].as_str().unwrap_or_default();
++        if (lib.contains("llama") || lib.contains("ggml"))
++            && !matches!(spec.backend, Backend::Proprio)
++            && st.0.parent().and_then(|p| p.canonicalize().ok()) != spec.exe.parent().and_then(|p| p.canonicalize().ok())
++        {
++            return Err("Bibliotecas de motores diferentes. Reinstale o pacote limpo.");
++        }
++        plan.stamps.push(st);
++        names.push(name);
++    }
++    if cfg!(any(target_os = "linux", windows)) && names.is_empty() && !matches!(spec.backend, Backend::Proprio) {
++        return Err("Bibliotecas do processo não identificadas.");
++    }
++    plan.details["loaded_libraries"] = json!(names);
++    plan.details["effective"] = json!(effective);
++    plan.details["offloaded"] = json!(layers);
++    plan.details["context"] = json!(ctx);
++    plan.details["kv_mib"] = json!(server.memoria_cache_mb());
++    plan.details["flash"] = json!(server.atencao_rapida());
++    if server.exited().is_some() {
++        return Err("Processo encerrado durante verificação");
++    }
++    let cert = Cert {
++        fingerprint: digest(&plan.details),
++        profile: plan.details,
++        tools,
++        reasoning_off: off,
++        reasoning_on: on,
++        key: plan.key,
++        stamps: plan.stamps,
++    };
++    if !cert.current() {
++        return Err("Arquivos alterados durante a verificação");
++    }
++    Ok(cert)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn probe_contract() {
++        assert!(!streamed("data: [DONE]"));
++        assert!(!tool(&json!({"content":"probe(7)"})));
++        assert!(tool(&json!({"tool_calls":[{"function":{"name":"probe","arguments":"{\"n\":7}"}}]})));
++        let help = "--moe-cache-fit --override-tensor --n-cpu-moe --moe-cache-cpu-share";
++        let mut p = Experts { auto_fit: true, ..Default::default() };
++        assert_eq!(p.flags(help).unwrap(), ["--moe-cache-fit"]);
++        assert!(p.flags("").is_err());
++        for t in ["per_layer_token_embd", "ffn_.*_exps"] {
++            p.tensor_cpu = Some(t.to_string());
++            assert!(p.flags(help).is_err());
++            p.auto_fit = false;
++            assert_eq!(p.flags(help).unwrap()[1], format!("{t}=CPU"));
++            p.auto_fit = true;
++        }
++    }
++}
+diff --git a/crates/ignis-core/src/service.rs b/crates/ignis-core/src/service.rs
+index 81d6a21..35f5480 100644
+--- a/crates/ignis-core/src/service.rs
++++ b/crates/ignis-core/src/service.rs
+@@ -118,0 +119 @@ pub struct CarregadoInfo {
++    pub readiness: crate::prontidao::Cert,
+@@ -342,0 +344,3 @@ pub struct Motor {
++    bad_profiles: Mutex<HashSet<String>>,
++    pub(crate) experts: Mutex<HashMap<(String, String), crate::prontidao::Experts>>,
++    approved: Mutex<HashMap<String, (String, budget::PedidoContexto, crate::prontidao::Experts)>>,
+@@ -482,0 +487,3 @@ impl Motor {
++            bad_profiles: Mutex::default(),
++            experts: Mutex::default(),
++            approved: Mutex::default(),
+@@ -610 +617 @@ impl Motor {
+-                "contexto_carregado": i.contexto_carregado, "desde": i.desde,
++                "contexto_carregado": i.contexto_carregado, "desde": i.desde, "readiness": i.readiness, "motivo": i.motivo,
+@@ -725 +732 @@ impl Motor {
+-                self.mark_failed(&info.variante);
++                self.bad_profiles.lock().unwrap().insert(info.readiness.key.clone());
+@@ -834,6 +840,0 @@ impl Motor {
+-    fn mark_failed(&self, variante: &str) {
+-        self.session_failed.lock().unwrap().insert(variante.to_string());
+-        *self.estado.lock().unwrap().falhas.entry(variante.to_string()).or_insert(0) += 1;
+-        self.save_estado();
+-    }
+-
+@@ -992 +993,8 @@ impl Motor {
+-            if l.info.modelo_id == model_id && l.server.exited().is_none() && !trocar_motor && !pedido_mudou {
++            let different_experts = l.info.readiness.profile["experts"]
++                != json!(self.experts.lock().unwrap().get(&(model.id.clone(), l.info.variante.clone())).cloned().unwrap_or_default());
++            let exited = l.server.exited().is_some();
++            if exited {
++                self.bad_profiles.lock().unwrap().insert(l.info.readiness.key.clone());
++            }
++            if l.info.modelo_id == model_id && !exited && !trocar_motor && !pedido_mudou && !different_experts && l.info.readiness.current()
++            {
+@@ -1020 +1028,4 @@ impl Motor {
+-        let (order, motivo) = self.engine_order_for(&model, &det);
++        let (mut order, motivo) = self.engine_order_for(&model, &det);
++        if let Some(forced) = self.settings().motor_forcado {
++            order.retain(|(c, _)| c.variante == forced);
++        }
+@@ -1082,2 +1093,7 @@ impl Motor {
+-            let mut cache = if self.q8_falhou.lock().unwrap().contains(&cand.variante) { budget::CacheKv::F16 } else { pedido.cache };
+-            let mut atencao: Option<bool> = self.fa_falhou.lock().unwrap().contains(&cand.variante).then_some(false);
++            let mut cache = if self.q8_falhou.lock().unwrap().contains(&format!("{}:{}:{pedido:?}", model.id, cand.variante)) {
++                budget::CacheKv::F16
++            } else {
++                pedido.cache
++            };
++            let mut atencao: Option<bool> =
++                self.fa_falhou.lock().unwrap().contains(&format!("{}:{}:{pedido:?}", model.id, cand.variante)).then_some(false);
+@@ -1096 +1112 @@ impl Motor {
+-                let spec = supervisor::LaunchSpec {
++                let mut spec = supervisor::LaunchSpec {
+@@ -1111,0 +1128,15 @@ impl Motor {
++                let options = self.experts.lock().unwrap().get(&(model.id.clone(), cand.variante.clone())).cloned().unwrap_or_default();
++                let profile = match crate::prontidao::plan(&mut spec, &plano, &model, principal.as_ref(), &options).await {
++                    Ok(p) if !self.bad_profiles.lock().unwrap().contains(&p.key) => p,
++                    result => {
++                        let err = result.err().unwrap_or("Perfil indisponível após falha. Selecione outra configuração.");
++                        etapas.push(json!({"variante":cand.variante,"ok":false,"erro":err}));
++                        tentativas.push(format!("{}: {err}", cand.nome));
++                        if options != Default::default() {
++                            registrar(self, false, None, &etapas);
++                            self.set_fase(Fase::Parado, "");
++                            return Err(MotorError::Invalido(err.into()));
++                        }
++                        break;
++                    }
++                };
+@@ -1122 +1153 @@ impl Motor {
+-                    Ok(server) => {
++                    Ok(mut server) => {
+@@ -1125,0 +1157,15 @@ impl Motor {
++                        let key = profile.key.clone();
++                        let readiness = match crate::prontidao::prove(&mut server, &self.local, profile, contexto_carregado).await {
++                            Ok(cert) => cert,
++                            Err(err) => {
++                                server.stop().await;
++                                self.bad_profiles.lock().unwrap().insert(key);
++                                if let Some(entry) = etapas.last_mut() {
++                                    entry["ok"] = json!(false);
++                                    entry["erro"] = json!(err);
++                                }
++                                tentativas.push(format!("{}: {err}", cand.nome));
++                                break;
++                            }
++                        };
++                        self.approved.lock().unwrap().insert(model.id.clone(), (cand.variante.clone(), budget::PedidoContexto { contexto:Some(contexto_carregado), cache }, options));
+@@ -1126,0 +1173 @@ impl Motor {
++                            readiness,
+@@ -1197 +1244 @@ impl Motor {
+-                            self.q8_falhou.lock().unwrap().insert(cand.variante.clone());
++                            self.q8_falhou.lock().unwrap().insert(format!("{}:{}:{pedido:?}", model.id, cand.variante));
+@@ -1212 +1259 @@ impl Motor {
+-                            self.fa_falhou.lock().unwrap().insert(cand.variante.clone());
++                            self.fa_falhou.lock().unwrap().insert(format!("{}:{}:{pedido:?}", model.id, cand.variante));
+@@ -1217 +1264 @@ impl Motor {
+-                        self.mark_failed(&cand.variante);
++                        self.bad_profiles.lock().unwrap().insert(profile.key);
+@@ -1228,0 +1276,4 @@ impl Motor {
++        // Restore a previous selection without replaying the caller's request.
++        if self.settings().motor_forcado.is_some() && self.restore_profile(model_id).is_ok() {
++            self.aviso("aviso", "Perfil anterior selecionado. Gere novamente após conferir o motor.");
++        }
+@@ -1231,0 +1283,17 @@ impl Motor {
++    pub fn restore_profile(&self, id: &str) -> Result<(), MotorError> {
++        let (backend, p, experts) = self
++            .approved
++            .lock()
++            .unwrap()
++            .get(id)
++            .cloned()
++            .ok_or_else(|| MotorError::Invalido("Sem perfil aprovado nesta sessão".into()))?;
++        self.force_engine(Some(backend.clone()))?;
++        self.experts.lock().unwrap().insert((id.to_owned(), backend), experts);
++        let mut opts = self.opcoes_modelo(id);
++        opts.contexto = p.contexto;
++        opts.cache_kv = Some(p.cache);
++        self.definir_opcoes_modelo(id, opts);
++        Ok(())
++    }
++
+@@ -1308,0 +1377,7 @@ impl Motor {
++        let deadline = std::time::Instant::now();
++        while self.ativos_slot[sl].load(Ordering::SeqCst) > 0 {
++            if deadline.elapsed() > Duration::from_secs(120) {
++                return false;
++            }
++            tokio::time::sleep(Duration::from_millis(50)).await;
++        }
+@@ -1315 +1389,0 @@ impl Motor {
+-        drop(g);
+@@ -1316,0 +1391 @@ impl Motor {
++        drop(g);
+diff --git a/crates/ignis-core/src/supervisor.rs b/crates/ignis-core/src/supervisor.rs
+index aa28934..0b165c4 100644
+--- a/crates/ignis-core/src/supervisor.rs
++++ b/crates/ignis-core/src/supervisor.rs
+@@ -141,0 +142,4 @@ impl Server {
++    pub fn hardware(&self) -> Vec<String> {
++        self.marcas.lock().unwrap().iter().cloned().collect()
++    }
++
+@@ -208 +212,8 @@ fn eh_marca(line: &str) -> bool {
+-    l.contains("flash") || l.contains("type_k") || l.contains("n_ctx") || l.contains("kv_cache: size")
++    l.contains("using device")
++        || l.contains("offloaded ")
++        || l.contains("expert cache")
++        || l.contains("n_cpu_moe")
++        || l.contains("flash")
++        || l.contains("type_k")
++        || l.contains("n_ctx")
++        || l.contains("kv_cache: size")
+@@ -266,0 +278,7 @@ fn prepare_command(spec: &LaunchSpec, porta: u16) -> Command {
++    // Never inherit a global prompt cache, network binding or engine control token.
++    for (name, _) in std::env::vars_os() {
++        if name.to_string_lossy().to_ascii_uppercase().starts_with("LLAMA_ARG_") {
++            cmd.env_remove(name);
++        }
++    }
++    cmd.env_remove("IGNIS_TOKEN");

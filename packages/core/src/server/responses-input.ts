@@ -151,6 +151,8 @@ function toMessages(body: ResponsesBody): ChatMessage[] {
 
 export function responsesRequest(body: ResponsesBody) {
   const request: RouteRequest = { messages: toMessages(body) };
+  if (["none", "off", "instant"].includes(body.reasoning?.effort ?? "")) request.reasoning = false;
+  if (body.reasoning?.effort === "on") request.reasoning = true;
   const names = new Map<string, { name: string; namespace?: string }>();
   const tools: ToolDefinition[] = [];
   const add = (fn: z.output<typeof functionTool>, namespace?: string) => {

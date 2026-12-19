@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +10,12 @@ const revision = "8dd0e1621f6eacef7631e2558ee3d66074efa6f3";
 const cache = fileURLToPath(new URL("../.ignis-download/", import.meta.url));
 
 export async function prepareIgnisSource() {
-  const source = join(cache, revision);
+  const patch = readFileSync(new URL("./ignis-runtime.patch", import.meta.url), "utf8").replaceAll(
+    "\r\n",
+    "\n",
+  );
+  const fingerprint = createHash("sha256").update(patch).digest("hex").slice(0, 16);
+  const source = join(cache, revision + "-" + fingerprint);
   if (!existsSync(source)) {
     await mkdir(cache, { recursive: true });
     const checkout = await mkdtemp(join(cache, "checkout-"));
@@ -22,6 +28,10 @@ export async function prepareIgnisSource() {
       execFileSync("git", ["-c", "core.autocrlf=false", "checkout", "--quiet", "--detach", revision], {
         cwd: checkout,
         stdio: "inherit",
+      });
+      execFileSync("git", ["apply", "--unidiff-zero", "--whitespace=error", "-"], {
+        cwd: checkout,
+        input: patch,
       });
       try {
         await rename(checkout, source);

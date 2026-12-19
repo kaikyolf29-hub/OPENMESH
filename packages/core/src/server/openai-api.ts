@@ -126,6 +126,8 @@ export function toRouteRequest(body: ChatCompletionBody): RouteRequest {
     req.toolChoice =
       typeof body.tool_choice === "string" ? body.tool_choice : { name: body.tool_choice.function.name };
   }
+  if (["none", "off", "instant"].includes(body.reasoning_effort ?? "")) req.reasoning = false;
+  if (body.reasoning_effort === "on") req.reasoning = true;
   const maxTokens = body.max_completion_tokens ?? body.max_tokens;
   if (maxTokens !== undefined && maxTokens !== null) req.maxTokens = maxTokens;
   if (body.temperature !== undefined && body.temperature !== null) req.temperature = body.temperature;

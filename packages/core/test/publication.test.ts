@@ -61,10 +61,20 @@ async function setup() {
     async () => Response.json({ data }),
   );
   close.push(server.close);
-  const call = (key: string, path: string, body?: object, method = body ? "POST" : "GET") =>
+  const call = (
+    key: string,
+    path: string,
+    body?: object,
+    method = body ? "POST" : "GET",
+    idempotency?: string,
+  ) =>
     fetch(`${server.url}/v1/${path}`, {
       method,
-      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      headers: {
+        authorization: `Bearer ${key}`,
+        "content-type": "application/json",
+        ...(idempotency && { "Idempotency-Key": idempotency }),
+      },
       ...(body && { body: JSON.stringify(body) }),
     });
   const models = async (key: string) =>
@@ -256,4 +266,19 @@ it("rejects an over-budget or full device before returning a job id", async () =
   const release = await jobs.device("gpu").acquire(new AbortController().signal);
   expect(() => jobs.create("owner", { ...model, memoryMiB: 0 }, input)).toThrow("queue_full");
   release();
+});
+
+it("recovers jobs across reconnects, checks ownership and payload before retry", async () => {
+  const { a, b, call, input, local } = await setup();
+  const create = (owner: string, payload: object = input) =>
+    call(owner, "media/jobs", payload, "POST", "reconnect");
+  const [one, two] = await Promise.all([create(a), create(a)]);
+  const first = (await one.json()) as { id: string };
+  expect(first.id).toBeTruthy();
+  expect(await two.json()).toMatchObject({ id: first.id });
+  expect(local.run).toHaveBeenCalledTimes(1);
+  expect((await create(a, { ...input, prompt: "different" })).status).toBe(409);
+  expect(await (await create(b)).json()).not.toMatchObject({ id: first.id });
+  expect((await call(b, "media/jobs/" + first.id)).status).toBe(404);
+  expect(local.run).toHaveBeenCalledTimes(2);
 });

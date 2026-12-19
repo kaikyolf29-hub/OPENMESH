@@ -157,6 +157,10 @@ export async function publicationCommand(
         return engine.call("/motor/preparar", {});
       case "engine":
         return engine.call("/motor/motores/forcar", { variante: arg() === "auto" ? null : value });
+      case "restore":
+        return engine.call("/motor/carregar", { modelo: arg(), restore: true });
+      case "experts":
+        return engine.call("/motor/carregar", { modelo: arg(), experts: JSON.parse(rest[0] ?? "{}") });
       case "load": {
         const loaded = await engine.call("/motor/carregar", {
           modelo: arg(),

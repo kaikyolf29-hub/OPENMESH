@@ -2,11 +2,12 @@
  * Pieces shared by the OpenAI-compatible and Anthropic-compatible endpoints: auth, model name
  * resolution (virtual ids and aliases) and starting a routed request.
  */
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { Context } from "hono";
 import type { ClientKind, Effort, ProviderFailure, VirtualModelId } from "../contracts/index.js";
 import type { RouteInput, Router, RouterEvent } from "../router/index.js";
 import { parseModelId } from "../virtual-models/index.js";
+import { CallLedger, checkedOutput, verifiedRequests } from "./tool-contract.js";
 
 export function safeEqual(a: string, b: string): boolean {
   const ab = Buffer.from(a);
@@ -100,6 +101,7 @@ export interface StartedRoute {
  * Starts routing and waits for the first event, so the response headers can name the real model
  * (docs/SPEC.md section 8). A RouterError thrown before the first token propagates to the caller.
  */
+const calls = new CallLedger();
 export async function beginRoute(
   router: Router,
   c: Context,
@@ -129,5 +131,22 @@ export async function beginRoute(
         yield* routed;
       })()
     : routed;
-  return { events, start, requestId: start?.requestId ?? crypto.randomUUID(), abort, release };
+  const requestId = start?.requestId ?? crypto.randomUUID();
+  const identity = c.req.header("idempotency-key") ?? c.req.header("x-request-id") ?? requestId;
+  const scope =
+    verifiedRequests.get(c.req.raw) ??
+    JSON.stringify([
+      createHash("sha256")
+        .update(c.req.header("authorization") ?? c.req.header("x-api-key") ?? "")
+        .digest("hex"),
+      c.req.header("x-session-id"),
+      identity,
+    ]);
+  return {
+    events: checkedOutput(events, input.request, abort.signal, calls, scope),
+    start,
+    requestId,
+    abort,
+    release,
+  };
 }
