@@ -24,6 +24,7 @@ import {
 import { errorBody, routerErrorResponse } from "./openai-errors.js";
 import { registerResponsesRoute } from "./responses-route.js";
 import { beginRoute, hasValidKey, resolveRequestedModel } from "./routing.js";
+import { invalidArguments, verifiedRequests } from "./tool-contract.js";
 
 export interface AppOptions {
   router: Router;
@@ -226,6 +227,18 @@ export function createApp(options: AppOptions): Hono {
         400,
       );
     }
+    const field = verifiedRequests.has(c.req.raw) ? undefined : invalidArguments(raw, "chat");
+    if (field)
+      return c.json(
+        errorBody(
+          "server.error.invalidBody",
+          { path: field },
+          "invalid_request_error",
+          "invalid_arguments",
+          field,
+        ),
+        400,
+      );
     const body = parsed.data;
     const modelId = resolveRequestedModel(body.model, config.server.modelAliases, options.boundModel);
     if (!modelId) {

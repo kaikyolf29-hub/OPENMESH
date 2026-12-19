@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { CapacityError, DeviceQueue } from "./device-queue.js";
 
@@ -29,6 +29,7 @@ export interface MediaExecutor {
   device: string;
   memoryMiB: number;
   requiresImage?: boolean;
+  resolution?: 512 | 1024 | 1536;
   unavailableReason?: string;
   available?(): Promise<boolean>;
   run(input: DirectJob, signal: AbortSignal): Promise<Uint8Array>;
@@ -95,7 +96,11 @@ function valid(kind: DirectJob["kind"], b: Buffer) {
     );
   });
 }
+export class IdempotencyConflict extends Error {}
 interface Job {
+  token?: string;
+  payload?: string;
+  stage?: string;
   id: string;
   owner: string;
   model: string;
@@ -132,12 +137,28 @@ export class PublicationJobs {
     for (const job of this.jobs.values())
       if (job.ended && Date.now() - job.ended > 3600_000) this.jobs.delete(job.id);
   }
-  create(owner: string, executor: MediaExecutor, input: DirectJob) {
+  recall(owner: string, input: DirectJob, key?: string) {
+    if (!key) return;
+    this.clean();
+    const token = createHash("sha256").update(key).digest("hex");
+    const job = [...this.jobs.values()].find((j) => j.owner === owner && j.token === token);
+    if (!job) return;
+    if (job.payload !== createHash("sha256").update(JSON.stringify(input)).digest("hex"))
+      throw new IdempotencyConflict();
+    return this.view(job);
+  }
+  create(owner: string, executor: MediaExecutor, input: DirectJob, key?: string) {
+    const previous = this.recall(owner, input, key);
+    if (previous) return previous;
     this.clean();
     if (this.jobs.size >= 256) throw new CapacityError("queue_full");
     const job: Job = {
       id: `mediajob_${randomUUID()}`,
       owner,
+      ...(key && {
+        token: createHash("sha256").update(key).digest("hex"),
+        payload: createHash("sha256").update(JSON.stringify(input)).digest("hex"),
+      }),
       model: input.model,
       kind: input.kind,
       status: "queued",
@@ -158,8 +179,10 @@ export class PublicationJobs {
       signal.throwIfAborted();
       job.status = "running";
       job.began = Date.now();
+      job.stage = "generating";
       const data = Buffer.from(await executor.run(input, signal));
       signal.throwIfAborted();
+      job.stage = "validating";
       if (!valid(job.kind, data)) throw Error("invalid_output");
       const used = [...this.jobs.values()].reduce((n, j) => n + (j.output?.length ?? 0), 0);
       if (used + data.length > 256 * 1024 * 1024) throw new CapacityError("memory_limit");
@@ -169,7 +192,14 @@ export class PublicationJobs {
       if (job.stop.signal.aborted) job.status = "cancelled";
       else {
         job.status = "failed";
-        job.error = e instanceof CapacityError ? e.message : "executor_failed";
+        job.error =
+          e instanceof CapacityError
+            ? e.message
+            : signal.aborted
+              ? "executor_timeout"
+              : e instanceof Error && ["invalid_output", "bad_output"].includes(e.message)
+                ? "invalid_output"
+                : "executor_failed";
       }
     } finally {
       job.ended = Date.now();
@@ -188,6 +218,7 @@ export class PublicationJobs {
       model: job.model,
       kind: job.kind,
       status: job.status,
+      stage: job.status === "running" ? job.stage : job.status,
       created_at: Math.floor(job.created / 1000),
       duration_ms: job.began && job.ended ? job.ended - job.began : null,
       ...(job.error && { error: { code: job.error } }),

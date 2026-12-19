@@ -113,7 +113,27 @@ try {
   for (const variant of variants) {
     await command("unload");
     await command("engine", variant);
-    await command("load", id, "4096");
+    const loaded = await command("load", id, "4096");
+    assert.match(loaded.readiness.fingerprint, /^[0-9a-f]{64}$/);
+    console.log(JSON.stringify(loaded.readiness));
+    assert.equal(loaded.readiness.profile.parallel, 1);
+    assert.equal(loaded.readiness.profile.backend, variant);
+    assert(loaded.readiness.profile.loaded_libraries.length > 0);
+    const verified = (await (await get(first.key)).json()).data.find((item) => item.id === id);
+    assert(verified.openmesh.ready);
+    assert.equal(verified.openmesh.tools, loaded.readiness.tools);
+    const invalid = await fetch(first.baseURL + "/chat/completions", {
+      method: "POST",
+      headers: { authorization: "Bearer " + first.key, "content-type": "application/json" },
+      body: JSON.stringify({
+        model: id,
+        messages: [
+          { role: "assistant", tool_calls: [{ id: "a", function: { name: "probe", arguments: "[]" } }] },
+        ],
+      }),
+    });
+    assert.equal(invalid.status, 400);
+    assert.equal((await invalid.json()).error.type, "invalid_request_error");
     await Promise.all([ask(first.key), ask(second.key)]);
     const { engine } = await command("status");
     const backend = engine.motor?.backend;

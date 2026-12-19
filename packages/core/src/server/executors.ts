@@ -11,6 +11,7 @@ export interface ExecutorConfig {
   device: string;
   memoryMiB: number;
   requiresImage?: boolean;
+  resolution?: 512 | 1024 | 1536;
   comfy?: {
     workflow: Record<string, { inputs: Record<string, unknown> }>;
     imageNode: string;
@@ -131,6 +132,9 @@ export function executor(config: ExecutorConfig, env: NodeJS.ProcessEnv): MediaE
     external,
     device: config.device,
     memoryMiB: config.memoryMiB,
+    ...(config.kind === "3d" &&
+      config.resolution &&
+      [512, 1024, 1536].includes(config.resolution) && { resolution: config.resolution }),
     requiresImage: !!(config.comfy || config.requiresImage),
     async available() {
       if (missing) return false;

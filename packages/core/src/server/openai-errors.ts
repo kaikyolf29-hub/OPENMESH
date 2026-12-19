@@ -29,6 +29,11 @@ export function routerErrorResponse(err: RouterError): {
   retryAfterMs?: number;
 } {
   const last = err.extra.lastFailure;
+  if (last?.code === "invalid_provider_output")
+    return {
+      status: 502,
+      body: errorBody(err.messageKey, err.params, "server_error", "invalid_provider_output"),
+    };
   switch (err.code) {
     case "blocked":
       return {

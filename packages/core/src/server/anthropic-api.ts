@@ -48,7 +48,7 @@ const toolUseBlock = z
     type: z.literal("tool_use"),
     id: z.string(),
     name: z.string(),
-    input: z.unknown(),
+    input: z.record(z.string(), z.unknown()),
     cache_control: cacheControl,
   })
   .loose();
@@ -236,7 +236,7 @@ function assistantMessage(content: string | Block[]): ChatMessage {
     if (b.type === "text") text += (b as { text: string }).text;
     else if (b.type === "tool_use") {
       const use = b as z.output<typeof toolUseBlock>;
-      toolCalls.push({ id: use.id, name: use.name, arguments: JSON.stringify(use.input ?? {}) });
+      toolCalls.push({ id: use.id, name: use.name, arguments: JSON.stringify(use.input) });
     }
     // Everything else is dropped: thinking (its signature only works with the provider that made
     // it) and server-side tool blocks (web search...), whose outcome is already in the text.

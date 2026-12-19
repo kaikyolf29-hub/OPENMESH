@@ -1,4 +1,4 @@
-# OpenMesh Server 0.3.1
+# OpenMesh Server 0.3.2
 
 O computador que hospeda o OpenMesh mantém os modelos, o Ignis e as credenciais dos executores. O cliente guarda a URL e uma chave por conexão. Comece com um perfil local vazio. Desktop e servidor compartilham a API de publicação, com perfis independentes. Para executar os dois na mesma máquina escolha portas diferentes.
 
@@ -120,3 +120,33 @@ Pare o serviço, faça uma cópia privada do perfil com permissões preservadas 
 Com Node.js 24, Rust e Corepack, rode `corepack pnpm install --frozen-lockfile`, `corepack pnpm exec turbo run build --filter=@openmesh/cli...` e `node tooling/package-server.mjs CAMINHO_DE_SAIDA`. No Windows use as ferramentas de compilação MSVC. Consulte .github/workflows/publication.yml para os comandos de verificação e instalação limpa. O Desktop usa Node.js 26 para gerar o sidecar. Consulte .github/workflows/desktop-publish.yml.
 
 Referências de implementação em [ComfyUI](https://docs.comfy.org/development/comfyui-server/comms_routes), [Caddy](https://caddyserver.com/docs/automatic-https), [systemd](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html) e [Agendador de Tarefas](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/new-scheduledtaskprincipal).
+
+## Prontidão local, ferramentas e recuperação em 0.3.2
+
+O OpenMesh compila o Ignis fixado com o patch de prontidão em `apps/desktop/scripts/ignis-runtime.patch`. O motor de distribuição continua sendo o b12271. A montagem usa uma pasta diferente por revisão e hash do patch. O diretório do motor deve manter juntos os binários da mesma distribuição.
+
+`server publish` define a autorização. No catálogo publicado, um GGUF ainda sem teste na instância atual tem `state=pending` e `ready=false`. Use `server load ID 4096` para pré-aquecer. O primeiro pedido de inferência também passa pelo teste. O inventário não inicia todos os modelos só porque uma chave permite usá-los.
+
+1. Comece com um cliente, contexto 2048 ou 4096 e o perfil automático. Observe memória e contexto efetivo em `server status`. Só suba para 8192 ou 16384 depois de medir a folga do sistema. O plano estima o custo e rejeita modelos que não cabem. O tamanho em disco, a memória residente, o cache e os buffers da placa são medidas diferentes.
+2. O administrador local recebe `readiness` em `load`. A impressão inclui hashes do executável, pesos e bibliotecas observadas no processo, dispositivos, driver quando conhecido, contexto, paralelismo, KV, camadas e opções de especialistas. A cada recarga há um teste novo. A leitura de catálogo não reprocessa o GGUF inteiro. Alterações de data e tamanho invalidam os arquivos em uso. Descarregue o motor antes de substituir arquivos. No Windows e Linux use o pacote completo. Verifique `llama-server --list-devices` diretamente nessa pasta quando uma placa desaparecer.
+3. Uma chamada limitada a 48 tokens, outra com SSE e uma função local simulada verificam um modelo de conversa. O teste não executa ações. `openmesh.tools` só fica verdadeiro se a função retornou argumentos válidos. Modelos de embeddings passam por um vetor real. Confira `openmesh.reasoning_modes` por modelo carregado. Peça `off` ou `on` apenas quando anunciado. Uma incompatibilidade retorna 400 com os modos aceitos. Confira o cabeçalho `x-openmesh-reasoning`. O esforço baixo não substitui silenciosamente o modo desligado.
+4. `server restore ID` recupera o último perfil aprovado desse modelo na sessão e testa novamente antes de uso. Arquivos do motor não são restaurados por esse comando. Para desfazer uma troca de versão, pare o serviço, volte ao binário anterior com seu diretório de configurações e carregue o modelo de novo. Não reproduza uma ação externa sem conhecer o resultado anterior.
+5. Para testar um motor MoE com suporte declarado em `--help`, fixe primeiro a variante com `server engine VARIANTE` e use `server experts ID '{"auto_fit":true}'` ou um pedido manual, por exemplo `server experts ID '{"cpu_layers":8,"cpu_share":0.5}'`. As demais opções são `cache_mib` e `tensor_cpu` com `per_layer_token_embd` ou `ffn_.*_exps`. Use `{}` para limpar. A escolha é local à sessão, modelo e variante. O ajuste automático puro rejeita regras de tensor ou distribuição manual conflitantes. O b12271 não oferece o auto-fit novo. Não misture bibliotecas para tentar ativá-lo. O cache de prompts em disco permanece desligado no pacote estável.
+
+### Histórico de ferramentas e resposta
+
+Em Chat e Responses, `arguments` contém uma string JSON cujo valor é um objeto. Em Messages, `input` é o objeto. Não codifique duas vezes. Um erro do cliente retorna 400 e o campo. O servidor mantém juntas as partes por índice e confere IDs e esquema antes de liberar uma chamada. Um JSON de saída incompleto falha como saída do provedor. Para reconexão, preserve `X-Session-Id` e `X-Request-Id` ou `Idempotency-Key`. A proteção de chamadas é por identidade, sessão, pedido e ID da função, durante uma hora no processo, com limite de 8192 IDs. Armazene também o resultado de cada ação no cliente. Uma nova geração pode produzir um novo ID. O servidor não concede permissões MCP.
+
+A verificação cobre os tipos, propriedades, listas, tuplas, limites e referências locais usados nos exemplos. Expressões regulares e referências externas não são executadas. O adaptador Ignis representa a tupla fechada de dois números por itens numéricos com mínimo e máximo iguais a dois, e valida a resposta contra o schema original. Outros formatos dependem do template e da gramática do motor.
+
+### Cliente Fornalha e mídia
+
+No envio direto para `POST /v1/media/jobs`, crie uma `Idempotency-Key` de 1 a 128 caracteres ASCII visíveis. Se perder a resposta, reenvie o mesmo corpo validado com a mesma chave de acesso e de idempotência. O servidor devolve o ID original, inclusive se o worker estiver temporariamente indisponível. Alterar o corpo gera 409. O prazo é de até uma hora após terminar e vale até revogação ou reinício, o que acontecer primeiro. Persista o ID para consultar e baixar. Cancelar ou revogar não autoriza repetir ações no worker.
+
+O campo `stage` registra fila, geração, validação ou resultado terminal. Uma entrada aceita no máximo uma referência PNG ou JPEG inline com até 8 milhões de caracteres. Declare `resolution` de 512, 1024 ou 1536 apenas se a configuração fixa do worker 3D já gera nesse perfil. Use IDs diferentes para resoluções diferentes. O TripoSR de demonstração não anuncia essas resoluções. Em `invalid_output`, verifique se o arquivo é válido e autônomo. Em `executor_timeout`, verifique fila e carga. Em `executor_failed`, examine localmente o worker. O endpoint do worker nunca é devolvido ao cliente.
+
+### Regressões fora da máquina de desenvolvimento
+
+Em uma máquina de teste autorizada, execute `node tooling/profile-matrix.mjs device CAMINHO_LLAMA_SERVER Vulkan0 MODELO SHA256 CAMINHO_TEST_BACKEND_OPS LIGHTNING_INDEXER`. Substitua o operador por `FLASH_ATTN_EXT` ou `MUL_MAT` somente onde o recurso existir. O verificador não baixa arquivos. Compare o hash, o dispositivo enumerado e as flags de cada build.
+
+Para uma instância privada em loopback com chaves descartáveis, defina `OPENMESH_URL` com o sufixo `/v1`, `OPENMESH_API_KEY` e `OPENMESH_SECOND_KEY`. Rode `node tooling/profile-matrix.mjs single MODELO 5 0`. Para as modalidades `occupied`, `active` e `save`, use uma instância de laboratório do llama-server com quatro slots, prefixo sintético e diretório de salvamento temporário. Os testes de slots exigem a API privada do laboratório. Nunca publique essa API na rede. O último argumento controla repetições de um trecho sintético. Ajuste pelo total de tokens realmente reportado. Compare mediana, p95, vazão por cliente e respostas. A correção da resposta de cada cliente é obrigatória. Faça o teste de autorização de chaves e jobs na API OpenMesh.
