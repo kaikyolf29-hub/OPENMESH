@@ -1,4 +1,4 @@
-# OpenMesh Server 0.3.2
+# OpenMesh Server 0.3.3
 
 O computador que hospeda o OpenMesh mantém os modelos, o Ignis e as credenciais dos executores. O cliente guarda a URL e uma chave por conexão. Comece com um perfil local vazio. Desktop e servidor compartilham a API de publicação, com perfis independentes. Para executar os dois na mesma máquina escolha portas diferentes.
 
@@ -134,6 +134,8 @@ O OpenMesh compila o Ignis fixado com o patch de prontidão em `apps/desktop/scr
 5. Para testar um motor MoE com suporte declarado em `--help`, fixe primeiro a variante com `server engine VARIANTE` e use `server experts ID '{"auto_fit":true}'` ou um pedido manual, por exemplo `server experts ID '{"cpu_layers":8,"cpu_share":0.5}'`. As demais opções são `cache_mib` e `tensor_cpu` com `per_layer_token_embd` ou `ffn_.*_exps`. Use `{}` para limpar. A escolha é local à sessão, modelo e variante. O ajuste automático puro rejeita regras de tensor ou distribuição manual conflitantes. O b12271 não oferece o auto-fit novo. Não misture bibliotecas para tentar ativá-lo. O cache de prompts em disco permanece desligado no pacote estável.
 
 ### Histórico de ferramentas e resposta
+
+A partir de 0.3.3, o adaptador Ignis pede ao motor a contagem de tokens. Em `POST /v1/chat/completions` com `stream: true`, envie `"stream_options":{"include_usage":true}` para receber um evento de uso com `choices: []` antes de `[DONE]`. Os campos `prompt_tokens`, `completion_tokens` e `total_tokens` vêm da medição retornada pelo motor. Se o provedor não informar a contagem ou se o fluxo for interrompido, trate a medição como indisponível.
 
 Em Chat e Responses, `arguments` contém uma string JSON cujo valor é um objeto. Em Messages, `input` é o objeto. Não codifique duas vezes. Um erro do cliente retorna 400 e o campo. O servidor mantém juntas as partes por índice e confere IDs e esquema antes de liberar uma chamada. Um JSON de saída incompleto falha como saída do provedor. Para reconexão, preserve `X-Session-Id` e `X-Request-Id` ou `Idempotency-Key`. A proteção de chamadas é por identidade, sessão, pedido e ID da função, durante uma hora no processo, com limite de 8192 IDs. Armazene também o resultado de cada ação no cliente. Uma nova geração pode produzir um novo ID. O servidor não concede permissões MCP.
 

@@ -247,7 +247,8 @@ export class IgnisAdapter extends OpenAICompatibleAdapter {
         enable_thinking: false,
       };
     }
-    return providerPayload;
+    // Ignis streams internally even for non-streamed clients. Ask the engine for its actual counts.
+    return { ...providerPayload, stream_options: { include_usage: true } };
   }
 
   override async *chat(
