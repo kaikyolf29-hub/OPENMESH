@@ -157,6 +157,33 @@ try {
     assert.equal(invalid.status, 400);
     assert.equal((await invalid.json()).error.type, "invalid_request_error");
     await Promise.all([ask(first.key), ask(second.key)]);
+    const stream = await fetch(`${first.baseURL}/chat/completions`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${first.key}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        model: id,
+        messages: [{ role: "user", content: "Reply with OK. /no_think" }],
+        max_tokens: 48,
+        temperature: 0,
+        stream: true,
+        stream_options: { include_usage: true },
+      }),
+      signal: AbortSignal.timeout(180000),
+    });
+    assert.equal(stream.status, 200);
+    const frames = (await stream.text())
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trim());
+    assert.equal(frames.pop(), "[DONE]");
+    const events = frames.map((line) => JSON.parse(line));
+    assert(events.some((event) => event.choices?.[0]?.delta?.content?.trim()));
+    assert.equal(events.filter((event) => event.usage).length, 1);
+    const last = events.at(-1);
+    assert.deepEqual(last.choices, []);
+    const { prompt_tokens: input, completion_tokens: output, total_tokens: total } = last.usage;
+    assert(Number.isInteger(input) && input > 0 && Number.isInteger(output) && output > 0);
+    assert.equal(total, input + output);
     const { engine } = await command("status");
     const backend = engine.motor?.backend;
     const layers = engine.modelo?.camadas_na_placa;

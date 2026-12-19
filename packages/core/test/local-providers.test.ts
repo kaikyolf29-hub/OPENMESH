@@ -132,6 +132,7 @@ describe("Ignis API v1", () => {
       ]);
       expect(wire).toMatchObject({
         model: "warm",
+        stream_options: { include_usage: true },
         messages: [{ role: "assistant", content: "prior", reasoning_content: "prior reasoning" }],
         chat_template_kwargs: { keep: true, enable_thinking: false },
       });
