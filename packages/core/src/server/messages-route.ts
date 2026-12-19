@@ -27,6 +27,7 @@ import {
   usageToMessages,
 } from "./anthropic-api.js";
 import { beginRoute, isPromptTooLong, resolveRequestedModel } from "./routing.js";
+import { invalidArguments, verifiedRequests } from "./tool-contract.js";
 
 export interface MessagesRouteOptions {
   router: Router;
@@ -120,6 +121,8 @@ export function registerMessagesRoutes(app: Hono, options: MessagesRouteOptions)
     if (!raw.ok) return fail(c, 400, "invalid_request_error", t("server.error.invalidJson"));
     const parsed = messagesBodySchema.safeParse(raw.value);
     if (!parsed.success) return failInvalidBody(c, parsed.error.issues[0]?.path);
+    const field = verifiedRequests.has(c.req.raw) ? undefined : invalidArguments(raw.value, "messages");
+    if (field) return fail(c, 400, "invalid_request_error", t("server.error.invalidBody", { path: field }));
     const body = parsed.data;
 
     const requested = resolveRequestedModel(body.model, config.server.modelAliases, options.boundModel);

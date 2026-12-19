@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -24,7 +24,20 @@ await writeFile(join(home, "server.json"), JSON.stringify({ port, executors: [fi
 if (env.TEST_MOTORS) {
   const dest = join(home, "ignis/dados/motores/b12271");
   await mkdir(dest, { recursive: true });
-  for (const v of variants) await cp(join(env.TEST_MOTORS, v), join(dest, v), { recursive: true });
+  for (const v of variants) {
+    // Rewriting a relative .so link to an absolute source path mixes installations.
+    const folder = join(dest, v);
+    await cp(join(env.TEST_MOTORS, v), folder, { recursive: true, verbatimSymlinks: true });
+    if (process.platform === "linux") {
+      for (const file of await readdir(folder, { recursive: true })) {
+        if (!file.endsWith(".so")) continue;
+        assert.equal(
+          dirname(await realpath(join(folder, file))),
+          await realpath(dirname(join(folder, file))),
+        );
+      }
+    }
+  }
 }
 const command = async (...args) => {
   const { stdout } = await promisify(execFile)(process.execPath, [bin, "server", ...args], {
@@ -113,7 +126,36 @@ try {
   for (const variant of variants) {
     await command("unload");
     await command("engine", variant);
-    await command("load", id, "4096");
+    const loaded = await command("load", id, "4096").catch(async (err) => {
+      const last = (await command("status")).engine.ultimo_carregamento;
+      const stage = last?.tentativas?.map((t) => ({
+        backend: t.variante,
+        ok: t.ok,
+        reason: t.erro?.split(".")[0]?.slice(0, 120),
+      }));
+      console.error("Readiness", stage);
+      throw err;
+    });
+    assert.match(loaded.readiness.fingerprint, /^[0-9a-f]{64}$/);
+    console.log(JSON.stringify(loaded.readiness));
+    assert.equal(loaded.readiness.profile.parallel, 1);
+    assert.equal(loaded.readiness.profile.backend, variant);
+    assert(loaded.readiness.profile.loaded_libraries.length > 0);
+    const verified = (await (await get(first.key)).json()).data.find((item) => item.id === id);
+    assert(verified.openmesh.ready);
+    assert.equal(verified.openmesh.tools, loaded.readiness.tools);
+    const invalid = await fetch(first.baseURL + "/chat/completions", {
+      method: "POST",
+      headers: { authorization: "Bearer " + first.key, "content-type": "application/json" },
+      body: JSON.stringify({
+        model: id,
+        messages: [
+          { role: "assistant", tool_calls: [{ id: "a", function: { name: "probe", arguments: "[]" } }] },
+        ],
+      }),
+    });
+    assert.equal(invalid.status, 400);
+    assert.equal((await invalid.json()).error.type, "invalid_request_error");
     await Promise.all([ask(first.key), ask(second.key)]);
     const { engine } = await command("status");
     const backend = engine.motor?.backend;

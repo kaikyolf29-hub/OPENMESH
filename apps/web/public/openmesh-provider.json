@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMesh model provider",
-    "version": "0.3.1",
+    "version": "0.3.2",
     "description": "OpenMesh router, Desktop and headless publication protocol. Keep each URL and key together. Model ids are opaque. Discover routes on every connection."
   },
   "servers": [
@@ -639,6 +639,9 @@
               }
             }
           },
+          "409": {
+            "description": "Idempotency key already used for a different body by this owner."
+          },
           "default": {
             "$ref": "#/components/responses/ApiError"
           }
@@ -651,6 +654,17 @@
           {
             "url": "http://127.0.0.1:11473/v1",
             "description": "Default publication on the OpenMesh computer. Replace with the address displayed by the Desktop for another host or port."
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "description": "Publication only. Same owner and identical validated request return the existing job until expiry, revocation or restart.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[!-~]{1,128}$"
+            }
           }
         ]
       }
@@ -886,14 +900,33 @@
                     },
                     "generation_tps": {
                       "type": "number"
+                    },
+                    "resolution": {
+                      "type": "integer",
+                      "enum": [512, 1024, 1536]
                     }
                   }
                 },
-                "description": "Measured generation rates, null when not benchmarked."
+                "description": "Measured engine rates or declared fixed output resolution of this 3D worker."
               },
               "quality": {
                 "type": ["object", "null"],
                 "description": "KV cache precision and loaded context where available. Not a quality score."
+              },
+              "ready": {
+                "type": "boolean",
+                "description": "Local profile passed the generation checks in the current process. Pending profiles must be loaded before use."
+              },
+              "tools": {
+                "type": "boolean",
+                "description": "Simulated tool call validated. Clients own authorization and execution."
+              },
+              "reasoning_modes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": ["off", "on"]
+                }
               }
             }
           }
@@ -1024,6 +1057,10 @@
           },
           "content_type": {
             "type": "string"
+          },
+          "stage": {
+            "type": "string",
+            "enum": ["queued", "generating", "validating", "cancelled", "failed", "succeeded"]
           }
         },
         "required": ["id", "status"]

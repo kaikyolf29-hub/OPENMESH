@@ -9,9 +9,16 @@ import { IgnisAdapter } from "../providers/ignis/index.js";
 import { Router } from "../router/index.js";
 import { createApp } from "./app.js";
 import { CapacityError } from "./device-queue.js";
-import { directJob, formats, type MediaExecutor, PublicationJobs } from "./publication-jobs.js";
+import {
+  directJob,
+  formats,
+  IdempotencyConflict,
+  type MediaExecutor,
+  PublicationJobs,
+} from "./publication-jobs.js";
 import { safeEqual } from "./routing.js";
 import { listenApp } from "./start.js";
+import { invalidArguments, verifiedRequests } from "./tool-contract.js";
 
 export type Grant = { key?: string; digest?: string; models: string[]; allLocal?: boolean };
 export function keyDigest(value: string) {
@@ -65,6 +72,7 @@ export function modelEntry(raw: {
     tipo?: string;
     embeddings?: boolean;
     carregado?: boolean;
+    readiness?: { tools: boolean; reasoning_off: boolean; reasoning_on: boolean; fingerprint: string } | null;
     cache_kv?: string;
     contexto_carregado?: number;
     contexto_max?: number;
@@ -119,7 +127,15 @@ export function modelEntry(raw: {
       input_formats: meta?.visao ? ["text", "image"] : io[kind][0],
       output_formats: io[kind][1],
       endpoints: paths[kind],
-      state: meta?.carregado ? "loaded" : "available",
+      state: meta?.readiness === null ? "pending" : meta?.carregado ? "loaded" : "available",
+      ...(meta?.readiness !== undefined && {
+        ready: !!meta.readiness,
+        tools: !!meta.readiness?.tools,
+        reasoning_modes: [
+          ...(meta.readiness?.reasoning_off ? ["off"] : []),
+          ...(meta.readiness?.reasoning_on ? ["on"] : []),
+        ],
+      }),
       limits: {
         context: meta?.contexto_possivel ?? meta?.contexto_max ?? null,
         license: meta?.licenca ?? null,
@@ -161,14 +177,17 @@ export async function inspectIgnis(call: EngineCall) {
 
 export async function verifyBackend(call: EngineCall, id: string, load = true) {
   const { forcado, ordem } = (await call("/motor/motores")) as Engines;
-  if (!forcado) return true;
-  if (!ordem.includes(forcado)) return false;
+  if (forcado && !ordem.includes(forcado)) return false;
   const actual = async () =>
     (((await call("/motor/estado")) as State).modelos_carregados ?? []).find((m) => m.id === id)?.motor;
-  if ((await actual()) === forcado) return true;
-  if (!load) return false;
-  await call("/motor/carregar", { modelo: id });
-  return (await actual()) === forcado;
+  if (load) {
+    const result = (await call("/motor/carregar", { modelo: id })) as {
+      readiness?: { fingerprint?: string };
+    };
+    if (!result.readiness?.fingerprint) return false;
+  }
+  const backend = await actual();
+  return !!backend && (!forcado || backend === forcado);
 }
 
 type Raw = Parameters<typeof modelEntry>[0];
@@ -309,7 +328,13 @@ export async function publicationInventory(
         capabilities: [ex.kind, "jobs", "cancel"],
         input_formats: ["text", "image/png", "image/jpeg"],
         output_formats: [formats[ex.kind]],
-        limits: { requires_image: !!ex.requiresImage },
+        profiles: ex.resolution ? [{ resolution: ex.resolution }] : [],
+        limits: {
+          requires_image: !!ex.requiresImage,
+          max_references: 1,
+          max_reference_base64: 8000000,
+          retention_seconds: 3600,
+        },
         endpoints: ["/v1/media/jobs", "/v1/media/jobs/{id}", "/v1/media/jobs/{id}/result"],
       },
     });
@@ -385,17 +410,29 @@ export async function startPublishedServer(
     publicationInventory(publication, engine.origin, fetchEngine, signal, grant);
   const catalog = async (grant: Grant, signal: AbortSignal) => (await inventory(grant, signal)).entries;
   app.onError((e, c) =>
-    e instanceof CapacityError
+    e instanceof IdempotencyConflict
       ? c.json(
           {
             error: {
-              code: e.message,
-              message: t(e.message === "queue_full" ? "server.error.queueFull" : "server.error.memoryLimit"),
+              code: "idempotency_conflict",
+              message: t("server.error.invalidBody", { path: "Idempotency-Key" }),
             },
           },
-          e.message === "queue_full" ? 429 : 503,
+          409,
         )
-      : c.json({ error: { code: "engine_unavailable", message: t("ui.publish.engineError") } }, 503),
+      : e instanceof CapacityError
+        ? c.json(
+            {
+              error: {
+                code: e.message,
+                message: t(
+                  e.message === "queue_full" ? "server.error.queueFull" : "server.error.memoryLimit",
+                ),
+              },
+            },
+            e.message === "queue_full" ? 429 : 503,
+          )
+        : c.json({ error: { code: "engine_unavailable", message: t("ui.publish.engineError") } }, 503),
   );
   app.get("/v1/models", async (c) =>
     c.json({ object: "list", data: await catalog(c.get("grant"), c.req.raw.signal) }),
@@ -418,6 +455,11 @@ export async function startPublishedServer(
     const input = parsed.data;
     const executor = executors.find((e) => e.id === input.model && e.kind === input.kind);
     if (!executor || !allowed(c.get("grant"), executor.id, executor.external)) return c.json(missing, 404);
+    const key = c.req.header("idempotency-key");
+    if (key !== undefined && !/^[!-~]{1,128}$/.test(key))
+      return c.json({ error: { code: "invalid_request_error", param: "Idempotency-Key" } }, 400);
+    const previous = jobs.recall(c.get("owner"), input, key);
+    if (previous) return c.json(previous, 202);
     const { entries, rows } = await inventory(c.get("grant"), c.req.raw.signal);
     const row = rows.find((m) => m.id === executor.id && m.jobs);
     if (row?.reason === "memory_limit") throw new CapacityError("memory_limit");
@@ -431,7 +473,7 @@ export async function startPublishedServer(
         400,
       );
     if (!publication.grants.includes(c.get("grant"))) return c.json(missing, 404);
-    return c.json(jobs.create(c.get("owner"), executor, input), 202);
+    return c.json(jobs.create(c.get("owner"), executor, input, key), 202);
   });
   app.on(["GET", "DELETE"], ["/v1/media/jobs/:id", "/v1/media/jobs/:id/result"], (c) => {
     const job = jobs.find(c.req.param("id") ?? "", c.get("owner"), (id) =>
@@ -454,6 +496,8 @@ export async function startPublishedServer(
   app.on("POST", Object.values(paths).flat(), bodyLimit({ maxSize: 64 * 1024 * 1024 }), async (c) => {
     const path = c.req.path;
     let model: unknown;
+    let mode: unknown;
+    let wantsTool = false;
     let body: FormData | string;
     try {
       if (paths.transcription.includes(path)) {
@@ -463,6 +507,32 @@ export async function startPublishedServer(
       } else {
         const json = await c.req.json();
         model = json?.model;
+        if (paths.chat.includes(path)) {
+          const field = invalidArguments(
+            json,
+            path.endsWith("/responses") ? "responses" : path.endsWith("/messages") ? "messages" : "chat",
+          );
+          if (field)
+            return c.json(
+              {
+                error: {
+                  type: "invalid_request_error",
+                  param: field,
+                  message: t("server.error.invalidBody", { path: field }),
+                },
+              },
+              400,
+            );
+          mode =
+            c.req.header("x-openmesh-effort") ??
+            json?.reasoning_effort ??
+            json?.reasoning?.effort ??
+            json?.output_config?.effort ??
+            json?.thinking?.type;
+          if (["disabled", "none", "instant"].includes(String(mode))) mode = "off";
+          if (["enabled", "adaptive"].includes(String(mode))) mode = "on";
+          wantsTool = !!json?.tools?.length && json?.tool_choice !== "none";
+        }
         body = JSON.stringify(json);
       }
     } catch {
@@ -499,7 +569,55 @@ export async function startPublishedServer(
         );
       if (!publication.grants.includes(grant)) return c.json(missing, 404);
       const began = performance.now();
-      if (entry.openmesh.kind === "chat") return chatApp(model).request(path, init);
+      if (entry.openmesh.kind === "chat") {
+        const updated = publication.verify
+          ? (await inventory(grant, c.req.raw.signal)).entries.find((m) => m.id === model)
+          : entry;
+        if (!updated || !("tools" in updated.openmesh) || updated.openmesh.ready !== true)
+          return c.json({ error: { code: "profile_unverified" } }, 503);
+        const capabilities = updated.openmesh;
+        if (
+          (mode !== undefined && !capabilities.reasoning_modes?.includes(String(mode))) ||
+          (wantsTool && capabilities.tools === false)
+        ) {
+          const param = wantsTool && capabilities.tools === false ? "tools" : "reasoning_effort";
+          return c.json(
+            {
+              error: {
+                type: "invalid_request_error",
+                param,
+                code: "unsupported_mode",
+                accepted_modes: capabilities.reasoning_modes,
+                message: t("server.error.invalidBody", { path: param }),
+              },
+            },
+            400,
+          );
+        }
+        if (!publication.grants.includes(grant)) return c.json(missing, 404);
+        const headers = new Headers(init.headers);
+        if (mode === "on" && typeof body === "string" && !path.endsWith("messages")) {
+          const wire = JSON.parse(body);
+          if (path.endsWith("responses")) wire.reasoning = { ...wire.reasoning, effort: "on" };
+          else wire.reasoning_effort = "on";
+          init.body = JSON.stringify(wire);
+        }
+        if (mode === "off" || mode === "on")
+          headers.set("x-openmesh-effort", mode === "off" ? "instant" : "balanced");
+        const request = new Request("http://localhost" + path, { ...init, headers });
+        verifiedRequests.set(
+          request,
+          JSON.stringify([
+            c.get("owner"),
+            model,
+            c.req.header("x-session-id"),
+            c.req.header("idempotency-key") ?? c.req.header("x-request-id") ?? crypto.randomUUID(),
+          ]),
+        );
+        const response = await chatApp(model).fetch(request);
+        if (mode) response.headers.set("x-openmesh-reasoning", String(mode));
+        return response;
+      }
       const response = await fetchEngine(engine.origin + path, init);
       return new Response(response.body, {
         status: response.status,

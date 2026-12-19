@@ -18,6 +18,37 @@ import {
 import { asRecord, tokenCount } from "../openai-compatible/wire.js";
 import { documentFallbackText } from "../shared/content.js";
 
+// b12271 has no prefixItems grammar. A fixed homogeneous numeric pair has an
+// equivalent representation in its supported dialect. Leave other tuples intact.
+export function ignisSchema(schema: unknown, depth = 0): unknown {
+  const input = asRecord(schema);
+  if (!input || depth > 48) return schema;
+  if (
+    input.type === "array" &&
+    input.minItems === 2 &&
+    input.maxItems === 2 &&
+    input.items === false &&
+    Array.isArray(input.prefixItems) &&
+    input.prefixItems.length === 2 &&
+    input.prefixItems.every((item) => {
+      const spec = asRecord(item);
+      return spec?.type === "number" && Object.keys(spec).length === 1;
+    })
+  ) {
+    const { prefixItems: _, ...kept } = input;
+    return { ...kept, items: { type: "number" } };
+  }
+  const out = { ...input };
+  for (const name of ["properties", "$defs", "definitions"]) {
+    const dict = asRecord(input[name]);
+    if (dict)
+      out[name] = Object.fromEntries(Object.entries(dict).map(([k, v]) => [k, ignisSchema(v, depth + 1)]));
+  }
+  for (const key of ["items", "additionalProperties"])
+    if (asRecord(input[key])) out[key] = ignisSchema(input[key], depth + 1);
+  return out;
+}
+
 export const IGNIS_DEFAULT_PORT = 11470;
 
 export interface IgnisConfigLocation {
@@ -187,14 +218,30 @@ export class IgnisAdapter extends OpenAICompatibleAdapter {
   }
 
   protected override requestBody(req: NormalizedChatRequest) {
-    const payload = super.requestBody(req);
+    const payload = super.requestBody({
+      ...req,
+      ...(req.tools && {
+        tools: req.tools.map((t) => ({
+          ...t,
+          parameters: ignisSchema(t.parameters) as Record<string, unknown>,
+        })),
+      }),
+      ...(req.responseFormat?.type === "json_schema" && {
+        responseFormat: { ...req.responseFormat, schema: ignisSchema(req.responseFormat.schema) },
+      }),
+    });
     const messages = payload.messages as Record<string, unknown>[];
     for (const [index, message] of req.messages.entries()) {
       const encoded = messages[index];
       if (encoded && message.reasoning !== undefined) encoded.reasoning_content = message.reasoning;
     }
     const { effort, ...providerPayload } = payload;
-    if (req.reasoning === false || req.effort === "instant" || effort === "instant") {
+    if (req.reasoning === true)
+      providerPayload.chat_template_kwargs = {
+        ...asRecord(payload.chat_template_kwargs),
+        enable_thinking: true,
+      };
+    else if (req.reasoning === false || req.effort === "instant" || effort === "instant") {
       providerPayload.chat_template_kwargs = {
         ...asRecord(payload.chat_template_kwargs),
         enable_thinking: false,

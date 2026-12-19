@@ -8,6 +8,7 @@ import { errorBody, routerErrorResponse } from "./openai-errors.js";
 import { responsesBody, responsesRequest } from "./responses-input.js";
 import { ResponsesOutput } from "./responses-output.js";
 import { beginRoute, type RequestedModel, type StartedRoute } from "./routing.js";
+import { invalidArguments, verifiedRequests } from "./tool-contract.js";
 
 interface ResponsesOptions {
   router: Router;
@@ -32,6 +33,18 @@ export function registerResponsesRoute(
         400,
       );
     }
+    const field = verifiedRequests.has(c.req.raw) ? undefined : invalidArguments(raw, "responses");
+    if (field)
+      return c.json(
+        errorBody(
+          "server.error.invalidBody",
+          { path: field },
+          "invalid_request_error",
+          "invalid_arguments",
+          field,
+        ),
+        400,
+      );
     const body = parsed.data;
     const model = resolveModel(body.model);
     if (!model)
