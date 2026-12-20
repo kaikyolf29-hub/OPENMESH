@@ -87,7 +87,7 @@ function AuthAside() {
             <Check size={16} />
             <div>
               <strong>{t(`web.landing.features.${key}.title`)}</strong>
-              <span>{t(`web.landing.features.${key}.body`)}</span>
+              <span>{t(key === "sync" ? "web.landing.features.sync.body" : `site:features.${key}`)}</span>
             </div>
           </li>
         ))}
@@ -111,7 +111,7 @@ function SignIn() {
   const submit = (event: FormEvent<HTMLFormElement>) =>
     run(event, async (form) => {
       await signIn(text(form, "email"), text(form, "password"));
-      go(nextPath());
+      go(nextPath(), true);
     });
   return (
     <form className="site-auth-form" onSubmit={(event) => void submit(event)}>
@@ -155,7 +155,7 @@ function SignUp() {
   const submit = (event: FormEvent<HTMLFormElement>) =>
     run(event, async (form) => {
       await signUp(text(form, "name"), text(form, "email"), text(form, "password"));
-      go(nextPath());
+      go(nextPath(), true);
     });
   return (
     <form className="site-auth-form" onSubmit={(event) => void submit(event)}>

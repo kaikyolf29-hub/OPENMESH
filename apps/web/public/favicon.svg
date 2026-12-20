@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <title>OpenMesh</title>
+  <rect width="32" height="32" rx="8" fill="#191b20"/>
+  <path d="M7 24 16 8 25 24Z" stroke="#d5d7dc" stroke-linejoin="round" stroke-width="2"/>
+  <circle cx="16" cy="8" r="4" fill="white"/>
+  <circle cx="7" cy="24" r="4" fill="white"/>
+  <circle cx="25" cy="24" r="3" fill="#191b20" stroke="white" stroke-width="2"/>
+</svg>

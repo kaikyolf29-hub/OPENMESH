@@ -1,0 +1,208 @@
+/* Installer choices and evidence share the site's typographic scale and theme tokens. */
+.download-list,
+.test-rig ul,
+.speed-chart ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.download-list {
+  border-top: 1px solid var(--line-strong);
+}
+.download-list li {
+  position: relative;
+  padding: 22px 0;
+  border-bottom: 1px solid var(--line);
+}
+.download-target {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr 182px;
+  align-items: center;
+  gap: 14px;
+}
+.download-target h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.download-target span {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.download-target a {
+  grid-column: 4;
+  min-height: 42px;
+}
+.download-hash summary,
+.test-rig summary {
+  cursor: pointer;
+  font-weight: 540;
+  font-size: 14px;
+}
+.download-hash summary {
+  position: absolute;
+  left: 53%;
+  top: 22px;
+  padding: 10px;
+  line-height: 22px;
+}
+.download-hash .site-copy {
+  margin-top: 16px;
+}
+.download-notes {
+  display: grid;
+  gap: 6px;
+  padding-top: 22px;
+  font-size: 14px;
+  max-width: 800px;
+}
+.download-notes a {
+  width: fit-content;
+  margin-top: 6px;
+}
+.test-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: clamp(24px, 6vw, 80px);
+  margin-bottom: 32px;
+}
+.test-rig {
+  align-self: center;
+}
+.test-observation {
+  font-size: 19px;
+  text-wrap: pretty;
+}
+.test-rig ul {
+  margin: 26px 0;
+  border-top: 1px solid var(--line);
+}
+.test-rig li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.test-rig li svg {
+  flex: none;
+  color: var(--muted);
+}
+.test-rig details {
+  margin-top: 12px;
+}
+.test-rig details p {
+  margin-top: 8px;
+}
+.speed-chart {
+  padding: clamp(16px, 2.5vw, 30px);
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 14px;
+}
+.speed-chart fieldset {
+  margin: 0 0 22px;
+  border: 0;
+  min-width: 0;
+  width: 100%;
+}
+.speed-chart button {
+  flex: 1;
+  padding: 8px 4px;
+  min-height: 36px;
+}
+.speed-chart figcaption {
+  font-size: 13px;
+  text-align: right;
+}
+.speed-chart li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+.speed-chart li strong {
+  font-variant-numeric: tabular-nums;
+  font-size: 16px;
+}
+.speed-chart a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+.speed-track {
+  background: var(--line);
+  border-radius: 2px;
+  grid-column: 1 / -1;
+}
+.speed-track div {
+  height: 7px;
+  background: var(--text);
+  border-radius: inherit;
+}
+.speed-track .is-cpu {
+  background: var(--muted);
+}
+.test-note {
+  border-left: 2px solid var(--text);
+  padding-left: 20px;
+  max-width: 850px;
+  margin: 30px 0 22px;
+}
+#release {
+  margin-top: 68px;
+}
+.test-coverage {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 30px 48px;
+}
+.test-coverage article {
+  border-top: 1px solid var(--line-strong);
+  padding-top: 18px;
+}
+@media (max-width: 880px) {
+  .test-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .download-target {
+    grid-template-columns: minmax(0, 1fr) 180px;
+    gap: 4px 12px;
+  }
+  .download-target a {
+    grid-area: 1 / 2 / 3;
+  }
+  .download-hash summary {
+    position: static;
+    padding: 10px 0 0;
+  }
+}
+@media (max-width: 600px) {
+  .test-coverage,
+  .download-target {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .download-target a {
+    grid-area: auto;
+    margin-top: 10px;
+  }
+  .speed-chart button {
+    font-size: 12px;
+    padding: 6px 2px;
+    white-space: normal;
+  }
+  .speed-chart li {
+    font-size: 13px;
+  }
+  .speed-chart li strong {
+    font-size: 14px;
+  }
+  #release {
+    margin-top: 48px;
+  }
+}
