@@ -1,17 +1,17 @@
-import { detectLocale, isLocale } from "@openmesh/i18n";
-import { initializeDashboardLanguage } from "@openmesh/ui";
 import { createRoot } from "react-dom/client";
 import "@openmesh/ui/styles.css";
 import "./site.css";
+import "./release.css";
+import { initializeSiteLanguage, preferredLocale } from "./language.js";
 import { Site } from "./site.js";
 
-const saved = localStorage.getItem("openmesh-locale");
-const locale = isLocale(saved) ? saved : detectLocale(navigator.language);
-document.documentElement.lang = locale === "pt" ? "pt-BR" : "en";
-document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: light)").matches
-  ? "light"
-  : "dark";
+const scheme = matchMedia("(prefers-color-scheme: light)");
+function syncTheme() {
+  document.documentElement.dataset.theme = scheme.matches ? "light" : "dark";
+}
+syncTheme();
+scheme.addEventListener("change", syncTheme);
 
-await initializeDashboardLanguage(locale);
+await initializeSiteLanguage(preferredLocale());
 const root = document.getElementById("root");
 if (root) createRoot(root).render(<Site />);

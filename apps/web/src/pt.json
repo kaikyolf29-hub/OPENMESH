@@ -1,0 +1,146 @@
+{
+  "meta": {
+    "title": "OpenMesh · IA local e na nuvem em uma API",
+    "description": "Conecte seus apps a modelos locais e provedores de IA. Baixe o OpenMesh para Windows ou Linux e compare o desempenho do Ignis em CPU e GPU."
+  },
+  "nav": {
+    "downloads": "Downloads",
+    "how": "Como usar",
+    "tests": "Testes",
+    "features": "Recursos",
+    "pricing": "Preços",
+    "faq": "Dúvidas",
+    "open": "Abrir menu",
+    "close": "Fechar menu"
+  },
+  "hero": {
+    "title": "IA local e na nuvem em uma só API.",
+    "body": "Conecte seus apps ao OpenMesh. Rode modelos no seu computador com o Ignis ou escolha provedores na nuvem. A mesma chave funciona com clientes OpenAI e Anthropic.",
+    "download": "Baixar o Desktop",
+    "plans": "Comparar planos",
+    "note": "Windows e Linux de 64 bits · Core grátis · Pro com pagamento único",
+    "release": "Testes e novidades da versão {version}"
+  },
+  "downloads": {
+    "title": "Escolha seu instalador",
+    "body": "O Desktop faz parte do plano Pro e inclui o Ignis. Depois de instalar, baixe um modelo ou importe um arquivo GGUF compatível. O espaço e a memória necessários dependem do modelo.",
+    "windows": "Windows x64",
+    "linux": "Linux x86-64",
+    "linux-deb": "Debian e Ubuntu x64",
+    "action": "Baixar {format}",
+    "verify": "Verificar SHA-256",
+    "safety": "O instalador do Windows ainda não tem assinatura digital. Compare o SHA-256 do arquivo com o valor indicado para seu instalador antes de abrir. Se forem diferentes, descarte o arquivo.",
+    "hashHelp": "No PowerShell, use Get-FileHash com o caminho do arquivo. No Linux, use sha256sum. O código verifica a integridade do download e não substitui a assinatura do editor.",
+    "unavailable": "Não foi possível confirmar a versão e o SHA-256 agora. Tente consultar o manifesto antes de instalar.",
+    "manifest": "Consultar manifesto",
+    "account": "Escolha o instalador para Windows ou Linux e confira o SHA-256. Depois, baixe um modelo no Ignis ou importe um GGUF."
+  },
+  "how": {
+    "title": "Conecte seu primeiro app",
+    "step1": {
+      "title": "Escolha de onde vem a resposta",
+      "body": "No Desktop, prepare um modelo no Ignis ou configure um provedor. Se preferir trabalhar no terminal, use o Core."
+    },
+    "step2": {
+      "title": "Para usar o roteador",
+      "body": "Na tela Conectar, copie a chave local e defina a variável OPENMESH_API_KEY. Use mesh-go para opções gratuitas ou locais e mesh-pro para suas chaves pagas. Se a porta mudar, use o endereço indicado no app."
+    },
+    "step3": {
+      "title": "Para servir um modelo específico",
+      "body": "Em Publicar API, permita os modelos de cada cliente e gere uma chave por conexão. Consulte GET /v1/models e use o ID exato. Revogar uma chave preserva as demais."
+    },
+    "code": "Roteador local · Claude Code (Bash) e SDK da OpenAI (Python)",
+    "publication": "API publicada · endereço padrão no próprio computador",
+    "guide": "Guia do servidor",
+    "server": "Sem interface gráfica, use om server start. Para outro computador, configure uma rede privada ou HTTPS com autenticação. Use a URL exibida pelo servidor e mantenha a chave fora dela."
+  },
+  "tests": {
+    "title": "Desempenho no equipamento testado",
+    "date": "Ensaio de 19 de dezembro de 2026",
+    "intro": "O Qwen3 4B gerou 21,49 tokens por segundo na RX 580. No modelo de 0,6B Q4, a GPU leu a entrada mais rápido e a CPU gerou o texto mais rápido.",
+    "machine": "Windows 11 Pro · build 26300",
+    "cpu": "AMD Ryzen 5 5500 · 6 núcleos · 16 GiB de RAM",
+    "gpu": "Radeon RX 580 2048SP · 8 GiB de VRAM · Vulkan 26.5.2",
+    "chart": "Velocidade por modelo e processador",
+    "metric": "Etapa e tamanho do teste em tokens",
+    "tg128": "Gerar 128",
+    "pp512": "Ler 512",
+    "pp2048": "Ler 2.048",
+    "unit": "Mediana em tokens por segundo",
+    "csv": "Baixar medições em CSV",
+    "quality": "Qualidade da resposta",
+    "finding": "O Qwen3 4B acertou a pergunta sobre a capital do Brasil nas quatro tentativas. As versões de 0,6B foram mais rápidas e erraram nas quatro tentativas. Os cinco perfis acertaram os argumentos da função simulada nas quatro tentativas.",
+    "method": "Como medimos",
+    "methodBody": "Três repetições por perfil no llama-bench, com quatro threads e lote de 512 tokens. Usamos o OpenMesh 0.3.2 com o mesmo Ignis 0.5.1 e motor b12271 da 0.3.3. O modelo de 4B foi o Qwen3 4B Instruct 2507, com as 37 camadas na GPU. A máquina estava em uso. Estes números servem de referência para essa configuração."
+  },
+  "results": {
+    "title": "O que foi verificado na versão {version}",
+    "chat": {
+      "title": "Chat e uso de tokens",
+      "body": "CPU e Vulkan geraram texto antes e depois da restauração do perfil. Com a contagem ativada, o último evento do streaming informou 17 tokens de entrada e 7 de saída, o mesmo total de 24 da resposta comum."
+    },
+    "server": {
+      "title": "Servidor e acesso",
+      "body": "Testamos o servidor em Windows x64, Linux x64 e Linux ARM64 com CPU. A conexão HTTPS usou um cliente isolado. O catálogo respeitou as permissões de cada chave. O estado de prontidão distingue modelos autorizados dos que já passaram no teste de carga."
+    },
+    "audio": {
+      "title": "Voz e tradução",
+      "body": "Chatterbox e OmniVoice geraram voz. O Whisper Small traduziu a amostra do português para o inglês. O Whisper large-v3 Turbo transcreveu, mas falhou na tradução."
+    },
+    "media": {
+      "title": "Imagem, vídeo e 3D",
+      "body": "Na 0.3.2, o TripoSR gerou um GLB de 23.636 triângulos enquanto o servidor respondia ao chat. Na 0.3.3, a retomada do trabalho 3D usou um simulador. Os testes anteriores de imagem e de transporte de vídeo com quadros repetidos não foram refeitos."
+    },
+    "limits": "Ainda sem validação física nesta rodada",
+    "pending": "NVIDIA CUDA, AMD ROCm, Intel Arc, DGX Spark e conexão entre dois computadores físicos. As chamadas pagas foram simuladas.",
+    "checks": "Ver testes automatizados da 0.3.3",
+    "suite": "Na validação da versão, passaram 395 testes locais com Vitest, 20 testes da interface do Desktop e 105 testes do Ignis. No GitHub, 14 verificações passaram e uma foi ignorada."
+  },
+  "models": {
+    "title": "Três nomes para usar nos seus apps",
+    "subtitle": "O roteador escolhe entre os modelos disponíveis no seu perfil. A API publicada também permite escolher um modelo pelo ID.",
+    "pro": "Use seus provedores pagos para tarefas mais exigentes. No Desktop Pro, configure limites por provedor.",
+    "kanata": "Envie pedidos de vídeo e 3D a um serviço de mídia configurado. Os serviços externos exigem autorização e podem cobrar por uso."
+  },
+  "features": {
+    "title": "Controle o uso dos seus modelos",
+    "failover": "Se um provedor interromper uma resposta, o OpenMesh tenta continuar em outra opção permitida pelo seu perfil.",
+    "budget": "Defina limites diários ou mensais por provedor e escolha o que fazer quando chegar ao limite estimado.",
+    "history": "Veja qual modelo respondeu, a duração do pedido e a estimativa de custo.",
+    "privacy": "Restrinja o roteamento aos provedores cadastrados com política de não usar os dados para treino.",
+    "local": "Prepare o motor no Ignis e baixe ou importe um modelo compatível para usar mesmo sem internet.",
+    "localTitle": "Modelos no seu computador",
+    "compatible": "Use os formatos da OpenAI e da Anthropic com streaming e chamadas de ferramentas nos modelos compatíveis."
+  },
+  "pricing": {
+    "title": "Core ou Pro?",
+    "subtitle": "Use o Core pelo terminal ou escolha o Desktop com a licença Pro vitalícia. Serviços pagos de terceiros são cobrados à parte.",
+    "freeNote": "Linha de comando e servidor",
+    "desktop": "Aplicativo Desktop para Windows e Linux",
+    "local": "Gerenciamento de modelos na interface do Ignis",
+    "proTip": "A licença inclui o app Desktop, o painel de uso, a Trava de Gastos e a sincronização da conta."
+  },
+  "faq": {
+    "gpu": "Você pode usar a CPU ou um provedor na nuvem. A memória necessária depende do modelo, da quantização e do contexto. A GPU pode acelerar a leitura do texto sem acelerar a geração.",
+    "systems": "O Desktop tem instaladores para Windows x64 e Linux x86-64. O servidor também foi testado no Linux ARM64 com CPU. Não há instalador para macOS ou celular nesta versão.",
+    "windows": "O instalador do Windows está sem assinatura digital e o SmartScreen pode mostrar um aviso. Confira a origem do arquivo e o SHA-256 na seção de downloads. Em caso de dúvida, mantenha o bloqueio.",
+    "keys": "O Desktop armazena as chaves dos provedores no seu computador. Ao usar a nuvem, ele envia a credencial ao provedor escolhido. A sincronização da conta não inclui essas chaves.",
+    "free": "O Mesh Go pode usar modelos locais ou as cotas gratuitas dos provedores. A licença Pro não inclui créditos de terceiros. Usar uma chave paga pode gerar cobranças do provedor."
+  },
+  "cta": {
+    "title": "Comece pelo seu computador",
+    "body": "Escolha o instalador do Desktop ou consulte o guia para rodar o servidor pelo terminal."
+  },
+  "footer": "Modelos locais e na nuvem em uma única API.",
+  "copyFailed": "Não foi possível copiar. Selecione o texto e copie manualmente.",
+  "checking": "Aguardando a confirmação do pagamento. A licença aparece aqui após a validação.",
+  "retry": "Tentar de novo",
+  "syncFailed": "Não foi possível consultar as configurações sincronizadas.",
+  "accountFailed": "Não foi possível carregar a conta. Verifique sua conexão e tente novamente.",
+  "signOutFailed": "Não foi possível sair. Verifique a conexão e tente sair de novo.",
+  "demo": {
+    "title": "OpenMesh Desktop 0.3.3 · Demonstração",
+    "alt": "Tela Conectar com o Qwen3 4B selecionado e a opção de autorizar todos os modelos locais desmarcada.",
+    "caption": "Escolha um modelo ou autorize todos os locais, inclusive os que instalar depois. Serviços externos exigem seleção individual."
+  }
+}

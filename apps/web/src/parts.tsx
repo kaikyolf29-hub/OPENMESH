@@ -6,16 +6,19 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useRef,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { type Currency, getCurrency } from "./api.js";
+import { saveLocale } from "./language.js";
 
 /** Navigates inside the single-page site without reloading. */
-export function go(path: string) {
-  history.pushState(null, "", path);
+export function go(path: string, replace = false) {
+  if (replace) history.replaceState(null, "", path);
+  else history.pushState(null, "", path);
   dispatchEvent(new PopStateEvent("popstate"));
-  scrollTo(0, 0);
+  scrollTo({ top: 0, left: 0, behavior: "instant" });
 }
 
 /** An in-site link: a real href (new tab, copy link) that navigates without reloading. */
@@ -83,8 +86,7 @@ export function LanguageToggle() {
   const { t, i18n } = useTranslation();
   const setLocale = (locale: Locale) => {
     void i18n.changeLanguage(locale);
-    localStorage.setItem("openmesh-locale", locale);
-    document.documentElement.lang = locale === "pt" ? "pt-BR" : "en";
+    saveLocale(locale);
   };
   return (
     <nav className="mesh-segmented site-lang" aria-label={t("ui.app.language")}>
@@ -185,34 +187,44 @@ export function Alert({ children, tone = "error" }: { children: ReactNode; tone?
 /** Read-only value with a copy button (license key, local URL). */
 export function CopyField({ value }: { value: string }) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
+  const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = async () => {
+    clearTimeout(timer.current);
+    try {
+      await navigator.clipboard.writeText(value);
+      setStatus("copied");
+      timer.current = setTimeout(() => setStatus("idle"), 1600);
+    } catch {
+      setStatus("failed");
+    }
+  };
+  const copied = status === "copied";
   return (
-    <div className="site-copy">
-      <code>{value}</code>
-      <button
-        type="button"
-        className="mesh-icon-button"
-        aria-label={t(copied ? "web.common.copied" : "web.common.copy")}
-        onClick={() =>
-          void navigator.clipboard.writeText(value).then(() => {
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1600);
-          })
-        }
-      >
-        {copied ? <Check size={16} /> : <Copy size={16} />}
-      </button>
-    </div>
+    <>
+      <div className="site-copy">
+        <code>{value}</code>
+        <button
+          type="button"
+          className="mesh-icon-button"
+          aria-label={t(copied ? "web.common.copied" : "web.common.copy")}
+          onClick={() => void copy()}
+        >
+          {copied ? <Check size={16} /> : <Copy size={16} />}
+        </button>
+      </div>
+      {status === "failed" && (
+        <span className="mesh-muted" role="status">
+          {t("site:copyFailed")}
+        </span>
+      )}
+    </>
   );
 }
 
-// The newest tested installer from R2 (apps/server /download/*); AppImage for Linux, else Windows.
-export const DOWNLOAD =
-  typeof navigator !== "undefined" &&
-  /Linux/.test(navigator.userAgent) &&
-  !/Android/.test(navigator.userAgent)
-    ? "/download/linux"
-    : "/download/windows";
+// Always let the visitor choose an installer, including on mobile and from the dashboard.
+export const DOWNLOAD = "/#downloads";
 export const LOCAL_URL = "http://127.0.0.1:11471/v1";
 export const DEMO_MODEL = "gpt-oss-20b";
 export const REPO = "https://github.com/kaikyolf29-hub/OPENMESH";

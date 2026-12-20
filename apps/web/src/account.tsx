@@ -16,6 +16,7 @@ import {
   changePassword,
   getAccount,
   getSynced,
+  hasSession,
   type Synced,
   signOut,
   startCheckout,
@@ -48,29 +49,52 @@ export function AccountApp({ path }: { path: string }) {
   const { t } = useTranslation();
   const [account, setAccount] = useState<Account | null>();
   const [synced, setSynced] = useState<Synced>();
-  const paid = new URLSearchParams(location.search).has("paid");
+  const [logoutFailed, setLogoutFailed] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [syncFailed, setSyncFailed] = useState(false);
+  const [attempts, setAttempts] = useState(0);
+  const paid = new URLSearchParams(location.search).get("paid") === "1";
   const load = useCallback(async () => {
+    setFailed(false);
     try {
-      const [nextAccount, nextSynced] = await Promise.all([getAccount(), getSynced()]);
+      if (!(await hasSession())) {
+        setAccount(null);
+        return;
+      }
+      const [nextAccount, nextSynced] = await Promise.all([getAccount(), getSynced().catch(() => undefined)]);
       setAccount(nextAccount);
       setSynced(nextSynced);
-    } catch {
-      setAccount(null);
+      setSyncFailed(!nextSynced);
+    } catch (reason) {
+      if (reason === "unauthorized" || reason === "http_401") setAccount(null);
+      else setFailed(true);
     }
   }, []);
   useEffect(() => {
     void load();
   }, [load]);
   useEffect(() => {
-    if (account === null) go(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+    if (account === null) go(`/login?next=${encodeURIComponent(location.pathname + location.search)}`, true);
   }, [account]);
   // Stripe calls the webhook a moment after the payment page returns: wait for the license.
   useEffect(() => {
-    if (!paid || !account || account.license) return;
-    const timer = setTimeout(() => void load(), 3000);
+    if (!paid || !account || account.license || failed || attempts >= 10) return;
+    const timer = setTimeout(() => {
+      void load().then(() => setAttempts((previous) => previous + 1));
+    }, 3000);
     return () => clearTimeout(timer);
-  }, [paid, account, load]);
+  }, [paid, account, load, failed, attempts]);
 
+  if (failed)
+    return (
+      <main className="site-account-error">
+        <Brand />
+        <Alert>{t("site:accountFailed")}</Alert>
+        <button type="button" className="site-button" onClick={() => void load()}>
+          {t("site:retry")}
+        </button>
+      </main>
+    );
   if (!account)
     return (
       <div className="site-loading" role="status">
@@ -80,8 +104,12 @@ export function AccountApp({ path }: { path: string }) {
     );
   const page = PAGES.find((item) => item.path === path) ?? PAGES[0];
   const leave = async () => {
-    await signOut().catch(() => undefined);
-    go("/login");
+    try {
+      await signOut();
+      go("/login", true);
+    } catch {
+      setLogoutFailed(true);
+    }
   };
   return (
     <div className="site-app">
@@ -122,10 +150,30 @@ export function AccountApp({ path }: { path: string }) {
         </div>
       </aside>
       <main className="site-app-main">
+        {logoutFailed && <Alert>{t("site:signOutFailed")}</Alert>}
+        {syncFailed && <Alert>{t("site:syncFailed")}</Alert>}
+        {paid && !account.license && attempts >= 10 && (
+          <button
+            type="button"
+            className="site-button"
+            onClick={() => {
+              setAttempts(0);
+              void load();
+            }}
+          >
+            {t("site:retry")}
+          </button>
+        )}
         {page?.key === "license" ? (
           <LicensePage account={account} paid={paid} />
         ) : page?.key === "sync" ? (
-          <SyncPage synced={synced} />
+          syncFailed ? (
+            <button type="button" className="site-button" onClick={() => void load()}>
+              {t("site:retry")}
+            </button>
+          ) : (
+            <SyncPage synced={synced} />
+          )
         ) : page?.key === "security" ? (
           <SecurityPage account={account} onSignOut={leave} />
         ) : (
@@ -188,7 +236,7 @@ function Overview({
       action: (
         <a className="site-button" href={DOWNLOAD}>
           <Download size={15} aria-hidden="true" />
-          {t("web.hero.download")}
+          {t("site:hero.download")}
         </a>
       ),
     },
@@ -198,7 +246,7 @@ function Overview({
   return (
     <>
       <PageHead title={t("web.dashboard.hello", { name: firstName })} body={t("web.dashboard.helloBody")} />
-      {paid && !pro && <Alert tone="ok">{t("web.account.paid")}</Alert>}
+      {paid && !pro && <Alert tone="ok">{t("site:checking")}</Alert>}
       <div className="site-stats">
         <Link className="site-stat" href="/account/license">
           <span className="mesh-muted">{t("web.dashboard.plan")}</span>
@@ -232,14 +280,16 @@ function Overview({
               <span className="site-step-number">{index + 1}</span>
               <div className="site-step-text">
                 <strong>{t(`web.dashboard.step.${key}.title`)}</strong>
-                <span className="mesh-muted">{t(`web.dashboard.step.${key}.body`)}</span>
+                <span className="mesh-muted">
+                  {t(key === "download" ? "site:downloads.account" : `web.dashboard.step.${key}.body`)}
+                </span>
               </div>
               {action && <div className="site-step-action">{action}</div>}
             </li>
           ))}
         </ol>
       </Card>
-      {!pro && (
+      {!pro && !paid && (
         <section className="site-upsell">
           <div>
             <h2>{t("web.dashboard.upsellTitle")}</h2>
@@ -272,7 +322,7 @@ function LicensePage({ account, paid }: { account: Account; paid: boolean }) {
   const license = account.license;
   return (
     <>
-      <PageHead title={t("web.dashboard.nav.license")} body={t("web.dashboard.licenseBody")}>
+      <PageHead title={t("web.dashboard.nav.license")} body={t("site:pricing.proTip")}>
         <PlanBadge pro={Boolean(license)} />
       </PageHead>
       {license ? (
@@ -284,7 +334,7 @@ function LicensePage({ account, paid }: { account: Account; paid: boolean }) {
           <CopyField value={license.key} />
         </Card>
       ) : paid ? (
-        <Alert tone="ok">{t("web.account.paid")}</Alert>
+        <Alert tone="ok">{t("site:checking")}</Alert>
       ) : (
         <section className="site-panel site-buy">
           <div className="site-buy-main">
@@ -295,7 +345,11 @@ function LicensePage({ account, paid }: { account: Account; paid: boolean }) {
               {(["desktop", "local", "failover", "budget", "history", "sync"] as const).map((row) => (
                 <li key={row}>
                   <BadgeCheck size={16} aria-hidden="true" />
-                  {t(`web.landing.pricing.row.${row}`)}
+                  {t(
+                    row === "desktop" || row === "local"
+                      ? `site:pricing.${row}`
+                      : `web.landing.pricing.row.${row}`,
+                  )}
                 </li>
               ))}
             </ul>
@@ -334,7 +388,7 @@ function SyncPage({ synced }: { synced: Synced | undefined }) {
           <p className="mesh-muted">{t("web.account.syncEmpty")}</p>
           <a className="site-button" href={DOWNLOAD}>
             <Download size={15} aria-hidden="true" />
-            {t("web.hero.download")}
+            {t("site:hero.download")}
           </a>
         </section>
       ) : (

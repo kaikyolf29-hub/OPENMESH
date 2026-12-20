@@ -26,6 +26,12 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
+/** Public session lookup returns 200/null for guests without requesting a license. */
+export const hasSession = async () => {
+  const result = await call<{ user?: unknown } | null>("/api/auth/get-session", { cache: "no-store" });
+  return Boolean(result?.user);
+};
+
 export const getAccount = () => call<Account>("/v1/account");
 export const getSynced = () => call<Synced>("/v1/account/sync");
 export const startCheckout = () => call<{ url: string }>("/v1/account/checkout", { method: "POST" });
