@@ -121,7 +121,7 @@ pub fn list(desktop: &Desktop, input: CatalogQuery) -> AppResult<Vec<Value>> {
             models.extend(found["modelos"].as_array().into_iter().flatten().filter_map(|model| {
                 let path = model["caminho"].as_str()?;
                 let name = model["nome"].as_str()?;
-                matches_search(name, name, search).then(|| json!({"id": path, "name": name, "source": "local", "installed": false}))
+                matches_search(name, name, search).then(|| json!({"id": path, "name": name, "source": "local", "installed": false, "sizeBytes": model["tamanho"]}))
             }));
             Ok(models)
         }
@@ -134,7 +134,7 @@ pub fn list(desktop: &Desktop, input: CatalogQuery) -> AppResult<Vec<Value>> {
             Ok(array(&payload, &["modelos", "resultados", "repos"]).filter_map(|record| {
                 let repo = record["repo"].as_str()?;
                 Some(without_nulls(json!({"id": repo, "name": repo, "source": "hf", "installed": false,
-                    "license": record["licenca"], "commercialUse": commercial(record), "termsUrl": format!("https://huggingface.co/{repo}")})))
+                    "license": record["licenca"], "commercialUse": commercial(record), "downloads": record["downloads"], "termsUrl": format!("https://huggingface.co/{repo}")})))
             }).collect())
         }
         Source::Hf => Ok(Vec::new()),
@@ -202,7 +202,8 @@ fn hf_files(desktop: &Desktop, repo: &str) -> AppResult<Vec<Value>> {
     Ok(array(&payload, &["arquivos", "modelos", "variantes", "versoes"]).filter_map(|record| {
         let file = named(record, &["arquivo", "nome", "file"])?;
         Some(without_nulls(json!({"id": repo, "detail": file, "name": file, "source": "hf", "installed": false,
-            "license": payload["licenca"], "commercialUse": commercial(&payload), "termsUrl": format!("https://huggingface.co/{repo}")})))
+            "license": payload["licenca"], "commercialUse": commercial(&payload),
+            "sizeBytes": record["tamanho"], "fit": fit(record), "vramMb": record["memoria_placa_mb"], "termsUrl": format!("https://huggingface.co/{repo}")})))
     }).collect())
 }
 
@@ -257,9 +258,20 @@ fn format_model(model: &Value, source: &str, search: &str) -> Option<Value> {
         "license": model["licenca"], "commercialUse": commercial(model), "termsUrl": model["licenca_url"],
         "format": "GGUF", "quantization": model["quantizacao"],
         "modality": model_modality(model),
+        "sizeBytes": model["tamanho"], "fit": fit(model), "vramMb": model["memoria_placa_mb"],
         "download": download(&model["tarefa"]),
         "downloading": model["tarefa"]["estado"] == "andamento",
     })))
+}
+
+fn fit(model: &Value) -> Option<&'static str> {
+    match model["encaixe"].as_str()? {
+        "placa" => Some("gpu"),
+        "dividido" => Some("partial"),
+        "processador" => Some("cpu"),
+        "nao-cabe" => Some("none"),
+        _ => None,
+    }
 }
 
 fn model_modality(model: &Value) -> &'static str {
@@ -340,10 +352,16 @@ mod tests {
             "id": "qwen3-embedding-0.6b",
             "nome": "Qwen3 Embedding 0.6B",
             "tipo": "embeddings",
+            "tamanho": 639_150_592_u64,
+            "encaixe": "placa",
+            "memoria_placa_mb": 910,
         });
         let mut row = format_model(&catalog, "catalog", "").expect("catalog model");
         assert_eq!(row["modality"], "embeddings");
         assert_eq!(row["installed"], false);
+        assert_eq!(row["sizeBytes"], 639_150_592_u64);
+        assert_eq!(row["fit"], "gpu");
+        assert_eq!(row["vramMb"], 910);
 
         apply_installed(&mut row, &json!({ "embeddings": true, "carregado": true }));
         assert_eq!(row["modality"], "embeddings");

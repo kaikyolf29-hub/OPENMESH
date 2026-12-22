@@ -166,6 +166,7 @@ test("publishes an installed model, shows client settings, and revokes its key",
   await open(page, "en");
   await page.locator(".mesh-nav button", { hasText: en["ui.nav.connect"] as string }).click();
 
+  await page.getByRole("button", { name: en["ui.connect.apis.models.title"] as string }).click();
   const publication = page.locator("section").filter({
     has: page.getByRole("heading", { name: en["ui.publish.title"] as string }),
   });
@@ -179,12 +180,12 @@ test("publishes an installed model, shows client settings, and revokes its key",
   await expect(key).toBeVisible();
   await publication.getByRole("button", { name: en["ui.action.dismiss"] as string }).click();
   await expect(key).toHaveCount(0);
-  const client = publication.getByLabel(en["ui.connect.client"] as string);
+  const client = publication.getByRole("group", { name: en["ui.connect.client"] as string });
   const config = publication.locator("pre");
   await expect(config).toContainText("client.chat.completions.create");
-  await client.selectOption("claude");
+  await client.getByRole("button", { name: en["ui.publish.clientClaude"] as string }).click();
   await expect(config).toContainText("ANTHROPIC_BASE_URL");
-  await client.selectOption("codex");
+  await client.getByRole("button", { name: en["ui.publish.clientCodex"] as string }).click();
   await expect(config).toContainText('wire_api = "responses"');
 
   await publication.getByRole("button", { name: en["ui.action.revoke"] as string }).click();

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PageProps } from "./dashboard.js";
 import type { DesktopClient, MediaJob, MediaJobInput } from "./desktop-client.js";
+import { Glyph } from "./parts.js";
 
 const POLL_MS = 4000;
 
@@ -92,8 +93,13 @@ export function StudioPage({
   return (
     <div className="mesh-stack">
       <section className="mesh-panel">
-        <h2>{t("virtualModel.kanata.name")}</h2>
-        <p className="mesh-muted">{t("ui.studio.description")}</p>
+        <div className="mesh-studio-head">
+          <Glyph name="kanata" />
+          <div>
+            <h2>{t("virtualModel.kanata.name")}</h2>
+            <p>{t("ui.studio.description")}</p>
+          </div>
+        </div>
         {!account && (
           <form
             className="mesh-form mesh-studio-connect"
@@ -141,6 +147,16 @@ export function StudioPage({
             });
           }}
         >
+          <label className="mesh-studio-wide">
+            {t("ui.studio.prompt")}
+            <textarea
+              required
+              maxLength={4000}
+              rows={3}
+              value={prompt}
+              onChange={(event) => setPrompt(event.target.value)}
+            />
+          </label>
           {account && (
             <label>
               {t("ui.studio.account")}
@@ -158,7 +174,7 @@ export function StudioPage({
             <select value={modelId} onChange={(event) => setModelId(event.target.value)}>
               {FAL_STUDIO_MODELS.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {t(item.kind === "video" ? "ui.studio.video" : "ui.studio.model3d")} · {item.name}
+                  {item.name} ({t(item.kind === "video" ? "ui.studio.video" : "ui.studio.model3d")})
                 </option>
               ))}
               <option value="custom">{t("ui.studio.custom")}</option>
@@ -212,19 +228,9 @@ export function StudioPage({
               </label>
             )
           )}
-          <label className="mesh-studio-wide">
-            {t("ui.studio.prompt")}
-            <textarea
-              required
-              maxLength={4000}
-              rows={3}
-              value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
-            />
-          </label>
           <p className="mesh-muted mesh-studio-wide">{t("ui.studio.billing")}</p>
           {!data.online && <p className="mesh-muted mesh-studio-wide">{t("ui.studio.offline")}</p>}
-          <div className="mesh-actions">
+          <div className="mesh-actions mesh-studio-wide">
             <button type="submit" className="mesh-primary" disabled={!canSubmit}>
               {t("ui.studio.generate")}
             </button>
@@ -232,7 +238,7 @@ export function StudioPage({
         </form>
       </section>
       {queue.jobs.length === 0 ? (
-        <p className="mesh-muted">{t("ui.studio.empty")}</p>
+        <div className="mesh-empty">{t("ui.studio.empty")}</div>
       ) : (
         queue.jobs.map((job) => (
           <JobCard

@@ -18,20 +18,24 @@ import {
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { syncAccount, syncingClient } from "./account-sync.js";
+import { CatalogPage } from "./catalog.js";
+import { ConnectPage } from "./connect.js";
 import type { DesktopClient, EngineMetrics, Locale, ModelId, Snapshot } from "./desktop-client.js";
-import { BudgetPage, CatalogPage, ConnectPage, HistoryPage, ProvidersPage, SettingsPage } from "./screens.js";
+import { CopyField, Glyph } from "./parts.js";
+import { BudgetPage, HistoryPage, ProvidersPage, SettingsPage } from "./screens.js";
 import { StudioPage, useStudioJobs } from "./studio.js";
 
+/** Grouped by task: run models, route requests, watch the spending. */
 const navigation = [
   { id: "overview", icon: PanelTop },
-  { id: "providers", icon: Blocks },
-  { id: "catalog", icon: Database },
+  { id: "catalog", icon: Database, starts: true },
   { id: "ignis", icon: Flame },
-  { id: "history", icon: History },
-  { id: "budget", icon: Shield },
   { id: "studio", icon: Clapperboard },
+  { id: "providers", icon: Blocks, starts: true },
   { id: "connect", icon: Cable },
-  { id: "settings", icon: Settings2 },
+  { id: "history", icon: History, starts: true },
+  { id: "budget", icon: Shield },
+  { id: "settings", icon: Settings2, starts: true },
 ] as const;
 type View = (typeof navigation)[number]["id"];
 const modelNames: Record<ModelId, string> = {
@@ -79,7 +83,8 @@ export function Dashboard({
 }) {
   const { t, i18n } = useTranslation();
   const [view, setView] = useState<View>("overview");
-  const [publicationModel, setPublicationModel] = useState<string>();
+  /** Set when a screen sends the user to publish local models, with the model it came from. */
+  const [publishing, setPublishing] = useState<{ model?: string }>();
   const [dark, setDark] = useState(prefersDark);
   const [data, setData] = useState<Snapshot>();
   const [error, setError] = useState<string>();
@@ -181,16 +186,15 @@ export function Dashboard({
   };
 
   const items = {
-    overview: data && <Overview data={data} client={client} act={act} />,
+    overview: data && <Overview data={data} client={client} act={act} open={setView} />,
     providers: data && <ProvidersPage data={data} client={client} act={act} />,
     catalog: data && (
       <CatalogPage
         data={data}
         client={client}
         act={act}
-        openProviders={() => setView("providers")}
         openPublication={(id) => {
-          setPublicationModel(id);
+          setPublishing({ model: id });
           setView("connect");
         }}
       />
@@ -199,7 +203,15 @@ export function Dashboard({
     ignis: view === "ignis" && ignisPanel?.(dark ? "dark" : "light", i18n.language === "pt" ? "pt" : "en"),
     budget: data && <BudgetPage data={data} client={client} act={act} />,
     studio: data && <StudioPage data={data} client={client} act={act} queue={studioJobs} />,
-    connect: data && <ConnectPage data={data} client={client} act={act} initialModel={publicationModel} />,
+    connect: data && (
+      <ConnectPage
+        data={data}
+        client={client}
+        act={act}
+        initialApi={publishing && "models"}
+        initialModel={publishing?.model}
+      />
+    ),
     settings: data && <SettingsPage data={data} client={client} act={act} />,
   };
   return (
@@ -213,13 +225,14 @@ export function Dashboard({
         <nav className="mesh-nav" aria-label={t("ui.app.title")}>
           {navigation
             .filter(({ id }) => id !== "ignis" || ignisPanel)
-            .map(({ id, icon: Icon }) => (
+            .map(({ id, icon: Icon, ...item }) => (
               <button
                 key={id}
                 type="button"
+                data-starts={"starts" in item}
                 aria-current={view === id ? "page" : undefined}
                 onClick={() => {
-                  setPublicationModel(undefined);
+                  setPublishing(undefined);
                   setView(id);
                   setError(undefined);
                   setNotice(false);
@@ -262,15 +275,15 @@ export function Dashboard({
         </div>
       </aside>
       <main className="mesh-main">
-        <div className="mesh-content">
+        <div className={view === "ignis" ? "mesh-content is-full" : "mesh-content"}>
           <header className="mesh-page-head">
             <h1>{t(`ui.nav.${view}`)}</h1>
             {view === "ignis" && data?.publication && (
               <button
                 type="button"
-                className="mesh-button"
+                className="mesh-primary"
                 onClick={() => {
-                  setPublicationModel(undefined);
+                  setPublishing({});
                   setView("connect");
                 }}
               >
@@ -366,8 +379,8 @@ function MeshMark() {
 export type Act = (work: () => Promise<unknown>) => Promise<boolean>;
 export type PageProps = { data: Snapshot; client: DesktopClient; act: Act };
 
-function Overview({ data, client, act }: PageProps) {
-  const { t } = useTranslation();
+function Overview({ data, client, act, open }: PageProps & { open: (view: View) => void }) {
+  const { t, i18n } = useTranslation();
   const latest = data.latest;
   return (
     <div className="mesh-stack">
@@ -387,14 +400,32 @@ function Overview({ data, client, act }: PageProps) {
                 <div className="mesh-route-link" aria-hidden="true" />
                 <div className="mesh-route-node mesh-route-real">
                   <span>{t(latest.realModel ? "ui.overview.realModel" : "ui.overview.provider")}</span>
-                  <strong>{latest.realModel || latest.provider}</strong>
-                  {latest.realModel && latest.provider && <small>{latest.provider}</small>}
+                  <strong>
+                    <Glyph name={latest.realModel || latest.provider || ""} />
+                    <span>{latest.realModel || latest.provider}</span>
+                  </strong>
+                  {latest.realModel && latest.provider && (
+                    <div className="mesh-tags">
+                      <span>{latest.provider}</span>
+                      <span>{`${latest.latencyMs.toLocaleString(i18n.language)} ms`}</span>
+                    </div>
+                  )}
                 </div>
               </>
             )}
           </div>
         ) : (
-          <p>{t("ui.overview.empty")}</p>
+          <>
+            <p>{t("ui.overview.empty")}</p>
+            <div className="mesh-choices">
+              {(["catalog", "providers", "connect"] as const).map((id) => (
+                <button key={id} type="button" onClick={() => open(id)}>
+                  <strong>{t(`ui.overview.start.${id}.title`)}</strong>
+                  <span>{t(`ui.overview.start.${id}.body`)}</span>
+                </button>
+              ))}
+            </div>
+          </>
         )}
       </section>
       {data.engine && <EnginePanel key={data.engine.kind} engine={data.engine} client={client} act={act} />}
@@ -406,17 +437,18 @@ function Overview({ data, client, act }: PageProps) {
             {data.providers.map((provider) => (
               <li key={provider.id}>
                 <span>
-                  <span className={`mesh-dot is-${provider.state}`} />
+                  <Glyph name={provider.label || provider.provider} small />
                   {provider.label || provider.provider}
                 </span>
-                <small>
+                <small className="mesh-status">
+                  <span className={`mesh-dot is-${provider.state}`} />
                   {t(
                     provider.state === "unknown" || provider.state === "offline"
                       ? `ui.common.${provider.state}`
                       : `ui.provider.${provider.state}`,
                   )}
                   {provider.requestsRemaining !== undefined && (
-                    <> · {t("ui.provider.requests", { count: provider.requestsRemaining })}</>
+                    <span>({t("ui.provider.requests", { count: provider.requestsRemaining })})</span>
                   )}
                 </small>
               </li>
@@ -425,7 +457,7 @@ function Overview({ data, client, act }: PageProps) {
         </section>
         <section className="mesh-panel mesh-endpoint">
           <h2>{t("ui.overview.endpoint")}</h2>
-          <code>{`http://127.0.0.1:${data.port}/v1`}</code>
+          <CopyField label={t("ui.connect.openaiUrl")} value={`http://127.0.0.1:${data.port}/v1`} />
           <span className="mesh-status">
             <span className={data.online ? "mesh-dot is-live" : "mesh-dot"} />
             {t(data.online ? "ui.common.online" : "ui.common.offline")}
@@ -575,6 +607,12 @@ function Trend({ value, max, stamp }: { value: number; max: number | undefined; 
       ctx.lineTo(x, y);
     });
     ctx.stroke();
+    ctx.lineTo(width - 1, height);
+    ctx.lineTo(width - 1 - ((points.current.length - 1) * width) / 29, height);
+    ctx.globalAlpha = 0.12;
+    ctx.fillStyle = style.getPropertyValue("--chart");
+    ctx.fill();
+    ctx.globalAlpha = 1;
   }, [stamp, value, max]);
   return <canvas ref={canvas} width={200} height={44} />;
 }

@@ -10,6 +10,7 @@ export {
   inspectorCall,
   type RouteProfile,
 } from "./desktop-client.js";
+export { Glyph } from "./parts.js";
 export { previewClient as createPreviewClient } from "./preview-client.js";
 
 export async function initializeDashboardLanguage(locale: Locale) {

@@ -1,18 +1,18 @@
 /* Keep the Ignis accent and dense hardware information alongside the OpenMesh shell. */
 :root[data-embedded] {
-  --fonte: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --fonte: "Instrument Sans Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --sombra: none;
 }
 
 :root[data-embedded][data-theme="dark"] {
   color-scheme: dark;
   --fundo: #121316;
-  --lateral: #17181c;
-  --painel: #1f2025;
-  --painel-2: #17181c;
-  --linha: #30323a;
-  --linha-forte: #40434c;
-  --texto: #ececee;
+  --lateral: #121316;
+  --painel: #191a1f;
+  --painel-2: #24262c;
+  --linha: #272930;
+  --linha-forte: #3a3d46;
+  --texto: #f3f3f5;
   --suave: #a5a8b0;
   --fraco: #9699a3;
   --brasa: #ff9650;
@@ -26,15 +26,15 @@
   --erro: #ff7d7d;
   --erro-suave: #3d1f22;
   --mem-outros: #65707d;
-  --mem-trilho: #32343c;
+  --mem-trilho: #24262c;
 }
 
 :root[data-embedded][data-theme="light"] {
   color-scheme: light;
-  --fundo: #f7f7f8;
-  --lateral: #ffffff;
+  --fundo: #fafafb;
+  --lateral: #fafafb;
   --painel: #ffffff;
-  --painel-2: #f0f0f2;
+  --painel-2: #ececef;
   --linha: #e0e0e4;
   --linha-forte: #cdced5;
   --texto: #18181b;
@@ -92,6 +92,77 @@ html[data-embedded] #principal {
   grid-area: 2 / 1;
   min-width: 0;
   padding: 18px clamp(10px, 3vw, 28px) 24px;
+}
+
+/* Tabs, cards and buttons with the same shapes as the OpenMesh pages. */
+html[data-embedded] body {
+  line-height: 1.5;
+}
+html[data-embedded] .lateral {
+  padding: 0 22px 12px;
+}
+html[data-embedded] .menu {
+  flex: 0 1 auto;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--linha);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--fundo) 70%, var(--painel));
+}
+html[data-embedded] .menu button {
+  padding: 6px 13px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 540;
+}
+html[data-embedded] .menu button svg {
+  width: 17px;
+  height: 17px;
+}
+html[data-embedded] .menu button.ativo {
+  background: var(--painel-2);
+}
+html[data-embedded] .rodape {
+  margin-left: auto;
+  background: none;
+}
+html[data-embedded] #principal > * {
+  max-width: 1032px;
+  margin-inline: auto;
+}
+html[data-embedded] :is(.caixa, .placa, .guia, .modelo, .opcao) {
+  border-radius: 16px;
+}
+html[data-embedded] .cabecalho h1 {
+  font-size: 22px;
+  font-weight: 600;
+  font-stretch: 88%;
+}
+html[data-embedded] .botao:not(.texto, .link, .primario) {
+  border-radius: 9px;
+  background: var(--painel-2);
+}
+html[data-embedded] .barra {
+  height: 8px;
+  border-radius: 999px;
+}
+html[data-embedded] .vel .trilho {
+  height: 8px;
+}
+html[data-embedded] .fabricante {
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+:root[data-embedded][data-theme="dark"] .fabricante.amd {
+  color: #ff8080;
+}
+:root[data-embedded][data-theme="dark"] .fabricante.nvidia {
+  color: #9bd84a;
+}
+:root[data-embedded][data-theme="dark"] .fabricante.intel {
+  color: #6bb6ff;
 }
 
 /* Window chrome, listening address, and application updates belong to the OpenMesh shell. */

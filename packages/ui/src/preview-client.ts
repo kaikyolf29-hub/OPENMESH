@@ -144,28 +144,36 @@ export function previewClient(): DesktopClient {
     license: "active",
     noTraining: false,
   };
+  // Sizes and fit follow the Ignis catalog on an 8 GB GPU.
+  const text = (
+    id: string,
+    name: string,
+    sizeBytes: number,
+    vramMb: number,
+    rest: Partial<CatalogModel> = {},
+  ): CatalogModel => ({
+    id,
+    name,
+    source: "catalog",
+    installed: false,
+    modality: "text",
+    format: "GGUF",
+    quantization: "Q4_K_M",
+    license: "Apache 2.0",
+    commercialUse: true,
+    sizeBytes,
+    vramMb,
+    fit: "gpu",
+    ...rest,
+  });
   const catalog: CatalogModel[] = [
-    {
-      id: "qwen3-4b",
-      name: "Qwen3 4B",
-      source: "catalog",
-      installed: true,
-      modality: "text",
-      format: "GGUF",
-      loaded: true,
-      license: "Apache-2.0",
-      commercialUse: true,
-    },
-    {
-      id: "qwen3-8b",
-      name: "Qwen3 8B",
-      source: "catalog",
-      installed: false,
-      modality: "text",
-      format: "GGUF",
-      license: "Apache-2.0",
-      commercialUse: true,
-    },
+    text("qwen3-4b", "Qwen3 4B", 2_497_280_256, 3400, { installed: true, loaded: true }),
+    text("qwen3-8b", "Qwen3 8B", 5_027_783_488, 5900, { fit: "partial" }),
+    text("gemma3-4b", "Gemma 3 4B", 2_489_757_856, 3300, { license: "Gemma" }),
+    text("phi4-mini", "Phi-4 mini", 2_491_874_272, 3500, { license: "MIT" }),
+    text("qwen2.5-coder-1.5b", "Qwen2.5 Coder 1.5B", 1_646_573_056, 2100, { quantization: "Q8_0" }),
+    text("gpt-oss-20b", "gpt-oss 20B", 12_109_566_624, 13_200, { quantization: "MXFP4", fit: "none" }),
+    text("qwen3-vl-4b", "Qwen3-VL 4B", 2_497_281_664, 3900, { modality: "vision" }),
     {
       id: "omnivoice",
       name: "OmniVoice",
@@ -178,13 +186,25 @@ export function previewClient(): DesktopClient {
     },
     {
       id: "Qwen/Qwen3-4B-GGUF",
-      name: "Qwen3 4B GGUF",
+      name: "Qwen/Qwen3-4B-GGUF",
       source: "hf",
       installed: false,
       license: "Apache-2.0",
       commercialUse: true,
+      downloads: 184_220,
     },
-    { id: "ollama/qwen3:4b", name: "Qwen3 4B", source: "local", installed: false },
+    text("hy-mt1.5-1.8b", "HY-MT1.5-1.8B", 1_133_080_512, 1700, {
+      source: "local",
+      installed: true,
+      benchmark: { engine: "Vulkan", tokensPerSecond: 61.2 },
+    }),
+    {
+      id: "ollama/llama3.2:3b",
+      name: "llama3.2:3b",
+      source: "local",
+      installed: false,
+      sizeBytes: 2_019_393_189,
+    },
   ];
   let budgets: BudgetState[] = [
     {
@@ -253,7 +273,8 @@ export function previewClient(): DesktopClient {
     list_catalog({ source, search }) {
       return catalog.filter(
         (item) =>
-          item.source === source && (item.name + item.id).toLowerCase().includes(search.toLowerCase()),
+          (item.source === source || (source === "local" && item.installed)) &&
+          (item.name + item.id).toLowerCase().includes(search.toLowerCase()),
       );
     },
     install_model({ id, source }) {
@@ -283,6 +304,7 @@ export function previewClient(): DesktopClient {
           id: item.id,
           name: item.name,
           kind: item.modality === "speech" ? "speech" : "chat",
+          ...(item.loaded && { state: "loaded" as const }),
         }));
     },
     publish_models({ models, allLocal }) {

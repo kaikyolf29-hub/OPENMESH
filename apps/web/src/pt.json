@@ -139,8 +139,6 @@
   "accountFailed": "Não foi possível carregar a conta. Verifique sua conexão e tente novamente.",
   "signOutFailed": "Não foi possível sair. Verifique a conexão e tente sair de novo.",
   "demo": {
-    "title": "OpenMesh Desktop 0.3.3 · Demonstração",
-    "alt": "Tela Conectar com o Qwen3 4B selecionado e a opção de autorizar todos os modelos locais desmarcada.",
-    "caption": "Escolha um modelo ou autorize todos os locais, inclusive os que instalar depois. Serviços externos exigem seleção individual."
+    "title": "OpenMesh Desktop · Demonstração com dados de exemplo"
   }
 }

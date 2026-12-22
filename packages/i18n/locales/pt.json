@@ -207,19 +207,31 @@
       "usedOf": "{amount} de {limit} consumidos"
     },
     "catalog": {
+      "back": "Voltar aos resultados",
       "benchmark": "Testar velocidade",
       "benchmarkResult": "{engine} · {rate} tokens/s",
       "benchmarking": "Testando velocidade…",
       "cancelDownload": "Cancelar download",
       "commercial": "Só uso comercial",
       "downloadRequested": "Download solicitado",
+      "downloads": "{count} downloads",
       "empty": "Nenhum modelo corresponde aos filtros.",
+      "fit": {
+        "cpu": "Roda no processador",
+        "gpu": "Cabe na sua placa",
+        "loaded": "Na memória agora",
+        "none": "Não cabe neste computador",
+        "partial": "Divide entre placa e processador"
+      },
+      "found": "Encontrados no computador",
       "hf": "Hugging Face",
+      "hfStart": "Busque pelo nome ou cole o link de um repositório para ver os arquivos.",
       "installed": "Instalado",
       "loadModel": "Carregar modelo",
       "loaded": "Carregado",
       "loadingModel": "Carregando modelo…",
       "local": "Neste computador",
+      "localEmpty": "Nenhum modelo aqui ainda. Baixe um no Catálogo Ignis ou no Hugging Face.",
       "modality": {
         "embeddings": "Embeddings",
         "image": "Imagem",
@@ -229,13 +241,18 @@
         "vision": "Texto e visão"
       },
       "modelSearch": "Busque modelos ou cole a URL de um repositório do Hugging Face",
+      "nameSearch": "Busque modelos pelo nome",
       "noTraining": "Só provedores que não treinam com meus dados",
       "noTrainingHint": "Ligado, os pedidos pulam todo provedor que treina com seus dados ou não informa.",
       "notCommercial": "Uso não comercial",
+      "progress": "{done} de {total}",
+      "search": "Buscar",
       "selectFile": "Ver arquivos",
       "source": "Catálogo Ignis",
+      "sources": "Onde procurar",
       "terms": "Termos do provedor",
-      "unknownLicense": "Licença indisponível"
+      "unknownLicense": "Licença indisponível",
+      "vramFree": "{free} livres de {total}"
     },
     "common": {
       "cancelled": "Cancelado",
@@ -253,6 +270,17 @@
     "connect": {
       "anthropic": "SDK da Anthropic",
       "anthropicUrl": "URL base da Anthropic",
+      "api": "API",
+      "apis": {
+        "models": {
+          "body": "Sirva os modelos que você escolher, cada chave com a sua lista.",
+          "title": "Modelos deste computador"
+        },
+        "router": {
+          "body": "O OpenMesh escolhe quem responde, aqui ou na nuvem.",
+          "title": "Mesh Go e Mesh Pro"
+        }
+      },
       "claude": "Claude Code",
       "client": "Cliente",
       "copied": "Copiado",
@@ -266,7 +294,10 @@
       "keyOnce": "Copie a chave antes de sair desta tela. O OpenMesh a mostra uma vez.",
       "openai": "SDK da OpenAI",
       "openaiUrl": "URL base da OpenAI",
-      "samplePrompt": "Olá"
+      "samplePrompt": "Olá",
+      "stepAddress": "Use este endereço",
+      "stepApp": "Configure seu app",
+      "stepKey": "Crie uma chave"
     },
     "engine": {
       "cpu": "CPU",
@@ -355,7 +386,21 @@
       "port": "Porta",
       "provider": "Provedor real",
       "realModel": "Modelo real",
-      "route": "Modelo virtual"
+      "route": "Modelo virtual",
+      "start": {
+        "catalog": {
+          "body": "Escolha um que caiba na sua placa.",
+          "title": "Baixe um modelo"
+        },
+        "connect": {
+          "body": "Copie o endereço e uma chave.",
+          "title": "Conecte seu app"
+        },
+        "providers": {
+          "body": "Use modelos grátis ou pagos da nuvem.",
+          "title": "Adicione um provedor"
+        }
+      }
     },
     "profile": {
       "add": "Adicionar modelo",
@@ -409,8 +454,10 @@
     "publish": {
       "accelerator_unavailable": "Acelerador indisponível",
       "action": "Publicar API",
+      "active": "API publicada",
       "address": "Endereço IPv4 privado deste computador",
       "allLocal": "Todos os modelos locais executáveis, inclusive os que eu instalar depois",
+      "allLocalShort": "Todos os modelos locais",
       "clientClaude": "Claude Code",
       "clientCodex": "Codex",
       "clientOpenai": "OpenAI SDK",
@@ -420,6 +467,7 @@
       "dependency_unavailable": "Verifique o executor e suas dependências",
       "download": "Baixar {name}",
       "empty": "Instale um modelo no catálogo para publicar a API.",
+      "endpoint": "Endereço",
       "engineError": "O motor de modelos locais está indisponível.",
       "engine_paused": "Motor pausado",
       "engine_unavailable": "Motor ausente",
@@ -429,6 +477,8 @@
       "generate": "Criar chave de publicação",
       "grants": "APIs publicadas",
       "help": "Escolha os modelos instalados que esta chave poderá listar e executar.",
+      "key": "Chave",
+      "keyEnding": "Conexão {end}",
       "license_restricted": "Restrição de licença",
       "listening": "Escutando em",
       "loaded": "Em uso",
@@ -441,11 +491,13 @@
       "offline": "Desconectado em",
       "paid": "Serviço pago · preço desconhecido",
       "port": "Porta de publicação",
+      "ready": "Sua API está pronta",
       "refresh": "Atualizar modelos",
       "remote": "Permitir acesso a todas as publicações pela minha rede privada ou VPN",
       "title": "Publicar modelos locais",
       "unavailable": "O catálogo do Ignis está indisponível.",
-      "unavailableModel": "Indisponível"
+      "unavailableModel": "Indisponível",
+      "view": "Ver API"
     },
     "studio": {
       "account": "Conta da fal.ai",
@@ -734,6 +786,11 @@
         "support": "Suporte"
       },
       "gallery": {
+        "catalog": {
+          "alt": "Tela Catálogo com cartões de modelos que mostram quanto da placa de vídeo cada um ocupa.",
+          "caption": "Veja quais modelos cabem na sua placa antes de baixar.",
+          "label": "Catálogo"
+        },
         "contract": "Baixar contrato da API (OpenAPI JSON)",
         "expand": "Ampliar captura",
         "hardware": {
@@ -741,14 +798,13 @@
           "caption": "O Ignis mostra a memória total e a memória livre da placa.",
           "label": "Hardware"
         },
-        "platform": "OpenMesh Desktop · Windows",
         "providers": {
           "alt": "Tela Provedores com seleção de serviço, campo de chave e opções avançadas recolhidas.",
           "caption": "Escolha o serviço e cole sua chave. As opções avançadas ficam recolhidas.",
           "label": "Provedores"
         },
         "publication": {
-          "alt": "Tela Conectar com o Qwen3 local disponível para publicação.",
+          "alt": "Tela Conectar com um modelo local selecionado para publicar e outro disponível.",
           "caption": "Escolha os modelos instalados que cada chave pode usar.",
           "label": "Publicar API"
         },

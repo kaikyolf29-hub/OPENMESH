@@ -46,9 +46,9 @@ describe("landing page", () => {
     },
   );
 
-  it.each(["en", "pt"] as const)("links the native capture and API contract in %s", async (locale) => {
+  it.each(["en", "pt"] as const)("links the Desktop screens and API contract in %s", async (locale) => {
     const html = await render(locale);
-    expect(html).toContain(`/desktop/hardware.${locale}.png`);
+    expect(html).toContain(`/desktop/catalog.${locale}.png`);
     expect(html).toContain('href="/openmesh-provider.json"');
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(2);
   });
