@@ -139,8 +139,6 @@
   "accountFailed": "Could not load your account. Check your connection and try again.",
   "signOutFailed": "Could not sign out. Check your connection and try signing out again.",
   "demo": {
-    "title": "OpenMesh Desktop 0.3.3 · Demo",
-    "alt": "Connect screen with Qwen3 4B selected and the option for all local models unchecked.",
-    "caption": "Choose a model or allow all local models, including future installations. External services require individual selection."
+    "title": "OpenMesh Desktop · Demo with sample data"
   }
 }

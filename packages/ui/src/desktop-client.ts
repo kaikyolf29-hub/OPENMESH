@@ -188,6 +188,12 @@ export interface CatalogModel {
   modality?: "text" | "vision" | "embeddings" | "speech" | "transcription" | "image";
   loaded?: boolean;
   benchmark?: { engine: string; tokensPerSecond: number };
+  sizeBytes?: number;
+  /** Where the engine expects the model to run on this computer, and the GPU memory it takes. */
+  fit?: "gpu" | "partial" | "cpu" | "none";
+  vramMb?: number;
+  /** Hugging Face popularity. */
+  downloads?: number;
 }
 
 export interface UsageReport {

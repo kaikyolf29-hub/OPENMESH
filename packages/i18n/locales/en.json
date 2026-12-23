@@ -207,19 +207,31 @@
       "usedOf": "{amount} of {limit} used"
     },
     "catalog": {
+      "back": "Back to results",
       "benchmark": "Test speed",
       "benchmarkResult": "{engine} · {rate} tokens/s",
       "benchmarking": "Testing speed…",
       "cancelDownload": "Cancel download",
       "commercial": "Commercial use only",
       "downloadRequested": "Download requested",
+      "downloads": "{count} downloads",
       "empty": "No models match these filters.",
+      "fit": {
+        "cpu": "Runs on the processor",
+        "gpu": "Fits on your GPU",
+        "loaded": "In memory now",
+        "none": "Too large for this computer",
+        "partial": "Split between GPU and processor"
+      },
+      "found": "Found on this computer",
       "hf": "Hugging Face",
+      "hfStart": "Search by name or paste a repository link to see its files.",
       "installed": "Installed",
       "loadModel": "Load model",
       "loaded": "Loaded",
       "loadingModel": "Loading model…",
       "local": "On this computer",
+      "localEmpty": "No models here yet. Download one from the Ignis catalog or Hugging Face.",
       "modality": {
         "embeddings": "Embeddings",
         "image": "Image",
@@ -229,13 +241,18 @@
         "vision": "Text and vision"
       },
       "modelSearch": "Search models or paste a Hugging Face repository URL",
+      "nameSearch": "Search models by name",
       "noTraining": "Only providers that do not train on my data",
       "noTrainingHint": "When on, requests skip every provider that trains on your data or does not say.",
       "notCommercial": "Noncommercial use",
+      "progress": "{done} of {total}",
+      "search": "Search",
       "selectFile": "View files",
       "source": "Ignis catalog",
+      "sources": "Where to look",
       "terms": "Provider terms",
-      "unknownLicense": "License unavailable"
+      "unknownLicense": "License unavailable",
+      "vramFree": "{free} free of {total}"
     },
     "common": {
       "cancelled": "Cancelled",
@@ -253,6 +270,17 @@
     "connect": {
       "anthropic": "Anthropic SDK",
       "anthropicUrl": "Anthropic base URL",
+      "api": "API",
+      "apis": {
+        "models": {
+          "body": "Serve the models you choose, each key with its own list.",
+          "title": "Models on this computer"
+        },
+        "router": {
+          "body": "OpenMesh picks who answers, on this computer or in the cloud.",
+          "title": "Mesh Go and Mesh Pro"
+        }
+      },
       "claude": "Claude Code",
       "client": "Client",
       "copied": "Copied",
@@ -266,7 +294,10 @@
       "keyOnce": "Copy this key before leaving. OpenMesh shows it once.",
       "openai": "OpenAI SDK",
       "openaiUrl": "OpenAI base URL",
-      "samplePrompt": "Hello"
+      "samplePrompt": "Hello",
+      "stepAddress": "Use this address",
+      "stepApp": "Set up your app",
+      "stepKey": "Create a key"
     },
     "engine": {
       "cpu": "CPU",
@@ -355,7 +386,21 @@
       "port": "Port",
       "provider": "Real provider",
       "realModel": "Real model",
-      "route": "Virtual model"
+      "route": "Virtual model",
+      "start": {
+        "catalog": {
+          "body": "Pick one that fits your GPU.",
+          "title": "Download a model"
+        },
+        "connect": {
+          "body": "Copy the address and a key.",
+          "title": "Connect your app"
+        },
+        "providers": {
+          "body": "Use free or paid cloud models.",
+          "title": "Add a provider"
+        }
+      }
     },
     "profile": {
       "add": "Add model",
@@ -409,8 +454,10 @@
     "publish": {
       "accelerator_unavailable": "Accelerator unavailable",
       "action": "Publish API",
+      "active": "API published",
       "address": "Private IPv4 address of this computer",
       "allLocal": "All runnable local models, including future installations",
+      "allLocalShort": "All local models",
       "clientClaude": "Claude Code",
       "clientCodex": "Codex",
       "clientOpenai": "OpenAI SDK",
@@ -420,6 +467,7 @@
       "dependency_unavailable": "Check the executor and its dependencies",
       "download": "Download {name}",
       "empty": "Install a model in the catalog to publish it.",
+      "endpoint": "Address",
       "engineError": "The local model engine is unavailable.",
       "engine_paused": "Engine paused",
       "engine_unavailable": "Engine unavailable",
@@ -429,6 +477,8 @@
       "generate": "Create publication key",
       "grants": "Published APIs",
       "help": "Choose the installed models this key can list and run.",
+      "key": "Key",
+      "keyEnding": "Connection {end}",
       "license_restricted": "License restriction",
       "listening": "Listening at",
       "loaded": "Loaded",
@@ -441,11 +491,13 @@
       "offline": "Offline at",
       "paid": "Paid service · unknown price",
       "port": "Publication port",
+      "ready": "Your API is ready",
       "refresh": "Refresh models",
       "remote": "Allow access to all publications from my private network or VPN",
       "title": "Publish local models",
       "unavailable": "The Ignis catalog is unavailable.",
-      "unavailableModel": "Unavailable"
+      "unavailableModel": "Unavailable",
+      "view": "View API"
     },
     "studio": {
       "account": "fal.ai account",
@@ -734,6 +786,11 @@
         "support": "Support"
       },
       "gallery": {
+        "catalog": {
+          "alt": "The Catalog screen with model cards showing how much GPU memory each one takes.",
+          "caption": "See which models fit your GPU before downloading.",
+          "label": "Catalog"
+        },
         "contract": "Download the API contract (OpenAPI JSON)",
         "expand": "View full size",
         "hardware": {
@@ -741,14 +798,13 @@
           "caption": "Ignis shows total and available GPU memory.",
           "label": "Hardware"
         },
-        "platform": "OpenMesh Desktop · Windows",
         "providers": {
           "alt": "Provider setup with a service selector, an API key field and collapsed advanced settings.",
           "caption": "Choose the service and enter your API key. Advanced settings stay folded away.",
           "label": "Providers"
         },
         "publication": {
-          "alt": "The Connect screen with a local Qwen3 model available to publish.",
+          "alt": "The Connect screen with one local model selected to publish and another available.",
           "caption": "Choose which installed models each key can use.",
           "label": "Publish API"
         },

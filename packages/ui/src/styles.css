@@ -9,23 +9,28 @@
   color-scheme: dark;
   --font: "Instrument Sans Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
-  --canvas: #121316;
-  --surface: #17181c;
-  --raised: #1f2025;
-  --field: #141518;
-  --line: #26282d;
-  --line-strong: #363940;
-  --text: #ececee;
-  --muted: #8f929b;
-  --faint: #5f626b;
-  --invert: #ececee;
-  --invert-text: #121316;
+  --canvas: #0b0c0e;
+  --page: #121316;
+  --surface: #191a1f;
+  --raised: #24262c;
+  --field: #0e0f12;
+  --line: #272930;
+  --line-strong: #3a3d46;
+  --text: #f3f3f5;
+  --muted: #a0a3ad;
+  --faint: #72757f;
+  --invert: #f3f3f5;
+  --invert-text: #0e0f12;
   --ring: rgb(236 236 238 / 0.2);
   --chart: #ececee;
   --knob: #ececee;
   --live: #4cc38a;
   --limited: #e5ac4a;
   --offline: #f16a75;
+  --hot: #ff9650;
+  --glyph-ink: 0.82 0.12;
+  --glyph-fill: 0.3 0.055;
+  --shine: rgb(255 255 255 / 0.045);
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238f929b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
   font-family: var(--font);
   color: var(--text);
@@ -34,9 +39,10 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --canvas: #f7f7f8;
+  --canvas: #f1f1f3;
+  --page: #fafafb;
   --surface: #ffffff;
-  --raised: #efeff1;
+  --raised: #ececef;
   --field: #ffffff;
   --line: #e5e5e8;
   --line-strong: #d1d1d6;
@@ -51,11 +57,16 @@
   --live: #1d9a5b;
   --limited: #b06a00;
   --offline: #d1343f;
+  --hot: #b5410c;
+  --glyph-ink: 0.46 0.14;
+  --glyph-fill: 0.93 0.04;
+  --shine: transparent;
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%236a6b74' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
 }
 
 * {
   box-sizing: border-box;
+  scrollbar-color: var(--line-strong) transparent;
 }
 body {
   margin: 0;
@@ -85,10 +96,10 @@ button {
   gap: 7px;
   min-height: 34px;
   padding: 0 13px;
-  background: var(--surface);
+  background: var(--raised);
   border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  font-weight: 520;
+  border-radius: 9px;
+  font-weight: 540;
   cursor: pointer;
   transition:
     background-color 0.12s,
@@ -96,14 +107,17 @@ button {
     color 0.12s;
 }
 button:hover {
-  background: var(--raised);
+  border-color: var(--faint);
+}
+button:active:not(:disabled) {
+  transform: translateY(0.5px);
 }
 button:disabled {
   cursor: default;
   opacity: 0.45;
 }
 button:disabled:hover {
-  background: var(--surface);
+  border-color: var(--line-strong);
 }
 .mesh-primary {
   color: var(--invert-text);
@@ -124,6 +138,8 @@ button:disabled:hover {
   border-color: transparent;
 }
 .mesh-icon-button:hover {
+  background: var(--raised);
+  border-color: transparent;
   color: var(--text);
 }
 .mesh-icon-button:disabled:hover {
@@ -329,14 +345,14 @@ figure {
   margin: 0;
 }
 h1 {
-  font-size: 24px;
+  font-size: 30px;
   font-weight: 600;
-  font-stretch: 92%;
-  letter-spacing: -0.022em;
+  font-stretch: 86%;
+  letter-spacing: -0.028em;
   line-height: 1.2;
 }
 h2 {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.008em;
 }
@@ -372,18 +388,17 @@ ul {
 
 /* Shell */
 .mesh-shell {
-  min-height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   display: grid;
   grid-template-columns: 236px minmax(0, 1fr);
 }
 .mesh-sidebar {
-  position: sticky;
-  top: 0;
-  height: 100vh;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   padding: 18px 12px 14px;
-  border-right: 1px solid var(--line);
+  overflow: auto;
 }
 .mesh-brand {
   display: flex;
@@ -413,13 +428,20 @@ ul {
   color: var(--muted);
   font-weight: 500;
 }
+.mesh-nav button[data-starts="true"] {
+  margin-top: 14px;
+}
 .mesh-nav button:hover {
-  background: var(--raised);
+  background: color-mix(in srgb, var(--raised) 55%, transparent);
+  border-color: transparent;
   color: var(--text);
 }
 .mesh-nav button[aria-current="page"] {
   background: var(--raised);
   color: var(--text);
+}
+.mesh-nav button[aria-current="page"] svg {
+  color: var(--hot);
 }
 .mesh-nav svg {
   width: 17px;
@@ -479,21 +501,43 @@ ul {
   background: var(--offline);
 }
 
+/* The page is a sheet laid on the window, so the navigation reads as part of the frame. */
 .mesh-main {
   min-width: 0;
+  min-height: 0;
+  margin: 8px 8px 8px 0;
+  overflow: auto;
+  background: var(--page);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.mesh-content.is-full {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 16px 0 0;
+}
+.is-full .mesh-page-head {
+  justify-content: space-between;
+  margin: 0;
+  padding: 0 22px 14px;
+}
+.is-full .mesh-view {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
 }
 .mesh-ignis-panel {
   display: block;
   width: 100%;
-  height: clamp(420px, calc(100dvh - 155px), 900px);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--canvas);
+  height: 100%;
+  border: 0;
 }
 .mesh-content {
-  width: min(100%, 1080px);
+  width: min(100%, 1120px);
   margin-inline: auto;
-  padding: 34px clamp(16px, 4vw, 44px) 64px;
+  padding: 30px clamp(16px, 4vw, 44px) 64px;
 }
 .mesh-page-head {
   display: flex;
@@ -579,7 +623,8 @@ ul {
   padding: 20px 22px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 var(--shine);
 }
 .mesh-panel > button {
   justify-self: start;
@@ -591,8 +636,8 @@ ul {
   margin: 4px -22px -20px;
   padding: 12px 22px;
   border-top: 1px solid var(--line);
-  border-radius: 0 0 12px 12px;
-  background: color-mix(in srgb, var(--raised) 45%, var(--surface));
+  border-radius: 0 0 16px 16px;
+  background: color-mix(in srgb, var(--page) 55%, var(--surface));
 }
 .mesh-subhead {
   padding-top: 18px;
@@ -626,21 +671,20 @@ ul {
 /* Overview: the route is the page's one large element. */
 .mesh-route {
   display: grid;
-  gap: 22px;
-  padding: 4px 0 34px;
-  margin-bottom: 18px;
-  border-bottom: 1px solid var(--line);
+  gap: 26px;
+  padding: 24px 28px 30px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background:
+    radial-gradient(var(--line) 1px, transparent 1px) 0 0 / 20px 20px,
+    var(--surface);
+  box-shadow: inset 0 1px 0 var(--shine);
 }
 .mesh-route-empty {
-  grid-template-columns: auto 1fr;
-  align-items: baseline;
-  column-gap: 12px;
-  padding: 0 0 16px;
-  margin-bottom: 0;
+  gap: 10px;
 }
-.mesh-route-empty p {
-  margin: 0;
-  color: var(--muted);
+.mesh-route-empty .mesh-choices {
+  margin-top: 8px;
 }
 .mesh-route-label {
   color: var(--muted);
@@ -677,14 +721,14 @@ ul {
   text-align: right;
 }
 .mesh-route-real strong {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   font-size: clamp(20px, 2.6vw, 26px);
   font-weight: 560;
   letter-spacing: -0.02em;
   line-height: 1.15;
   overflow-wrap: anywhere;
-}
-.mesh-route-real small {
-  color: var(--muted);
 }
 .mesh-route-link {
   position: relative;
@@ -706,7 +750,7 @@ ul {
   width: 7px;
   height: 7px;
   border: 1px solid var(--line-strong);
-  background: var(--canvas);
+  background: var(--surface);
 }
 .mesh-route-link::after {
   right: 0;
@@ -724,11 +768,8 @@ ul {
 }
 .mesh-overview-grid {
   display: grid;
-  grid-template-columns: 1.45fr 1fr;
+  grid-template-columns: 1fr 1fr;
   gap: 16px;
-}
-.mesh-endpoint code {
-  font-size: 14.5px;
 }
 .mesh-endpoint .mesh-status {
   font-size: 14px;
@@ -897,7 +938,8 @@ ul {
   font-size: 13px;
 }
 
-meter {
+meter,
+progress {
   appearance: none;
   display: block;
   width: 100%;
@@ -918,6 +960,13 @@ meter::-webkit-meter-suboptimum-value,
 meter::-webkit-meter-even-less-good-value {
   border-radius: 999px;
   background: var(--chart);
+}
+progress::-webkit-progress-bar {
+  background: var(--raised);
+}
+progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--hot);
 }
 meter::-moz-meter-bar {
   border-radius: 999px;
@@ -985,76 +1034,6 @@ meter::-moz-meter-bar {
   gap: 0;
 }
 
-/* Connect */
-.mesh-segmented {
-  display: flex;
-  margin: 0;
-  border: 0;
-  min-inline-size: 0;
-  flex-wrap: wrap;
-  gap: 2px;
-  width: fit-content;
-  max-width: 100%;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--raised);
-}
-.mesh-segmented button {
-  min-height: 30px;
-  padding: 0 12px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--muted);
-  font-weight: 500;
-}
-.mesh-segmented button:hover {
-  background: transparent;
-  color: var(--text);
-}
-.mesh-segmented button[aria-pressed="true"] {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
-}
-.mesh-codeblock {
-  position: relative;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--field);
-  overflow: hidden;
-}
-.mesh-copy {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  min-height: 28px;
-  padding: 0 10px;
-  border-color: transparent;
-  background: var(--field);
-  color: var(--muted);
-  font-size: 13px;
-}
-.mesh-copy:hover {
-  background: var(--raised);
-  color: var(--text);
-}
-.mesh-code {
-  margin: 0;
-  padding: 16px 96px 16px 16px;
-  overflow: auto;
-  font-size: 13.5px;
-  line-height: 1.65;
-}
-.mesh-key {
-  display: grid;
-  gap: 10px;
-  margin: 0;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--field);
-}
-
 /* Engine */
 .mesh-meter-grid {
   display: grid;
@@ -1100,15 +1079,21 @@ meter::-moz-meter-bar {
     display: flex;
     flex-direction: column;
   }
+  .mesh-main {
+    flex: 1;
+    margin: 0;
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+  .mesh-nav button[data-starts="true"] {
+    margin-top: 0;
+  }
   .mesh-sidebar {
-    position: static;
-    height: auto;
+    flex-shrink: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 10px 8px;
     padding: 12px 16px 10px;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
   }
   .mesh-brand {
     padding: 0;
@@ -1219,9 +1204,6 @@ meter::-moz-meter-bar {
 /* A Windows caption that shares the theme of the native dashboard. */
 .mesh-framed {
   --caption-height: 36px;
-  min-height: 0;
-  height: 100dvh;
-  overflow: hidden;
   grid-template-rows: var(--caption-height) minmax(0, 1fr);
 }
 .mesh-titlebar {
@@ -1236,7 +1218,6 @@ meter::-moz-meter-bar {
   height: var(--caption-height);
   color: var(--text);
   background: var(--canvas);
-  border-bottom: 1px solid var(--line);
   user-select: none;
 }
 .mesh-titlebar-brand {
@@ -1278,15 +1259,10 @@ meter::-moz-meter-bar {
 }
 .mesh-framed .mesh-main {
   flex: 1;
-  min-height: 0;
-  overflow: auto;
+  margin-top: 0;
 }
 .mesh-framed .mesh-sidebar {
-  position: static;
-  flex-shrink: 0;
-  min-height: 0;
-  height: auto;
-  overflow: auto;
+  padding-top: 6px;
 }
 .mesh-engine-head {
   display: flex;
@@ -1295,6 +1271,7 @@ meter::-moz-meter-bar {
   flex-wrap: wrap;
 }
 .mesh-engine-icon {
+  color: var(--hot);
   display: grid;
   place-items: center;
   width: 38px;
@@ -1343,10 +1320,6 @@ meter::-moz-meter-bar {
   flex-wrap: wrap;
   gap: 10px;
 }
-.mesh-provider-line small {
-  display: block;
-  color: var(--muted);
-}
 .mesh-provider-advanced {
   margin: 12px 0;
   color: var(--muted);
@@ -1357,27 +1330,6 @@ meter::-moz-meter-bar {
 }
 .mesh-provider-advanced[open] > summary {
   margin-bottom: 12px;
-}
-
-.mesh-publish-selection {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 0.5rem;
-}
-.mesh-publish-selection label {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  overflow-wrap: anywhere;
-}
-.mesh-publish-selection input {
-  width: auto;
-  min-height: auto;
-}
-.mesh-publish-selection code {
-  opacity: 0.72;
 }
 
 .mesh-studio-connect {
@@ -1414,4 +1366,629 @@ meter::-moz-meter-bar {
   max-width: 100%;
   overflow-wrap: anywhere;
   user-select: all;
+}
+
+/* Identity: a mesh drawn from the name of a model or provider (parts.tsx). */
+.mesh-glyph {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  color: oklch(var(--glyph-ink) var(--hue));
+  background: oklch(var(--glyph-fill) var(--hue));
+}
+.mesh-glyph svg {
+  width: 28px;
+  height: 28px;
+}
+.mesh-glyph path {
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  opacity: 0.5;
+}
+.mesh-glyph circle {
+  fill: currentColor;
+}
+.mesh-glyph.is-small {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+.mesh-glyph.is-small svg {
+  width: 20px;
+  height: 20px;
+}
+.mesh-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.mesh-tags .is-warning,
+.mesh-warning {
+  color: var(--limited);
+}
+.mesh-hot {
+  color: var(--hot);
+}
+.mesh-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 540;
+  white-space: nowrap;
+}
+.mesh-badge::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.mesh-badge.is-hot {
+  color: var(--hot);
+}
+.mesh-badge.is-live {
+  color: var(--live);
+}
+.mesh-badge:is(.is-hot, .is-live)::before {
+  background: currentColor;
+}
+.mesh-empty {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 44px 24px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 16px;
+  color: var(--muted);
+  text-align: center;
+  text-wrap: balance;
+}
+.mesh-danger {
+  color: var(--offline);
+  background: transparent;
+  border-color: transparent;
+}
+.mesh-danger:hover {
+  background: color-mix(in srgb, var(--offline) 12%, transparent);
+  border-color: transparent;
+}
+
+/* Catalog */
+.mesh-catalog-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+.mesh-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.mesh-search > svg {
+  position: absolute;
+  left: 16px;
+  color: var(--faint);
+  pointer-events: none;
+}
+.mesh-search input {
+  flex: 1;
+  min-height: 48px;
+  padding: 0 110px 0 46px;
+  border-radius: 14px;
+  font-size: 15px;
+}
+.mesh-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.mesh-search button {
+  position: absolute;
+  right: 7px;
+}
+.mesh-hardware {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.mesh-hardware strong {
+  color: var(--text);
+  font-weight: 560;
+}
+.mesh-hardware meter {
+  flex: 1 1 120px;
+}
+.mesh-back {
+  justify-self: start;
+}
+.mesh-list-title {
+  margin-top: 10px;
+}
+.mesh-models {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mesh-model {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr auto;
+  align-items: start;
+  gap: 16px 14px;
+  min-width: 0;
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 var(--shine);
+}
+.mesh-model[data-loaded="true"] {
+  border-color: color-mix(in srgb, var(--hot) 45%, var(--line));
+}
+.mesh-model h3 {
+  font-size: 16px;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.mesh-model-title {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.mesh-model-state {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+.mesh-fit {
+  display: grid;
+  gap: 8px;
+  grid-column: 1 / -1;
+  align-self: end;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.mesh-fit > div:last-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.mesh-fit strong {
+  color: var(--text);
+  font-weight: 560;
+}
+/* Same scale on every card: the whole track is the GPU memory, the first part is already taken. */
+.mesh-fit-bar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--raised);
+}
+.mesh-fit-bar i {
+  flex-shrink: 0;
+  background: var(--faint);
+}
+.mesh-fit-bar b {
+  background: var(--live);
+}
+.mesh-fit:is([data-fit="partial"], [data-fit="cpu"]) b {
+  background: var(--limited);
+}
+.mesh-model[data-loaded="true"] .mesh-fit b {
+  background: var(--hot);
+}
+.mesh-fit[data-fit="none"] b {
+  background: var(--offline);
+}
+.mesh-model-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  grid-column: 1 / -1;
+  grid-row: 3;
+}
+.mesh-models:not(.is-list) .mesh-model-actions > button:only-child {
+  flex: 1;
+}
+.mesh-models.is-list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.is-list .mesh-model {
+  grid-template-rows: auto;
+  align-items: center;
+}
+.is-list .mesh-model-actions {
+  grid-column: 3;
+  grid-row: 1;
+  justify-content: flex-end;
+}
+.is-list .mesh-model:has(.mesh-model-state) .mesh-model-actions {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  justify-content: flex-start;
+}
+.is-list .mesh-model:has(.mesh-model-state) .mesh-fit {
+  grid-row: 3;
+  grid-column: 2 / -1;
+}
+
+/* Connect */
+.mesh-segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  width: fit-content;
+  max-width: 100%;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--field);
+}
+.mesh-segmented button {
+  min-height: 32px;
+  padding: 0 14px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.mesh-segmented button:hover {
+  color: var(--text);
+}
+.mesh-segmented button[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--text);
+}
+.mesh-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 12px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.mesh-choices button {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 16px 18px;
+  border-color: var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--muted);
+  font-weight: 400;
+  text-align: left;
+}
+.mesh-choices button:hover {
+  border-color: var(--line-strong);
+}
+.mesh-choices strong {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+}
+.mesh-choices .mesh-status {
+  margin-top: 8px;
+}
+.mesh-choices button[aria-pressed="true"] {
+  border-color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--text);
+}
+.mesh-steps {
+  margin: 0;
+  padding: 26px 26px 28px;
+  gap: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.mesh-steps > li {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 1px 0 30px 44px;
+  counter-increment: step;
+}
+.mesh-steps > li:last-child {
+  padding-bottom: 0;
+}
+.mesh-steps > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--raised);
+  font-size: 13px;
+  font-weight: 600;
+}
+.mesh-steps > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 13px;
+  top: 33px;
+  bottom: 6px;
+  width: 1px;
+  background: var(--line-strong);
+}
+.mesh-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  gap: 12px;
+}
+.mesh-copy-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.mesh-copy-field > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 4px 5px 4px 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--field);
+}
+.mesh-copy-field code {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-size: 13.5px;
+  user-select: all;
+}
+.mesh-copy {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.mesh-copy-field .mesh-copy,
+.mesh-codeblock .mesh-copy {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.mesh-copy-field .mesh-copy:hover,
+.mesh-codeblock .mesh-copy:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+.mesh-codeblock {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--field);
+}
+.mesh-codeblock-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 5px 6px 5px 16px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+.mesh-codeblock-bar > span:first-child {
+  flex: 1;
+}
+.mesh-code {
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+.mesh-key {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+.mesh-key .mesh-copy-field {
+  width: 100%;
+}
+.mesh-panel.mesh-key {
+  border-color: color-mix(in srgb, var(--live) 50%, var(--line));
+}
+
+/* Publishing local models */
+.mesh-picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: 10px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.mesh-pick {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--field);
+  color: var(--text);
+  cursor: pointer;
+}
+.mesh-pick:hover {
+  border-color: var(--line-strong);
+}
+.mesh-pick:has(input:checked) {
+  border-color: var(--text);
+}
+.mesh-pick:has(input:disabled) {
+  cursor: default;
+}
+.mesh-pick:has(input:disabled:not(:checked)) .mesh-glyph {
+  opacity: 0.4;
+}
+.mesh-pick:has(input:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.mesh-pick input {
+  appearance: none;
+  order: 1;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: 6px;
+  outline: none;
+}
+.mesh-pick input:checked {
+  border-color: var(--invert);
+  background: var(--invert);
+}
+.mesh-pick input:checked::before {
+  content: "";
+  width: 5px;
+  height: 9px;
+  margin-top: -2px;
+  border: solid var(--invert-text);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.mesh-pick-text {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mesh-pick-text strong {
+  font-size: 14.5px;
+  font-weight: 580;
+}
+.mesh-pick-text code {
+  color: var(--muted);
+}
+.mesh-network {
+  display: grid;
+  gap: 14px;
+}
+.mesh-grants {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mesh-grants li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.mesh-grants li[data-current="true"] {
+  border-color: var(--line-strong);
+  background: var(--field);
+}
+.mesh-glyph-stack {
+  display: flex;
+}
+.mesh-glyph-stack > * + * {
+  margin-left: -8px;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.mesh-grant-name {
+  flex: 1 1 180px;
+  display: grid;
+  overflow-wrap: anywhere;
+}
+.mesh-grant-name strong {
+  font-weight: 580;
+}
+.mesh-grant-name small {
+  color: var(--muted);
+}
+
+/* Providers, Studio and Settings */
+.mesh-provider-name {
+  flex: 1 1 220px;
+  display: grid;
+  gap: 2px;
+}
+.mesh-provider-name strong {
+  font-size: 15px;
+  font-weight: 580;
+}
+.mesh-privacy {
+  display: grid;
+  gap: 6px;
+}
+.mesh-studio-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.mesh-setting {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
+  gap: 10px 32px;
+  padding-block: 24px;
+}
+.mesh-setting > * {
+  grid-column: 2;
+}
+.mesh-setting > h2 {
+  grid-column: 1;
+  grid-row: 1;
+}
+@media (max-width: 860px) {
+  .mesh-setting {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mesh-setting > :is(h2, *) {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
+@media (max-width: 640px) {
+  .is-list .mesh-model-actions,
+  .is-list .mesh-model:has(.mesh-model-state) .mesh-model-actions {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    justify-content: flex-start;
+  }
 }

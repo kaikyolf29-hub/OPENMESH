@@ -1,3 +1,4 @@
+import { Glyph } from "@openmesh/ui";
 import {
   ArrowRightLeft,
   ArrowUpRight,
@@ -225,17 +226,17 @@ const PLAN_ROWS = [
   ["sync", false],
 ] as const;
 const FAQ = ["free", "claudeCode", "keys", "lifetime", "payment", "gpu", "systems", "windows"] as const;
-const DESKTOP_SCREENS = ["hardware", "providers", "publication"] as const;
+const DESKTOP_SCREENS = ["catalog", "publication", "hardware", "providers"] as const;
 
 function DesktopGallery() {
   const { t, i18n } = useTranslation();
-  const [screen, setScreen] = useState<(typeof DESKTOP_SCREENS)[number]>("hardware");
+  const [screen, setScreen] = useState<(typeof DESKTOP_SCREENS)[number]>("catalog");
   const locale = i18n.language.startsWith("pt") ? "pt" : "en";
   const image = `/desktop/${screen}.${locale}.png`;
   return (
     <figure className="site-gallery" id="desktop" aria-label={t("web.landing.gallery.title")}>
       <div className="site-gallery-toolbar">
-        <fieldset aria-label={t("web.landing.gallery.title")} className="site-gallery-controls">
+        <fieldset aria-label={t("web.landing.gallery.title")} className="mesh-segmented">
           {DESKTOP_SCREENS.map((id) => (
             <button type="button" key={id} aria-pressed={id === screen} onClick={() => setScreen(id)}>
               {t(`web.landing.gallery.${id}.label`)}
@@ -247,18 +248,11 @@ function DesktopGallery() {
         </a>
       </div>
       <div className="site-gallery-image">
-        <img
-          width="1150"
-          height="810"
-          src={image}
-          alt={t(screen === "publication" ? "site:demo.alt" : `web.landing.gallery.${screen}.alt`)}
-        />
+        <img width="2300" height="1620" src={image} alt={t(`web.landing.gallery.${screen}.alt`)} />
       </div>
       <figcaption aria-live="polite">
-        <strong>{t(screen === "publication" ? "site:demo.title" : "web.landing.gallery.platform")}</strong>
-        <span>
-          {t(screen === "publication" ? "site:demo.caption" : `web.landing.gallery.${screen}.caption`)}
-        </span>
+        <strong>{t("site:demo.title")}</strong>
+        <span>{t(`web.landing.gallery.${screen}.caption`)}</span>
       </figcaption>
     </figure>
   );
@@ -306,7 +300,10 @@ export function Landing() {
         <p className="mesh-muted">{t("web.landing.providers")}</p>
         <ul>
           {PROVIDERS.map((name) => (
-            <li key={name}>{name}</li>
+            <li key={name}>
+              <Glyph name={name} small />
+              {name}
+            </li>
           ))}
         </ul>
       </section>
@@ -360,6 +357,7 @@ export function Landing() {
           {LINES.map((line) => (
             <article key={line}>
               <div className="site-model-head">
+                <Glyph name={line} />
                 <strong className="site-model-name">{t(`virtualModel.${line}.name`)}</strong>
                 <span className="site-badge">{t(`web.landing.models.${line}.tag`)}</span>
               </div>

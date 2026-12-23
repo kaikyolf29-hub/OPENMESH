@@ -1,4 +1,5 @@
 import { copyFile, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { withPanelConfirm } from "./ignis-confirm.mjs";
@@ -38,7 +39,20 @@ if (english.missing.length > 0) {
 }
 
 // Verify both tracked overlays are present before replacing the generated directory.
-const overlays = await Promise.all(files.map((file) => readFile(join(overlay, file))));
+const overlays = await Promise.all(files.map((file) => readFile(join(overlay, file), "utf8")));
+// The sandboxed panel has an opaque origin and cannot fetch fonts, so the app typeface goes inline.
+const uiPackage = createRequire(new URL("../../../packages/ui/package.json", import.meta.url));
+const font = await readFile(
+  uiPackage.resolve("@fontsource-variable/instrument-sans/files/instrument-sans-latin-wdth-normal.woff2"),
+  "base64",
+);
+overlays[0] = `@font-face {
+  font-family: "Instrument Sans Variable";
+  src: url("data:font/woff2;base64,${font}") format("woff2");
+  font-weight: 400 700;
+  font-stretch: 75% 100%;
+}
+${overlays[0]}`;
 await mkdir(publicDir, { recursive: true });
 await rm(output, { recursive: true, force: true });
 await cp(ui, output, { recursive: true });

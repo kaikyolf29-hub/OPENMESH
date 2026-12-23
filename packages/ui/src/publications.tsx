@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PageProps } from "./dashboard.js";
 import type { PublicationState, PublishableModel } from "./desktop-client.js";
+import { CodeBlock, CopyButton, CopyField, Glyph, Segmented } from "./parts.js";
 
 type ClientFormat = "openai" | "claude" | "codex";
 const reasons = {
@@ -111,19 +112,25 @@ type Props = PageProps & { initialModel?: string | undefined; publication: Publi
 
 export function Publications({ data, client, act, initialModel, publication }: Props) {
   const { t } = useTranslation();
+  const covers = (g: PublicationState["grants"][number], id: string) =>
+    g.allLocal === true || g.models.includes(id);
+  // A model that already has an API opens on that API; any other one comes selected for a new key.
+  const [existing] = useState(() =>
+    initialModel ? publication.grants.find((g) => covers(g, initialModel)) : undefined,
+  );
   const [models, setModels] = useState<PublishableModel[]>([]);
   const [catalogState, setCatalogState] = useState<"loading" | "ready" | "error">("loading");
   const [reload, setReload] = useState(0);
-  const [selected, setSelected] = useState<string[]>(initialModel ? [initialModel] : []);
+  const [selected, setSelected] = useState<string[]>(initialModel && !existing ? [initialModel] : []);
   const [allLocal, setAllLocal] = useState(false);
   const [secret, setSecret] = useState<{ id: string; key: string; models: string[]; allLocal: boolean }>();
-  const [grantId, setGrantId] = useState("");
-  const [exampleModel, setExampleModel] = useState("");
+  const [grantId, setGrantId] = useState(existing?.id ?? "");
+  const [exampleModel, setExampleModel] = useState(initialModel ?? "");
   const [format, setFormat] = useState<ClientFormat>("openai");
   const [host, setHost] = useState(publication.host);
   const [remote, setRemote] = useState(publication.host !== "127.0.0.1");
   const [port, setPort] = useState(publication.port);
-  const [copied, setCopied] = useState(false);
+  const keyPanel = useRef<HTMLDivElement>(null);
   const base = `http://${publication.host}:${publication.port}`;
   const endpoint = `${base}/v1`;
   const grant = publication.grants.find((g) => g.id === grantId) ?? publication.grants[0];
@@ -135,6 +142,8 @@ export function Publications({ data, client, act, initialModel, publication }: P
   const selection = selected.filter((id) =>
     models.some((m) => m.id === id && !m.reason && (!allLocal || m.billing === "paid")),
   );
+  const nameOf = (id: string) => models.find((m) => m.id === id)?.name ?? id;
+  const live = data.online && publication.listening;
   // biome-ignore lint/correctness/useExhaustiveDependencies: reload the catalog on reconnect or explicit refresh
   useEffect(() => {
     let active = true;
@@ -157,127 +166,90 @@ export function Publications({ data, client, act, initialModel, publication }: P
       active = false;
     };
   }, [client, data.online, reload]);
-  const copy = (value: string) => {
-    void navigator.clipboard.writeText(value).then(
-      () => setCopied(true),
-      () => setCopied(false),
-    );
-  };
-  return (
-    <section className="mesh-panel mesh-stack">
-      <h2>{t("ui.publish.title")}</h2>
-      <p>{t("ui.publish.help")}</p>
-      {catalogState === "loading" ? (
+  const secretId = secret?.id;
+  useEffect(() => {
+    // The key shows only once, so bring it into view.
+    if (secretId) keyPanel.current?.scrollIntoView({ block: "center" });
+  }, [secretId]);
+  const publish = () =>
+    act(async () => {
+      const result = await client.run(
+        "publish_models",
+        allLocal ? { models: selection, allLocal: true } : { models: selection },
+      );
+      setGrantId(result.id);
+      setSecret({
+        ...result,
+        models: allLocal
+          ? models
+              .filter((m) => !m.reason && (m.billing !== "paid" || selection.includes(m.id)))
+              .map((m) => m.id)
+          : selection,
+        allLocal,
+      });
+      setSelected([]);
+      setAllLocal(false);
+    });
+  const form = (
+    <div className="mesh-panel" key="form">
+      <div>
+        <h2>{t("ui.publish.title")}</h2>
+        <p>{t("ui.publish.help")}</p>
+      </div>
+      {catalogState === "loading" && !models.length ? (
         <p>{t("ui.common.loading")}</p>
       ) : !models.length ? (
-        <div className="mesh-actions">
+        <div className="mesh-empty">
           <span>{t(catalogState === "error" ? "ui.publish.unavailable" : "ui.publish.empty")}</span>
           <button type="button" onClick={() => setReload((v) => v + 1)}>
             {t("ui.publish.refresh")}
           </button>
         </div>
       ) : (
-        <fieldset className="mesh-publish-selection">
-          <legend>{t("ui.publish.models")}</legend>
-          <label>
+        <>
+          <fieldset className="mesh-picks">
+            <legend className="mesh-visually-hidden">{t("ui.publish.models")}</legend>
+            {models.map((m) => {
+              const included = allLocal && m.billing !== "paid";
+              return (
+                <label key={m.id} className="mesh-pick">
+                  <input
+                    type="checkbox"
+                    disabled={!!m.reason || included}
+                    checked={!m.reason && (included || selected.includes(m.id))}
+                    onChange={(e) =>
+                      setSelected(
+                        e.target.checked ? [...selected, m.id] : selected.filter((id) => id !== m.id),
+                      )
+                    }
+                  />
+                  <Glyph name={m.name} />
+                  <span className="mesh-pick-text">
+                    <strong>{m.name}</strong>
+                    <code>{m.id}</code>
+                    {m.billing === "paid" && <small>{t("ui.publish.paid")}</small>}
+                    {m.reason ? (
+                      <small className="mesh-warning">
+                        {t(reasons[m.reason as keyof typeof reasons] ?? "ui.publish.unavailableModel")}
+                      </small>
+                    ) : (
+                      m.state === "loaded" && <small className="mesh-hot">{t("ui.publish.loaded")}</small>
+                    )}
+                  </span>
+                </label>
+              );
+            })}
+          </fieldset>
+          <label className="mesh-switch">
             <input type="checkbox" checked={allLocal} onChange={(e) => setAllLocal(e.target.checked)} />
             <span>{t("ui.publish.allLocal")}</span>
           </label>
-          {models.map((m) => (
-            <label key={m.id}>
-              <input
-                type="checkbox"
-                disabled={!!m.reason || (allLocal && m.billing !== "paid")}
-                checked={!m.reason && ((allLocal && m.billing !== "paid") || selected.includes(m.id))}
-                onChange={(e) =>
-                  setSelected(e.target.checked ? [...selected, m.id] : selected.filter((id) => id !== m.id))
-                }
-              />
-              <span>
-                {m.name} <code>{m.id}</code> {m.billing === "paid" && <strong>{t("ui.publish.paid")}</strong>}{" "}
-                {m.reason ? (
-                  <small>
-                    {t(reasons[m.reason as keyof typeof reasons] ?? "ui.publish.unavailableModel")}
-                  </small>
-                ) : (
-                  m.state === "loaded" && <small>{t("ui.publish.loaded")}</small>
-                )}
-              </span>
-            </label>
-          ))}
-        </fieldset>
+        </>
       )}
-      {!!models.length && (
-        <div className="mesh-actions">
-          <button
-            type="button"
-            className="mesh-primary"
-            disabled={!data.online || (!allLocal && !selection.length) || !!secret}
-            onClick={() =>
-              void act(async () => {
-                const result = await client.run(
-                  "publish_models",
-                  allLocal ? { models: selection, allLocal: true } : { models: selection },
-                );
-                setGrantId(result.id);
-                setSecret({
-                  ...result,
-                  models: allLocal
-                    ? models
-                        .filter((m) => !m.reason && (m.billing !== "paid" || selection.includes(m.id)))
-                        .map((m) => m.id)
-                    : selection,
-                  allLocal,
-                });
-                setCopied(false);
-              })
-            }
-          >
-            {t("ui.publish.generate")}
-          </button>
-          <button type="button" onClick={() => setReload((v) => v + 1)}>
-            {t("ui.publish.refresh")}
-          </button>
-        </div>
-      )}
-      {secret && (
-        <div className="mesh-key">
-          <p>{t("ui.connect.keyOnce")}</p>
-          <code>{secret.key}</code>
-          <div className="mesh-actions">
-            <button type="button" onClick={() => copy(secret.key)}>
-              {t(copied ? "ui.publish.copied" : "ui.action.copy")}
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                copy(
-                  JSON.stringify(
-                    {
-                      provider: "OpenMesh",
-                      baseURL: endpoint,
-                      key: secret.key,
-                      models: secret.models,
-                      allLocal: secret.allLocal,
-                    },
-                    null,
-                    2,
-                  ),
-                )
-              }
-            >
-              {t("ui.publish.copyConfig")}
-            </button>
-            <button type="button" onClick={() => setSecret(undefined)}>
-              {t("ui.action.dismiss")}
-            </button>
-          </div>
-        </div>
-      )}
-      <details>
+      <details className="mesh-provider-advanced">
         <summary>{t("ui.publish.network")}</summary>
         <form
-          className="mesh-stack"
+          className="mesh-network"
           onSubmit={(e) => {
             e.preventDefault();
             void act(() =>
@@ -296,67 +268,120 @@ export function Publications({ data, client, act, initialModel, publication }: P
             />
             <span>{t("ui.publish.remote")}</span>
           </label>
-          {remote && (
+          <div className="mesh-toolbar">
+            {remote && (
+              <label>
+                {t("ui.publish.address")}
+                <input
+                  required
+                  list="mesh-private-interfaces"
+                  value={host}
+                  placeholder="192.168.1.20"
+                  onChange={(e) => setHost(e.target.value)}
+                />
+              </label>
+            )}
+            <datalist id="mesh-private-interfaces">
+              {publication.addresses?.map((ip) => (
+                <option key={ip} value={ip} />
+              ))}
+            </datalist>
             <label>
-              {t("ui.publish.address")}
+              {t("ui.publish.port")}
               <input
+                type="number"
                 required
-                list="mesh-private-interfaces"
-                value={host}
-                placeholder="192.168.1.20"
-                onChange={(e) => setHost(e.target.value)}
+                min={1}
+                max={65535}
+                value={port}
+                onChange={(e) => setPort(e.target.valueAsNumber)}
               />
             </label>
-          )}
-          <datalist id="mesh-private-interfaces">
-            {publication.addresses?.map((ip) => (
-              <option key={ip} value={ip} />
-            ))}
-          </datalist>
-          <label>
-            {t("ui.publish.port")}
-            <input
-              type="number"
-              required
-              min={1}
-              max={65535}
-              value={port}
-              onChange={(e) => setPort(e.target.valueAsNumber)}
-            />
-          </label>
-          <div>
             <button type="submit">{t("ui.action.apply")}</button>
           </div>
         </form>
       </details>
-      {!!publication.grants.length && (
-        <>
+      {!!models.length && (
+        <div className="mesh-panel-foot">
+          <button type="button" onClick={() => setReload((v) => v + 1)}>
+            {t("ui.publish.refresh")}
+          </button>
+          <button
+            type="button"
+            className="mesh-primary"
+            disabled={!data.online || (!allLocal && !selection.length) || !!secret}
+            onClick={() => void publish()}
+          >
+            {t("ui.publish.generate")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+  const result = [
+    secret && (
+      <div key="key" className="mesh-panel mesh-key" ref={keyPanel}>
+        <div>
+          <h3>{t("ui.publish.ready")}</h3>
+          <p>{t("ui.connect.keyOnce")}</p>
+        </div>
+        <CopyField label={t("ui.publish.key")} value={secret.key} />
+        <CopyField label={t("ui.publish.endpoint")} value={endpoint} />
+        <div className="mesh-actions">
+          <CopyButton
+            label={t("ui.publish.copyConfig")}
+            value={JSON.stringify(
+              {
+                provider: "OpenMesh",
+                baseURL: endpoint,
+                key: secret.key,
+                models: secret.models,
+                allLocal: secret.allLocal,
+              },
+              null,
+              2,
+            )}
+          />
+          <button type="button" onClick={() => setSecret(undefined)}>
+            {t("ui.action.dismiss")}
+          </button>
+        </div>
+      </div>
+    ),
+    !!publication.grants.length && (
+      <div key="grants" className="mesh-panel">
+        <div className="mesh-section-title">
           <h3>{t("ui.publish.grants")}</h3>
-          <span>
-            {t(data.online && publication.listening ? "ui.publish.listening" : "ui.publish.offline")}{" "}
-            <code>{endpoint}</code>
+          <span className="mesh-status">
+            <span className={live ? "mesh-dot is-live" : "mesh-dot"} />
+            {t(live ? "ui.publish.listening" : "ui.publish.offline")} <code>{endpoint}</code>
           </span>
-          <ul className="mesh-record-list">
-            {publication.grants.map((g) => (
-              <li key={g.id}>
-                <span>
-                  <strong>
-                    {g.allLocal ? [t("ui.publish.allLocal"), ...g.models].join(", ") : g.models.join(", ")}
-                  </strong>
-                  <small>{g.id.slice(-8)}</small>
-                </span>
+        </div>
+        <ul className="mesh-grants">
+          {publication.grants.map((g) => (
+            <li key={g.id} data-current={grant?.id === g.id}>
+              <span className="mesh-glyph-stack">
+                {(g.models.length ? g.models : ["ignis"]).slice(0, 3).map((id) => (
+                  <Glyph key={id} name={nameOf(id)} small />
+                ))}
+              </span>
+              <span className="mesh-grant-name">
+                <strong>
+                  {[...(g.allLocal ? [t("ui.publish.allLocalShort")] : []), ...g.models.map(nameOf)].join(
+                    ", ",
+                  )}
+                </strong>
+                <small>{t("ui.publish.keyEnding", { end: g.id.slice(-8) })}</small>
+              </span>
+              <span className="mesh-actions">
+                {publication.grants.length > 1 && (
+                  <button type="button" aria-pressed={grant?.id === g.id} onClick={() => setGrantId(g.id)}>
+                    {t("ui.publish.configure")}
+                  </button>
+                )}
                 <button
                   type="button"
-                  aria-pressed={grant?.id === g.id}
-                  onClick={() => {
-                    setGrantId(g.id);
-                    setCopied(false);
-                  }}
-                >
-                  {t("ui.publish.configure")}
-                </button>
-                <button
-                  type="button"
+                  className="mesh-danger"
                   onClick={() =>
                     void act(async () => {
                       await client.run("revoke_publication", { id: g.id });
@@ -366,52 +391,56 @@ export function Publications({ data, client, act, initialModel, publication }: P
                 >
                   {t("ui.action.revoke")}
                 </button>
-              </li>
-            ))}
-          </ul>
-          {model && example && (
-            <div className="mesh-stack">
-              <div className="mesh-toolbar">
-                <label>
-                  {t("ui.publish.model")}
-                  <select value={model.id} onChange={(e) => setExampleModel(e.target.value)}>
-                    {authorized.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.id}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {model.kind === "chat" && (
-                  <label>
-                    {t("ui.connect.client")}
-                    <select value={format} onChange={(e) => setFormat(e.target.value as ClientFormat)}>
-                      <option value="openai">{t("ui.publish.clientOpenai")}</option>
-                      <option value="claude">{t("ui.publish.clientClaude")}</option>
-                      <option value="codex">{t("ui.publish.clientCodex")}</option>
-                    </select>
-                  </label>
-                )}
-              </div>
-              <p>{t("ui.publish.env", { name: example.env })}</p>
-              <pre className="mesh-code">
-                <code>{example.content}</code>
-              </pre>
-              <div className="mesh-actions">
-                <button type="button" onClick={() => copy(example.content)}>
-                  {t("ui.action.copy")}
-                </button>
-                <a
-                  download={example.file}
-                  href={`data:text/plain;charset=utf-8,${encodeURIComponent(example.content)}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {model && example && (
+          <div className="mesh-stack mesh-subhead">
+            <div className="mesh-section-title">
+              {model.kind === "chat" ? (
+                <Segmented
+                  label={t("ui.connect.client")}
+                  value={format}
+                  onChange={setFormat}
+                  options={[
+                    { id: "openai", label: t("ui.publish.clientOpenai") },
+                    { id: "claude", label: t("ui.publish.clientClaude") },
+                    { id: "codex", label: t("ui.publish.clientCodex") },
+                  ]}
+                />
+              ) : (
+                <h3>{model.name}</h3>
+              )}
+              {authorized.length > 1 && (
+                <select
+                  aria-label={t("ui.publish.model")}
+                  value={model.id}
+                  onChange={(e) => setExampleModel(e.target.value)}
                 >
-                  {t("ui.publish.download", { name: example.file })}
-                </a>
-              </div>
+                  {authorized.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
-          )}
-        </>
-      )}
-    </section>
-  );
+            <p>{t("ui.publish.env", { name: example.env })}</p>
+            <CodeBlock code={example.content} title={example.file}>
+              <a
+                download={example.file}
+                href={`data:text/plain;charset=utf-8,${encodeURIComponent(example.content)}`}
+              >
+                {t("ui.publish.download", { name: example.file })}
+              </a>
+            </CodeBlock>
+          </div>
+        )}
+      </div>
+    ),
+  ];
+  // Published APIs come first, except when the user arrived to publish one more model.
+  const publishingNew = !!initialModel && !publication.grants.some((g) => covers(g, initialModel));
+  return <section className="mesh-stack">{publishingNew ? [form, ...result] : [...result, form]}</section>;
 }
