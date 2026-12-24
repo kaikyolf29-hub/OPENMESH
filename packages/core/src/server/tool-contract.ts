@@ -128,6 +128,8 @@ export function matches(value: unknown, schema: unknown) {
 // Preserve each API's wire representation. Only Messages accepts an object on the wire.
 export function invalidArguments(raw: unknown, format: "chat" | "messages" | "responses") {
   if (!object(raw)) return;
+  // One answer per request. Ignoring "n" would look like a truncated success.
+  if (format === "chat" && Number(raw.n) > 1) return "n";
   const schemas = new Map<string, unknown>();
   for (const t of array(raw.tools)) {
     if (!object(t)) continue;
