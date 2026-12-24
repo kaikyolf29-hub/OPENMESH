@@ -28,18 +28,44 @@ index d1c0351..0f8d9d9 100644
 @@ -1016 +1031 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
 -            "memoria_cache_bytes": i.memoria_cache_bytes, "pedido": i.pedido,
 +            "memoria_cache_bytes": i.memoria_cache_bytes, "pedido": i.pedido, "readiness":i.readiness,
+diff --git a/crates/ignis-core/src/budget.rs b/crates/ignis-core/src/budget.rs
+index 061d60a..3b9b094 100644
+--- a/crates/ignis-core/src/budget.rs
++++ b/crates/ignis-core/src/budget.rs
+@@ -130,0 +131,11 @@ impl Plano {
++/// RAM para guardar conversas anteriores (`--cache-ram`). O llama.cpp usaria até 8 GB sem olhar o computador:
++/// aqui é um quarto do que sobra depois do modelo e da folga, e nada quando sobra pouco.
++pub fn cache_conversas_mb(ram_livre_mb: u64, ram_do_modelo_mb: u64) -> u64 {
++    let mb = (ram_livre_mb.saturating_sub(ram_do_modelo_mb + FOLGA_RAM_MB) / 4).min(8192);
++    if mb < 256 {
++        0
++    } else {
++        mb
++    }
++}
++
+@@ -359,0 +371,9 @@ mod tests {
++    #[test]
++    fn cache_de_conversas_respeita_a_ram() {
++        assert_eq!(cache_conversas_mb(9216, 0), 2048, "16 GB com o modelo na placa");
++        assert_eq!(cache_conversas_mb(9216, 6000), 548);
++        assert_eq!(cache_conversas_mb(4096, 2800), 0);
++        assert_eq!(cache_conversas_mb(1000, 5000), 0);
++        assert_eq!(cache_conversas_mb(128_000, 0), 8192);
++    }
++
 diff --git a/crates/ignis-core/src/lib.rs b/crates/ignis-core/src/lib.rs
-index 0d44b5a..b8c4214 100644
+index 0d44b5a..3bc9e13 100644
 --- a/crates/ignis-core/src/lib.rs
 +++ b/crates/ignis-core/src/lib.rs
-@@ -30,0 +31 @@ pub mod supervisor;
+@@ -28,0 +29 @@ pub mod paths;
 +pub mod prontidao;
 diff --git a/crates/ignis-core/src/prontidao.rs b/crates/ignis-core/src/prontidao.rs
 new file mode 100644
-index 0000000..0a5a306
+index 0000000..f5835bd
 --- /dev/null
 +++ b/crates/ignis-core/src/prontidao.rs
-@@ -0,0 +1,399 @@
+@@ -0,0 +1,520 @@
 +//! Testes privados do processo recém-iniciado. Nenhum pedido de cliente entra aqui.
 +use crate::{
 +    budget::{Encaixe, Plano},
@@ -53,12 +79,14 @@ index 0000000..0a5a306
 +use serde_json::{json, Value};
 +use sha2::{Digest, Sha256};
 +use std::{
-+    collections::BTreeSet,
++    collections::{BTreeSet, HashMap},
 +    path::{Path, PathBuf},
++    sync::{Arc, Mutex},
 +    time::Duration,
 +};
 +
 +type Check<T> = Result<T, &'static str>;
++type Stamp = (PathBuf, u64, std::time::SystemTime);
 +fn digest(data: &Value) -> String {
 +    hex::encode(Sha256::digest(data.to_string().as_bytes()))
 +}
@@ -124,15 +152,70 @@ index 0000000..0a5a306
 +    #[serde(skip)]
 +    pub key: String,
 +    #[serde(skip)]
-+    stamps: Vec<(PathBuf, u64, std::time::SystemTime)>,
++    stamps: Vec<Stamp>,
 +}
-+fn stamp(p: &Path) -> Check<(PathBuf, u64, std::time::SystemTime)> {
++fn stamp(p: &Path) -> Check<Stamp> {
 +    let m = p.metadata().map_err(|_| "Arquivo indisponível")?;
 +    Ok((p.to_owned(), m.len(), m.modified().map_err(|_| "Data indisponível")?))
 +}
 +impl Cert {
 +    pub fn current(&self) -> bool {
 +        self.stamps.iter().all(|s| stamp(&s.0).as_ref() == Ok(s))
++    }
++}
++
++/// O que o motor e o modelo já provaram saber fazer.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
++struct Caps {
++    tools: bool,
++    reasoning_off: bool,
++    reasoning_on: bool,
++}
++#[derive(Default, Serialize, Deserialize)]
++#[serde(default)]
++struct Known {
++    /// SHA-256 de arquivos que não mudaram de tamanho nem de data.
++    hashes: HashMap<PathBuf, (u64, std::time::SystemTime, String)>,
++    caps: HashMap<String, Caps>,
++}
++/// Guarda entre recargas e reinícios o que é caro descobrir. A geração real é provada em toda carga.
++pub struct Memory {
++    file: PathBuf,
++    known: Mutex<Known>,
++}
++impl Memory {
++    pub fn open(file: PathBuf) -> Self {
++        Self { known: Mutex::new(crate::paths::read_json(&file).unwrap_or_default()), file }
++    }
++    fn sha(&self, p: &Path) -> Check<(Stamp, String)> {
++        let st = stamp(p)?;
++        if let Some((len, date, sha)) = self.known.lock().unwrap().hashes.get(p) {
++            if (*len, *date) == (st.1, st.2) {
++                return Ok((st, sha.clone()));
++            }
++        }
++        let sha = sha256_file(p).map_err(|_| "Erro ao conferir SHA-256")?;
++        if stamp(p)? != st {
++            return Err("Arquivos alterados durante a verificação");
++        }
++        self.known.lock().unwrap().hashes.insert(p.to_owned(), (st.1, st.2, sha.clone()));
++        Ok((st, sha))
++    }
++    fn caps(&self, key: &str) -> Option<Caps> {
++        self.known.lock().unwrap().caps.get(key).copied()
++    }
++    fn save(&self, key: String, caps: Option<Caps>) {
++        let mut k = self.known.lock().unwrap();
++        k.hashes.retain(|p, _| p.is_file());
++        if let Some(c) = caps {
++            if k.caps.len() >= 256 {
++                k.caps.clear();
++            }
++            k.caps.insert(key, c);
++        }
++        if let Err(e) = crate::paths::write_json(&self.file, &*k) {
++            tracing::warn!("não consegui gravar a prontidão: {e}");
++        }
 +    }
 +}
 +
@@ -192,23 +275,30 @@ index 0000000..0a5a306
 +
 +pub struct Plan {
 +    details: Value,
-+    stamps: Vec<(PathBuf, u64, std::time::SystemTime)>,
++    stamps: Vec<Stamp>,
 +    pub key: String,
 +}
-+pub async fn plan(spec: &mut LaunchSpec, plano: &Plano, model: &InstalledModel, gpu: Option<&Gpu>, manual: &Experts) -> Check<Plan> {
++pub async fn plan(
++    spec: &mut LaunchSpec,
++    plano: &Plano,
++    model: &InstalledModel,
++    gpu: Option<&Gpu>,
++    manual: &Experts,
++    memory: &Arc<Memory>,
++) -> Check<Plan> {
 +    if plano.encaixe == Encaixe::NaoCabe {
 +        return Err("Memória insuficiente. Escolha 2048 tokens, GGUF menor ou outro servidor.");
 +    }
 +    let mut files = vec![spec.exe.clone(), spec.modelo.clone()];
 +    files.extend(model.partes.iter().cloned());
 +    files.extend(spec.mmproj.iter().cloned());
-+    let (stamps, hashes) = tokio::task::spawn_blocking(move || -> Check<_> {
-+        let stamps = files.iter().map(|p| stamp(p)).collect::<Check<Vec<_>>>()?;
-+        let hashes = files.iter().map(|p| sha256_file(p).map_err(|_| "Erro ao conferir SHA-256")).collect::<Check<Vec<_>>>()?;
-+        Ok((stamps, hashes))
-+    })
-+    .await
-+    .map_err(|_| "Erro ao conferir arquivos")??;
++    let known = memory.clone();
++    let (stamps, hashes): (Vec<_>, Vec<_>) =
++        tokio::task::spawn_blocking(move || files.iter().map(|p| known.sha(p)).collect::<Check<Vec<_>>>())
++            .await
++            .map_err(|_| "Erro ao conferir arquivos")??
++            .into_iter()
++            .unzip();
 +    let accelerator = match spec.backend {
 +        Backend::Cuda => Some("CUDA"),
 +        Backend::Vulkan => Some("Vulkan"),
@@ -268,6 +358,10 @@ index 0000000..0a5a306
 +fn text(v: &Value) -> bool {
 +    v.as_str().is_some_and(|s| !s.trim().is_empty())
 +}
++/// Modelos que sempre raciocinam podem gastar os 48 tokens antes da resposta.
++fn written(m: &Value) -> bool {
++    text(&m["content"]) || text(&m["reasoning_content"])
++}
 +fn message(s: &str) -> Value {
 +    serde_json::from_str::<Value>(s).unwrap_or_default()["choices"][0]["message"].take()
 +}
@@ -284,18 +378,55 @@ index 0000000..0a5a306
 +        }
 +        let Ok(v) = serde_json::from_str::<Value>(line) else { return false };
 +        let choice = &v["choices"][0];
-+        content |= text(&choice["delta"]["content"]);
++        content |= written(&choice["delta"]);
 +        finish |= choice["finish_reason"].is_string();
 +    }
 +    false
 +}
 +
-+pub async fn prove(server: &mut Server, http: &reqwest::Client, mut plan: Plan, ctx: u32) -> Check<Cert> {
++const CHAT: &str = "/v1/chat/completions";
++/// Só na primeira vez de cada combinação. Uma negativa isolada é conferida de novo antes de valer.
++async fn capabilities(http: &reqwest::Client, server: &Server) -> Check<Caps> {
++    let mut caps = Caps::default();
++    let mut body = json!({"model":server.spec.alias,"messages":[{"role":"user","content":"Reply with OK only. /no_think"}],"temperature":0,"seed":42,"max_tokens":48,"stream":false});
++    if !written(&message(&send(http, server, CHAT, &body).await?)) {
++        return Err("Geração de 48 tokens sem texto");
++    }
++    body["chat_template_kwargs"] = json!({"enable_thinking":true});
++    body["messages"][0]["content"] = json!("How much is 2+2? Answer briefly.");
++    if let Ok(r) = send(http, server, CHAT, &body).await {
++        caps.reasoning_on = text(&message(&r)["reasoning_content"]);
++    }
++    body["chat_template_kwargs"]["enable_thinking"] = json!(false);
++    body["messages"][0]["content"] = json!("Reply with OK only.");
++    for _ in 0..2 {
++        if let Ok(r) = send(http, server, CHAT, &body).await {
++            let m = message(&r);
++            caps.reasoning_off =
++                text(&m["content"]) && !text(&m["reasoning_content"]) && !m["content"].as_str().unwrap_or_default().contains("<think>");
++        }
++        if caps.reasoning_off {
++            break;
++        }
++    }
++    body["messages"][0]["content"] = json!("Call probe with n=7. /no_think");
++    body["tools"] = json!([{"type":"function","function":{"name":"probe","description":"Echo n","parameters":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}}}]);
++    body["tool_choice"] = json!("required");
++    for _ in 0..2 {
++        if let Ok(r) = send(http, server, CHAT, &body).await {
++            caps.tools = tool(&message(&r));
++        }
++        if caps.tools {
++            break;
++        }
++    }
++    Ok(caps)
++}
++
++pub async fn prove(server: &mut Server, http: &reqwest::Client, mut plan: Plan, ctx: u32, memory: &Arc<Memory>) -> Check<Cert> {
 +    let spec = &server.spec;
 +    let id = &spec.alias;
-+    let mut tools = false;
-+    let mut off = false;
-+    let mut on = false;
++    let mut caps = Caps::default();
 +    let marks = server.hardware();
 +    let mut effective = vec![];
 +    let mut layers = 0;
@@ -322,47 +453,13 @@ index 0000000..0a5a306
 +            return Err("Vetor indisponível");
 +        }
 +    } else {
-+        let path = "/v1/chat/completions";
-+        let mut body = json!({"model":id,"messages":[{"role":"user","content":"Reply with OK only. /no_think"}],"temperature":0,"max_tokens":48,"stream":false});
-+        let normal = message(&send(http, server, path, &body).await?);
-+        if !text(&normal["content"]) {
-+            return Err("Geração de 48 tokens sem texto");
-+        }
-+        body["stream"] = json!(true);
-+        if !streamed(&send(http, server, path, &body).await?) {
++        let body = json!({"model":id,"messages":[{"role":"user","content":"Reply with OK only. /no_think"}],"temperature":0,"max_tokens":48,"stream":true});
++        if !streamed(&send(http, server, CHAT, &body).await?) {
 +            return Err("Fluxo sem texto ou incompleto");
-+        }
-+        body["stream"] = json!(false);
-+        body["chat_template_kwargs"] = json!({"enable_thinking":false});
-+        body["messages"][0]["content"] = json!("Reply with OK only.");
-+        body["seed"] = json!(42);
-+        if let Ok(r) = send(http, server, path, &body).await {
-+            let m = message(&r);
-+            off = text(&m["content"]) && !text(&m["reasoning_content"]) && !m["content"].as_str().unwrap_or_default().contains("<think>");
-+        }
-+        body["chat_template_kwargs"]["enable_thinking"] = json!(true);
-+        body["messages"][0]["content"] = json!("How much is 2+2? Answer briefly.");
-+        if let Ok(r) = send(http, server, path, &body).await {
-+            on = text(&message(&r)["reasoning_content"]);
-+        }
-+        body["chat_template_kwargs"]["enable_thinking"] = json!(false);
-+        body["messages"][0]["content"] = json!("Call probe with n=7. /no_think");
-+        body["tools"] = json!([{"type":"function","function":{"name":"probe","description":"Echo n","parameters":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}}}]);
-+        body["tool_choice"] = json!("required");
-+        if let Ok(r) = send(http, server, path, &body).await {
-+            tools = tool(&message(&r));
-+        }
-+        if !http
-+            .get(format!("{}/health", server.base_url))
-+            .timeout(Duration::from_secs(5))
-+            .send()
-+            .await
-+            .is_ok_and(|r| r.status().is_success())
-+        {
-+            return Err("Verificação final do processo falhou");
 +        }
 +    }
 +    let pid = server.pid().ok_or("Processo ausente")?;
++    let known = memory.clone();
 +    let libs = tokio::task::spawn_blocking(move || {
 +        modules(pid)
 +            .into_iter()
@@ -373,7 +470,8 @@ index 0000000..0a5a306
 +                {
 +                    return None;
 +                }
-+                Some((stamp(&p).ok()?, json!([n, sha256_file(&p).ok()?])))
++                let (st, sha) = known.sha(&p).ok()?;
++                Some((st, json!([n, sha])))
 +            })
 +            .collect::<Vec<_>>()
 +    })
@@ -394,6 +492,31 @@ index 0000000..0a5a306
 +    if cfg!(any(target_os = "linux", windows)) && names.is_empty() && !matches!(spec.backend, Backend::Proprio) {
 +        return Err("Bibliotecas do processo não identificadas.");
 +    }
++    // Contexto e camadas ficam de fora: quem os prova é a geração acima, repetida em toda carga.
++    let d = &plan.details;
++    let caps_key = digest(
++        &json!({"build":d["build_sha256"],"gguf":d["gguf_sha256"],"additional":d["additional_sha256"],"backend":d["backend"],
++        "devices":d["devices"],"driver":d["driver"],"kv":d["kv"],"flash":d["flash"],"experts":d["experts"],"flags":d["flags"],"libraries":names}),
++    );
++    if !spec.embeddings {
++        caps = match memory.caps(&caps_key) {
++            Some(c) => c,
++            None => capabilities(http, server).await?,
++        };
++    }
++    let mut alive = false;
++    // O llama-server fecha a conexão depois de um fluxo: a primeira consulta pode pegar essa conexão morta.
++    for _ in 0..3 {
++        let health = http.get(format!("{}/health", server.base_url)).timeout(Duration::from_secs(5)).send().await;
++        alive = health.is_ok_and(|r| r.status().is_success());
++        if alive || server.exited().is_some() {
++            break;
++        }
++        tokio::time::sleep(Duration::from_millis(100)).await;
++    }
++    if !alive {
++        return Err("Verificação final do processo falhou");
++    }
 +    plan.details["loaded_libraries"] = json!(names);
 +    plan.details["effective"] = json!(effective);
 +    plan.details["offloaded"] = json!(layers);
@@ -406,21 +529,45 @@ index 0000000..0a5a306
 +    let cert = Cert {
 +        fingerprint: digest(&plan.details),
 +        profile: plan.details,
-+        tools,
-+        reasoning_off: off,
-+        reasoning_on: on,
++        tools: caps.tools,
++        reasoning_off: caps.reasoning_off,
++        reasoning_on: caps.reasoning_on,
 +        key: plan.key,
 +        stamps: plan.stamps,
 +    };
 +    if !cert.current() {
 +        return Err("Arquivos alterados durante a verificação");
 +    }
++    let (known, keep) = (memory.clone(), (!server.spec.embeddings).then_some(caps));
++    let _ = tokio::task::spawn_blocking(move || known.save(caps_key, keep)).await;
 +    Ok(cert)
 +}
 +
 +#[cfg(test)]
 +mod tests {
 +    use super::*;
++    #[test]
++    fn remembers_until_the_file_changes() {
++        let dir = tempfile::tempdir().unwrap();
++        let (file, store) = (dir.path().join("m.gguf"), dir.path().join("p.json"));
++        std::fs::write(&file, "one").unwrap();
++        let first = Memory::open(store.clone());
++        let sha = first.sha(&file).unwrap().1;
++        let caps = Caps { tools: true, ..Default::default() };
++        first.save("k".into(), Some(caps));
++        let again = Memory::open(store);
++        assert_eq!((again.caps("k"), again.caps("other")), (Some(caps), None));
++        assert!(again.known.lock().unwrap().hashes.contains_key(&file));
++        std::fs::write(&file, "three").unwrap();
++        assert_ne!(again.sha(&file).unwrap().1, sha);
++        std::fs::remove_file(&file).unwrap();
++        assert!(again.sha(&file).is_err());
++    }
++    #[test]
++    fn reasoning_counts_as_generated_text() {
++        assert!(streamed("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"Hm\"},\"finish_reason\":\"length\"}]}\ndata: [DONE]"));
++        assert!(!streamed("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\ndata: [DONE]"));
++    }
 +    #[test]
 +    fn probe_contract() {
 +        assert!(!streamed("data: [DONE]"));
@@ -440,33 +587,35 @@ index 0000000..0a5a306
 +    }
 +}
 diff --git a/crates/ignis-core/src/service.rs b/crates/ignis-core/src/service.rs
-index 81d6a21..35f5480 100644
+index 81d6a21..e2f40b8 100644
 --- a/crates/ignis-core/src/service.rs
 +++ b/crates/ignis-core/src/service.rs
 @@ -118,0 +119 @@ pub struct CarregadoInfo {
 +    pub readiness: crate::prontidao::Cert,
-@@ -342,0 +344,3 @@ pub struct Motor {
+@@ -342,0 +344,4 @@ pub struct Motor {
 +    bad_profiles: Mutex<HashSet<String>>,
++    prontidao: Arc<crate::prontidao::Memory>,
 +    pub(crate) experts: Mutex<HashMap<(String, String), crate::prontidao::Experts>>,
 +    approved: Mutex<HashMap<String, (String, budget::PedidoContexto, crate::prontidao::Experts)>>,
-@@ -482,0 +487,3 @@ impl Motor {
+@@ -482,0 +488,4 @@ impl Motor {
 +            bad_profiles: Mutex::default(),
++            prontidao: Arc::new(crate::prontidao::Memory::open(paths.data_dir.join("prontidao.json"))),
 +            experts: Mutex::default(),
 +            approved: Mutex::default(),
-@@ -610 +617 @@ impl Motor {
+@@ -610 +619 @@ impl Motor {
 -                "contexto_carregado": i.contexto_carregado, "desde": i.desde,
 +                "contexto_carregado": i.contexto_carregado, "desde": i.desde, "readiness": i.readiness, "motivo": i.motivo,
-@@ -725 +732 @@ impl Motor {
+@@ -725 +734 @@ impl Motor {
 -                self.mark_failed(&info.variante);
 +                self.bad_profiles.lock().unwrap().insert(info.readiness.key.clone());
-@@ -834,6 +840,0 @@ impl Motor {
+@@ -834,6 +842,0 @@ impl Motor {
 -    fn mark_failed(&self, variante: &str) {
 -        self.session_failed.lock().unwrap().insert(variante.to_string());
 -        *self.estado.lock().unwrap().falhas.entry(variante.to_string()).or_insert(0) += 1;
 -        self.save_estado();
 -    }
 -
-@@ -992 +993,8 @@ impl Motor {
+@@ -992 +995,8 @@ impl Motor {
 -            if l.info.modelo_id == model_id && l.server.exited().is_none() && !trocar_motor && !pedido_mudou {
 +            let different_experts = l.info.readiness.profile["experts"]
 +                != json!(self.experts.lock().unwrap().get(&(model.id.clone(), l.info.variante.clone())).cloned().unwrap_or_default());
@@ -476,13 +625,13 @@ index 81d6a21..35f5480 100644
 +            }
 +            if l.info.modelo_id == model_id && !exited && !trocar_motor && !pedido_mudou && !different_experts && l.info.readiness.current()
 +            {
-@@ -1020 +1028,4 @@ impl Motor {
+@@ -1020 +1030,4 @@ impl Motor {
 -        let (order, motivo) = self.engine_order_for(&model, &det);
 +        let (mut order, motivo) = self.engine_order_for(&model, &det);
 +        if let Some(forced) = self.settings().motor_forcado {
 +            order.retain(|(c, _)| c.variante == forced);
 +        }
-@@ -1082,2 +1093,7 @@ impl Motor {
+@@ -1082,2 +1095,7 @@ impl Motor {
 -            let mut cache = if self.q8_falhou.lock().unwrap().contains(&cand.variante) { budget::CacheKv::F16 } else { pedido.cache };
 -            let mut atencao: Option<bool> = self.fa_falhou.lock().unwrap().contains(&cand.variante).then_some(false);
 +            let mut cache = if self.q8_falhou.lock().unwrap().contains(&format!("{}:{}:{pedido:?}", model.id, cand.variante)) {
@@ -492,12 +641,12 @@ index 81d6a21..35f5480 100644
 +            };
 +            let mut atencao: Option<bool> =
 +                self.fa_falhou.lock().unwrap().contains(&format!("{}:{}:{pedido:?}", model.id, cand.variante)).then_some(false);
-@@ -1096 +1112 @@ impl Motor {
+@@ -1096 +1114 @@ impl Motor {
 -                let spec = supervisor::LaunchSpec {
 +                let mut spec = supervisor::LaunchSpec {
-@@ -1111,0 +1128,15 @@ impl Motor {
+@@ -1111,0 +1130,20 @@ impl Motor {
 +                let options = self.experts.lock().unwrap().get(&(model.id.clone(), cand.variante.clone())).cloned().unwrap_or_default();
-+                let profile = match crate::prontidao::plan(&mut spec, &plano, &model, principal.as_ref(), &options).await {
++                let profile = match crate::prontidao::plan(&mut spec, &plano, &model, principal.as_ref(), &options, &self.prontidao).await {
 +                    Ok(p) if !self.bad_profiles.lock().unwrap().contains(&p.key) => p,
 +                    result => {
 +                        let err = result.err().unwrap_or("Perfil indisponível após falha. Selecione outra configuração.");
@@ -511,42 +660,51 @@ index 81d6a21..35f5480 100644
 +                        break;
 +                    }
 +                };
-@@ -1122 +1153 @@ impl Motor {
++                // depois do perfil: muda com a RAM livre e não altera o que foi provado
++                if cand.backend != Backend::Proprio && !model.embeddings {
++                    let mb = budget::cache_conversas_mb(det.ram_livre_mb, plano.memoria_ram_mb);
++                    spec.args_extras.extend(["--cache-ram".into(), mb.to_string()]);
++                }
+@@ -1122 +1160 @@ impl Motor {
 -                    Ok(server) => {
 +                    Ok(mut server) => {
-@@ -1125,0 +1157,15 @@ impl Motor {
+@@ -1125,0 +1164,19 @@ impl Motor {
 +                        let key = profile.key.clone();
-+                        let readiness = match crate::prontidao::prove(&mut server, &self.local, profile, contexto_carregado).await {
-+                            Ok(cert) => cert,
-+                            Err(err) => {
-+                                server.stop().await;
-+                                self.bad_profiles.lock().unwrap().insert(key);
-+                                if let Some(entry) = etapas.last_mut() {
-+                                    entry["ok"] = json!(false);
-+                                    entry["erro"] = json!(err);
++                        let readiness =
++                            match crate::prontidao::prove(&mut server, &self.local, profile, contexto_carregado, &self.prontidao).await {
++                                Ok(cert) => cert,
++                                Err(err) => {
++                                    server.stop().await;
++                                    self.bad_profiles.lock().unwrap().insert(key);
++                                    if let Some(entry) = etapas.last_mut() {
++                                        entry["ok"] = json!(false);
++                                        entry["erro"] = json!(err);
++                                    }
++                                    tentativas.push(format!("{}: {err}", cand.nome));
++                                    break;
 +                                }
-+                                tentativas.push(format!("{}: {err}", cand.nome));
-+                                break;
-+                            }
-+                        };
-+                        self.approved.lock().unwrap().insert(model.id.clone(), (cand.variante.clone(), budget::PedidoContexto { contexto:Some(contexto_carregado), cache }, options));
-@@ -1126,0 +1173 @@ impl Motor {
++                            };
++                        self.approved.lock().unwrap().insert(
++                            model.id.clone(),
++                            (cand.variante.clone(), budget::PedidoContexto { contexto: Some(contexto_carregado), cache }, options),
++                        );
+@@ -1126,0 +1184 @@ impl Motor {
 +                            readiness,
-@@ -1197 +1244 @@ impl Motor {
+@@ -1197 +1255 @@ impl Motor {
 -                            self.q8_falhou.lock().unwrap().insert(cand.variante.clone());
 +                            self.q8_falhou.lock().unwrap().insert(format!("{}:{}:{pedido:?}", model.id, cand.variante));
-@@ -1212 +1259 @@ impl Motor {
+@@ -1212 +1270 @@ impl Motor {
 -                            self.fa_falhou.lock().unwrap().insert(cand.variante.clone());
 +                            self.fa_falhou.lock().unwrap().insert(format!("{}:{}:{pedido:?}", model.id, cand.variante));
-@@ -1217 +1264 @@ impl Motor {
+@@ -1217 +1275 @@ impl Motor {
 -                        self.mark_failed(&cand.variante);
 +                        self.bad_profiles.lock().unwrap().insert(profile.key);
-@@ -1228,0 +1276,4 @@ impl Motor {
+@@ -1228,0 +1287,4 @@ impl Motor {
 +        // Restore a previous selection without replaying the caller's request.
 +        if self.settings().motor_forcado.is_some() && self.restore_profile(model_id).is_ok() {
 +            self.aviso("aviso", "Perfil anterior selecionado. Gere novamente após conferir o motor.");
 +        }
-@@ -1231,0 +1283,17 @@ impl Motor {
+@@ -1231,0 +1294,17 @@ impl Motor {
 +    pub fn restore_profile(&self, id: &str) -> Result<(), MotorError> {
 +        let (backend, p, experts) = self
 +            .approved
@@ -564,7 +722,7 @@ index 81d6a21..35f5480 100644
 +        Ok(())
 +    }
 +
-@@ -1308,0 +1377,7 @@ impl Motor {
+@@ -1308,0 +1388,7 @@ impl Motor {
 +        let deadline = std::time::Instant::now();
 +        while self.ativos_slot[sl].load(Ordering::SeqCst) > 0 {
 +            if deadline.elapsed() > Duration::from_secs(120) {
@@ -572,9 +730,9 @@ index 81d6a21..35f5480 100644
 +            }
 +            tokio::time::sleep(Duration::from_millis(50)).await;
 +        }
-@@ -1315 +1389,0 @@ impl Motor {
+@@ -1315 +1400,0 @@ impl Motor {
 -        drop(g);
-@@ -1316,0 +1391 @@ impl Motor {
+@@ -1316,0 +1402 @@ impl Motor {
 +        drop(g);
 diff --git a/crates/ignis-core/src/supervisor.rs b/crates/ignis-core/src/supervisor.rs
 index aa28934..0b165c4 100644

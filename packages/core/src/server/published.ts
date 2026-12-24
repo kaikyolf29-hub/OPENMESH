@@ -287,13 +287,16 @@ export async function publicationInventory(
       local.push({ ...entry, openmesh: { ...entry.openmesh, backend, profiles, quality } });
   }
   const media = [];
-  for (const ex of executors) {
-    if (!visible(ex.id, ex.external) || catalog.has(ex.id) || inspected.has(ex.id)) continue;
+  const offered = executors.filter(
+    (ex) => visible(ex.id, ex.external) && !catalog.has(ex.id) && !inspected.has(ex.id),
+  );
+  const live = await Promise.all(offered.map(async (ex) => ex.available?.().catch(() => false)));
+  for (const [i, ex] of offered.entries()) {
     const limit = config.jobs?.device(ex.device).status.limitMiB;
     const reason =
       limit != null && ex.memoryMiB > limit
         ? "memory_limit"
-        : (await ex.available?.().catch(() => false)) === false
+        : live[i] === false
           ? (ex.unavailableReason ?? "dependency_unavailable")
           : null;
     const billing = ex.external ? "paid" : "free",
@@ -406,8 +409,8 @@ export async function startPublishedServer(
     c.set("owner", grant.key ? keyDigest(grant.key) : (grant.digest ?? ""));
     return next();
   });
-  const inventory = (grant: Grant, signal: AbortSignal) =>
-    publicationInventory(publication, engine.origin, fetchEngine, signal, grant);
+  const inventory = (grant: Grant, signal: AbortSignal, media = executors) =>
+    publicationInventory({ ...publication, executors: media }, engine.origin, fetchEngine, signal, grant);
   const catalog = async (grant: Grant, signal: AbortSignal) => (await inventory(grant, signal)).entries;
   app.onError((e, c) =>
     e instanceof IdempotencyConflict
@@ -460,7 +463,7 @@ export async function startPublishedServer(
       return c.json({ error: { code: "invalid_request_error", param: "Idempotency-Key" } }, 400);
     const previous = jobs.recall(c.get("owner"), input, key);
     if (previous) return c.json(previous, 202);
-    const { entries, rows } = await inventory(c.get("grant"), c.req.raw.signal);
+    const { entries, rows } = await inventory(c.get("grant"), c.req.raw.signal, [executor]);
     const row = rows.find((m) => m.id === executor.id && m.jobs);
     if (row?.reason === "memory_limit") throw new CapacityError("memory_limit");
     if (row?.reason)
@@ -543,10 +546,11 @@ export async function startPublishedServer(
     }
     const grant = c.get("grant");
     if (typeof model !== "string" || !allowed(grant, model)) return c.json(missing, 404);
-    const { rows, entries } = await inventory(grant, c.req.raw.signal);
+    // Inference never waits for media workers. A closed or busy one takes its whole health timeout.
+    const { rows, entries } = await inventory(grant, c.req.raw.signal, []);
     const row = rows.find((m) => m.id === model);
     if (row?.reason === "memory_limit") throw new CapacityError("memory_limit");
-    if (row?.reason && !row.jobs && row.reason !== "file_unavailable")
+    if (row?.reason && row.reason !== "file_unavailable")
       return c.json({ error: { code: row.reason, message: t("ui.publish.engineError") } }, 503);
     const entry = entries.find((m) => m.id === model && m.openmesh.origin === "ignis");
     if (!entry?.openmesh.endpoints.includes(path)) return c.json(missing, 404);
@@ -571,7 +575,7 @@ export async function startPublishedServer(
       const began = performance.now();
       if (entry.openmesh.kind === "chat") {
         const updated = publication.verify
-          ? (await inventory(grant, c.req.raw.signal)).entries.find((m) => m.id === model)
+          ? (await inventory(grant, c.req.raw.signal, [])).entries.find((m) => m.id === model)
           : entry;
         if (!updated || !("tools" in updated.openmesh) || updated.openmesh.ready !== true)
           return c.json({ error: { code: "profile_unverified" } }, 503);

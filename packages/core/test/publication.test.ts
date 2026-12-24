@@ -250,6 +250,42 @@ it("refuses an implicit CPU fallback when an accelerator has been pinned", async
   expect(await verifyBackend(call, "model")).toBe(false);
   expect(call).toHaveBeenCalledWith("/motor/carregar", { modelo: "model" });
 });
+it("asks media workers only when they are listed or used, and all at once", async () => {
+  const { a, b, call, input, local } = await setup();
+  let started = 0;
+  let open = () => {};
+  local.available = vi.fn(async () => {
+    started++;
+    await new Promise<void>((done) => {
+      open = done;
+    });
+    return true;
+  });
+  // The worker never answers here. Text must not wait for it.
+  const body = { model: "arquivo/Qwen", input: "x", messages: [{ role: "user", content: "x" }] };
+  expect((await call(b, "chat/completions", body)).status).toBe(503);
+  expect((await call(b, "embeddings", body)).status).toBe(404);
+  expect((await call(b, "chat/completions", { ...body, model: local.id })).status).toBe(404);
+  const many = await call(b, "chat/completions", { ...body, n: 2 });
+  expect([many.status, ((await many.json()) as { error: { param: string } }).error.param]).toEqual([
+    400,
+    "n",
+  ]);
+  expect(started).toBe(0);
+  const job = call(a, "media/jobs", input);
+  await vi.waitFor(() => expect(started).toBe(1));
+  open();
+  expect((await job).status).toBe(202);
+
+  const all = [1, 2, 3].map((n) => ({ ...local, id: `local/m${n}` }));
+  const list = publicationInventory(
+    { host: "127.0.0.1", port: 0, grants: [], executors: all },
+    "http://127.0.0.1:1",
+    async () => Response.json({ data: [] }),
+  );
+  await vi.waitFor(() => expect(started).toBe(4));
+  void list.catch(() => {});
+});
 it("rejects an over-budget or full device before returning a job id", async () => {
   const jobs = new PublicationJobs({ gpu: { slots: 1, depth: 0, memoryMiB: 10 } });
   const model: MediaExecutor = {
