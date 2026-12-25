@@ -165,7 +165,7 @@ export function previewClient(): DesktopClient {
   });
   let openApps = [
     app("Google Chrome", "open", 2140),
-    app("Valkode", "open", 820, { client: true, connected: true, close: false }),
+    app("Electron", "open", 820, { title: "Valkode", client: true, connected: true, close: false }),
     app("ChatGPT", "open", 610),
     app("Microsoft Edge", "windows", 540),
     app("Windows Widgets", "windows", 210),

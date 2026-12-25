@@ -51,7 +51,8 @@ pub struct Process {
     started: u64,
     path: String,
     memory: u64,
-    window: bool,
+    /// The title of its window, when a person can see one.
+    title: Option<String>,
     closable: bool,
 }
 
@@ -60,9 +61,11 @@ struct App {
     path: String,
     pids: Vec<u32>,
     memory: u64,
-    window: bool,
+    title: Option<String>,
     /// Connected to OpenMesh now, or started what is.
     connected: bool,
+    /// The same for apps seen connected before.
+    client: bool,
 }
 
 /// The path without case and version numbers, so an updated app is still the same app.
@@ -96,7 +99,7 @@ fn launcher<'a>(all: &HashMap<u32, &'a Process>, process: &Process) -> Option<&'
 fn root<'a>(all: &HashMap<u32, &'a Process>, process: &'a Process) -> &'a Process {
     let mut root = process;
     while let Some(parent) = launcher(all, root) {
-        if root.window && app_id(&root.path) != app_id(&parent.path) {
+        if root.title.is_some() && app_id(&root.path) != app_id(&parent.path) {
             break;
         }
         root = parent;
@@ -117,11 +120,23 @@ fn lineage(all: &HashMap<u32, &Process>, pids: &BTreeSet<u32>) -> BTreeSet<Strin
     ids
 }
 
-/// The apps that can be closed, without OpenMesh and whatever started it.
-fn group(processes: &[Process], own: u32, connected: &BTreeSet<u32>) -> Vec<App> {
+/// The apps that can be closed, without OpenMesh and whatever started it. `known` are the ids of
+/// apps seen using OpenMesh before.
+fn group(
+    processes: &[Process],
+    own: u32,
+    connected: &BTreeSet<u32>,
+    known: &BTreeSet<String>,
+) -> Vec<App> {
     let all: HashMap<u32, &Process> = processes.iter().map(|p| (p.pid, p)).collect();
     let ours = lineage(&all, &BTreeSet::from([own]));
     let connected = lineage(&all, connected);
+    let known = processes
+        .iter()
+        .filter(|process| known.contains(&app_id(&root(&all, process).path)))
+        .map(|process| process.pid)
+        .collect();
+    let clients = lineage(&all, &known);
     let mut apps = BTreeMap::<String, App>::new();
     for process in processes.iter().filter(|process| process.closable) {
         let root = root(&all, process);
@@ -131,22 +146,23 @@ fn group(processes: &[Process], own: u32, connected: &BTreeSet<u32>) -> Vec<App>
         }
         let app = apps.entry(id.clone()).or_insert_with(|| App {
             connected: connected.contains(&id),
+            client: connected.contains(&id) || clients.contains(&id),
             id,
             path: root.path.clone(),
             pids: Vec::new(),
             memory: 0,
-            window: false,
+            title: None,
         });
         app.pids.push(process.pid);
         app.memory += process.memory;
-        app.window |= process.window;
+        app.title = app.title.take().or_else(|| process.title.clone());
     }
     apps.into_values().collect()
 }
 
 fn row(app: &App, settings: &OptimizerSettings) -> Option<Value> {
     let file = file_name(&app.path);
-    let kind = if app.window {
+    let kind = if app.title.is_some() {
         "open"
     } else if WINDOWS_EXTRAS.contains(&file.as_str()) {
         "windows"
@@ -155,17 +171,21 @@ fn row(app: &App, settings: &OptimizerSettings) -> Option<Value> {
     } else {
         return None;
     };
-    let client = app.connected || settings.clients.contains(&app.id);
-    let suggested = !client && kind != "background" && !KEPT.contains(&file.as_str());
+    let suggested = !app.client && kind != "background" && !KEPT.contains(&file.as_str());
     let close = settings.choices.get(&app.id).copied().unwrap_or(suggested);
     Some(json!({
         "id": app.id, "name": sys::name(&app.path), "kind": kind, "memoryMb": app.memory >> 20,
-        "client": client, "connected": app.connected, "close": close && !app.connected,
+        "title": app.title, "client": app.client, "connected": app.connected, "close": close && !app.connected,
     }))
 }
 
-fn apps(ports: &[u16]) -> Vec<App> {
-    group(&sys::processes(), std::process::id(), &connected(ports))
+fn apps(ports: &[u16], known: &BTreeSet<String>) -> Vec<App> {
+    group(
+        &sys::processes(),
+        std::process::id(),
+        &connected(ports),
+        known,
+    )
 }
 
 /// Processes with an open connection to one of OpenMesh's own ports.
@@ -177,7 +197,7 @@ pub fn connected(ports: &[u16]) -> BTreeSet<u32> {
 pub fn clients(connected: &BTreeSet<u32>) -> BTreeSet<String> {
     let processes = sys::processes();
     let all: HashMap<u32, &Process> = processes.iter().map(|p| (p.pid, p)).collect();
-    group(&processes, std::process::id(), &BTreeSet::new())
+    group(&processes, std::process::id(), connected, &BTreeSet::new())
         .into_iter()
         .filter(|app| {
             connected.iter().any(|pid| {
@@ -190,7 +210,7 @@ pub fn clients(connected: &BTreeSet<u32>) -> BTreeSet<String> {
 }
 
 pub fn list(ports: &[u16], settings: &OptimizerSettings) -> Vec<Value> {
-    let mut apps = apps(ports);
+    let mut apps = apps(ports, &settings.clients);
     apps.sort_by_key(|app| std::cmp::Reverse(app.memory));
     apps.iter().filter_map(|app| row(app, settings)).collect()
 }
@@ -198,7 +218,7 @@ pub fn list(ports: &[u16], settings: &OptimizerSettings) -> Vec<Value> {
 /// Closes the apps the user picked, and only those. Returns what happened for the dashboard.
 pub fn free(ports: &[u16], settings: &OptimizerSettings) -> Value {
     let picked = || -> Vec<App> {
-        apps(ports)
+        apps(ports, &settings.clients)
             .into_iter()
             .filter(|app| !app.connected && settings.choices.get(&app.id) == Some(&true))
             .collect()
@@ -209,7 +229,7 @@ pub fn free(ports: &[u16], settings: &OptimizerSettings) -> Value {
     }
     let asked: BTreeSet<&str> = before
         .iter()
-        .filter(|app| app.window)
+        .filter(|app| app.title.is_some())
         .map(|app| app.id.as_str())
         .collect();
     let deadline = Instant::now() + PATIENCE;
@@ -222,7 +242,7 @@ pub fn free(ports: &[u16], settings: &OptimizerSettings) -> Value {
         }
     };
     // What is left without a window went to the tray or never had one.
-    for app in left.iter().filter(|app| !app.window) {
+    for app in left.iter().filter(|app| app.title.is_none()) {
         app.pids.iter().copied().for_each(sys::terminate);
     }
     sleep(Duration::from_millis(500));
@@ -259,7 +279,7 @@ mod sys {
 
 #[cfg(windows)]
 mod sys {
-    use super::{BTreeSet, Process, file_name};
+    use super::{BTreeSet, HashMap, Process, file_name};
     use std::{
         mem::{size_of, zeroed},
         os::windows::ffi::OsStrExt,
@@ -286,8 +306,8 @@ mod sys {
             },
             UI::WindowsAndMessaging::{
                 EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongW,
-                GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
-                WM_CLOSE, WS_EX_TOOLWINDOW,
+                GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
+                WS_EX_TOOLWINDOW,
             },
         },
         core::BOOL,
@@ -329,6 +349,7 @@ mod sys {
     struct Window {
         handle: HWND,
         pid: u32,
+        title: String,
         /// A dialog belongs to another window and is answered by the user.
         dialog: bool,
     }
@@ -346,10 +367,10 @@ mod sys {
                 let class = String::from_utf16_lossy(&class[..length.max(0) as usize]);
                 let tool = GetWindowLongW(handle, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0;
                 // Store apps keep an invisible CoreWindow while suspended.
+                let mut title = [0u16; 256];
+                let length = GetWindowTextW(handle, title.as_mut_ptr(), title.len() as i32);
                 if class != "#32770"
-                    && (tool
-                        || class == "Windows.UI.Core.CoreWindow"
-                        || GetWindowTextLengthW(handle) == 0)
+                    && (tool || class == "Windows.UI.Core.CoreWindow" || length == 0)
                 {
                     return 1;
                 }
@@ -358,6 +379,7 @@ mod sys {
                 (*(list as *mut Vec<Window>)).push(Window {
                     handle,
                     pid,
+                    title: String::from_utf16_lossy(&title[..length.max(0) as usize]),
                     dialog: !GetWindow(handle, GW_OWNER).is_null(),
                 });
             }
@@ -390,7 +412,10 @@ mod sys {
             .process(sysinfo::Pid::from_u32(std::process::id()))
             .and_then(sysinfo::Process::session_id);
         let folder = windows_folder();
-        let visible: BTreeSet<u32> = windows().iter().map(|window| window.pid).collect();
+        let mut titles = HashMap::<u32, String>::new();
+        for window in windows() {
+            titles.entry(window.pid).or_insert(window.title);
+        }
         system
             .processes()
             .iter()
@@ -409,7 +434,10 @@ mod sys {
                         .and_then(|handle| handle.private_memory())
                         .unwrap_or(process.memory()),
                     // The web view of an app draws inside the app's window.
-                    window: visible.contains(&pid) && file_name(&path) != "msedgewebview2.exe",
+                    title: titles
+                        .get(&pid)
+                        .filter(|_| file_name(&path) != "msedgewebview2.exe")
+                        .cloned(),
                     path,
                     closable,
                 })
@@ -543,7 +571,7 @@ mod tests {
             started: u64::from(pid),
             path: path.to_owned(),
             memory: 100 << 20,
-            window,
+            title: window.then(|| path.to_owned()),
             closable: !path.starts_with("C:\\Windows\\"),
         }
     }
@@ -585,7 +613,7 @@ mod tests {
 
     #[test]
     fn helpers_belong_to_their_app_and_openmesh_and_windows_are_left_out() {
-        let apps = group(&desktop(), 10, &BTreeSet::new());
+        let apps = group(&desktop(), 10, &BTreeSet::new(), &BTreeSet::new());
         assert_eq!(
             ids(&apps),
             [
@@ -607,7 +635,7 @@ mod tests {
     #[test]
     fn a_connected_helper_protects_its_app_and_what_started_it() {
         let connected = |pid| {
-            let apps = group(&desktop(), 10, &BTreeSet::from([pid]));
+            let apps = group(&desktop(), 10, &BTreeSet::from([pid]), &BTreeSet::new());
             let ids: Vec<_> = apps
                 .into_iter()
                 .filter(|a| a.connected)
@@ -630,20 +658,48 @@ mod tests {
             started: 5,
             ..process(70, 20, "C:\\Old\\old.exe", false)
         });
-        let apps = group(&processes, 10, &BTreeSet::new());
+        let apps = group(&processes, 10, &BTreeSet::new(), &BTreeSet::new());
         assert!(ids(&apps).contains(&"c:\\old\\old.exe"));
+    }
+
+    #[test]
+    fn a_known_client_run_from_an_editor_keeps_the_editor_too() {
+        let mut processes = desktop();
+        processes.extend([
+            process(80, 1, "C:\\Code\\Code.exe", true),
+            process(81, 80, "C:\\Node\\node.exe", false),
+            process(82, 81, "D:\\Valkode\\electron@44.7.0\\electron.exe", true),
+        ]);
+        let known = BTreeSet::from([String::from("d:\\valkode\\electron@#\\electron.exe")]);
+        let kept: Vec<_> = group(&processes, 10, &BTreeSet::new(), &known)
+            .into_iter()
+            .filter(|app| app.client)
+            .map(|app| app.id)
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                "c:\\code\\code.exe",
+                "d:\\valkode\\electron@#\\electron.exe"
+            ]
+        );
     }
 
     #[test]
     fn suggests_open_apps_and_windows_extras_until_the_user_chooses() {
         let mut settings = OptimizerSettings::default();
         let close = |settings: &OptimizerSettings, connected: &[u32]| -> Vec<String> {
-            group(&desktop(), 10, &connected.iter().copied().collect())
-                .iter()
-                .filter_map(|app| row(app, settings))
-                .filter(|row| row["close"] == true)
-                .map(|row| file_name(row["id"].as_str().unwrap()))
-                .collect()
+            group(
+                &desktop(),
+                10,
+                &connected.iter().copied().collect(),
+                &settings.clients,
+            )
+            .iter()
+            .filter_map(|app| row(app, settings))
+            .filter(|row| row["close"] == true)
+            .map(|row| file_name(row["id"].as_str().unwrap()))
+            .collect()
         };
         assert_eq!(
             close(&settings, &[]),
@@ -794,27 +850,30 @@ mod windows_tests {
             start(folder.path(), role, ports[0]);
         }
         let running = || -> BTreeSet<&str> {
-            let open: BTreeSet<_> = apps(&ports).into_iter().map(|app| app.id).collect();
+            let open: BTreeSet<_> = apps(&ports, &BTreeSet::new())
+                .into_iter()
+                .map(|app| app.id)
+                .collect();
             roles
                 .into_iter()
                 .filter(|role| open.contains(&id(role)))
                 .collect()
         };
         let ready = || {
-            let apps = apps(&ports);
+            let apps = apps(&ports, &BTreeSet::new());
             roles.iter().all(|role| {
                 apps.iter().any(|app| {
                     app.id == id(role)
-                        && app.window == (*role != "background")
+                        && app.title.is_some() == (*role != "background")
                         && app.connected == (*role == "client")
                 })
             })
         };
         let deadline = Instant::now() + Duration::from_secs(20);
         while !ready() {
-            let found: Vec<_> = apps(&ports)
+            let found: Vec<_> = apps(&ports, &BTreeSet::new())
                 .into_iter()
-                .map(|app| (app.id, app.window, app.connected))
+                .map(|app| (app.id, app.title, app.connected))
                 .collect();
             assert!(Instant::now() < deadline, "not ready: {found:?}");
             sleep(Duration::from_millis(200));
@@ -831,7 +890,7 @@ mod windows_tests {
         };
         let report = free(&ports, &settings);
         let left = running();
-        for app in apps(&ports)
+        for app in apps(&ports, &BTreeSet::new())
             .iter()
             .filter(|app| roles.iter().any(|role| app.id == id(role)))
         {

@@ -115,6 +115,8 @@ export interface OpenApp {
   /** `windows` is what Windows starts by itself. */
   kind: "open" | "windows" | "background";
   memoryMb: number;
+  /** The title of its window: many apps share a name such as Electron. */
+  title?: string | null;
   /** Seen using OpenMesh, now or before. */
   client: boolean;
   /** Using OpenMesh right now, so it always stays open. */

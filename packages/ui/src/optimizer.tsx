@@ -88,6 +88,7 @@ export function Optimizer({ data, client, act }: PageProps) {
                       <Glyph name={app.name} />
                       <span className="mesh-pick-text">
                         <strong>{app.name}</strong>
+                        {app.title && app.title !== app.name && <small>{app.title}</small>}
                         <small>{size(app.memoryMb)}</small>
                         {app.client && <span className="mesh-badge is-live">{t("ui.optimizer.client")}</span>}
                       </span>

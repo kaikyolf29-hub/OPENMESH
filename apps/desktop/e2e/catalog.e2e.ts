@@ -68,6 +68,7 @@ test("the optimizer shows what it will close and never offers the app that uses 
   await toggle.click();
   await expect(app("Google Chrome")).toBeChecked();
   await expect(app("Radeon Software")).not.toBeChecked();
+  // Named by its window: the program itself only says Electron.
   await expect(app("Valkode")).toBeDisabled();
   await expect(app("Valkode")).not.toBeChecked();
   await app("ChatGPT").uncheck();
