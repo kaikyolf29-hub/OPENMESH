@@ -12,6 +12,12 @@ instale os redistribuíveis do Visual C++ pelo instalador do Visual Studio para 
 No macOS, o app se conecta ao Ollama local. Os pacotes
 de teste saem em `apps/desktop/src-tauri/target/release/bundle/`.
 
+No Windows, o mesmo comando compila duas bibliotecas do llama.cpp para placas AMD Polaris (RX 400 e
+RX 500), da versão fixada no manifesto do Ignis e com `scripts/polaris-engine.patch`. Precisa das
+ferramentas de C++ do Visual Studio com CMake e, sem a variável `VULKAN_SDK`, baixa o Vulkan SDK (278 MB).
+O resultado fica em `apps/desktop/.polaris-engine/`. O Ignis só usa essas bibliotecas nessas placas. Ao
+trocar a versão do llama.cpp, confira se o patch ainda aplica.
+
 No Windows e Linux, abra o app e selecione **Preparar motor local** na primeira execução. O Ignis
 baixa o motor e o modelo de teste. Na tela **Conectar**, gere e copie a chave do Core. O endereço
 padrão é `http://127.0.0.1:11471`. A tela mostra os exemplos dos clientes.

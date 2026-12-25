@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { prepareIgnisSource } from "./ignis-source.mjs";
+import { buildPolarisEngine } from "./polaris-engine.mjs";
 
 const desktop = fileURLToPath(new URL("../", import.meta.url));
 const binaries = join(desktop, "src-tauri", "binaries");
@@ -74,6 +75,7 @@ try {
       for (const dll of winRuntime) {
         await copyFile(join(source, "app", "src-tauri", "recursos", "vcrt", dll), join(vcrt, dll));
       }
+      await buildPolarisEngine(join(source, "manifest", "motores.json"), join(binaries, "motor-polaris"));
     }
   }
 } finally {

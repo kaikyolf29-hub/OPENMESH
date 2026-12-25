@@ -177,8 +177,14 @@ index d1c0351..b11cd43 100644
 +        }
 +    }
 +
+diff --git a/crates/ignis-core/src/benchmark.rs b/crates/ignis-core/src/benchmark.rs
+index e9cb4d4..62832d0 100644
+--- a/crates/ignis-core/src/benchmark.rs
++++ b/crates/ignis-core/src/benchmark.rs
+@@ -110,0 +111 @@ pub async fn bench_one_com(
++        ambiente: vec![],
 diff --git a/crates/ignis-core/src/budget.rs b/crates/ignis-core/src/budget.rs
-index 061d60a..15a8c56 100644
+index 061d60a..bbd6fdf 100644
 --- a/crates/ignis-core/src/budget.rs
 +++ b/crates/ignis-core/src/budget.rs
 @@ -6,0 +7,4 @@ const MB: u64 = 1024 * 1024;
@@ -207,10 +213,15 @@ index 061d60a..15a8c56 100644
 @@ -123 +139 @@ impl Plano {
 -        if self.todas_na_placa {
 +        if self.todas_na_placa || self.especialistas_fora {
-@@ -130,0 +147,11 @@ impl Plano {
+@@ -130,0 +147,16 @@ impl Plano {
 +/// RAM para guardar conversas anteriores (`--cache-ram`). O llama.cpp usaria até 8 GB sem olhar o computador:
 +/// aqui é um quarto do que sobra depois do modelo e da folga, e nada quando sobra pouco.
-+pub fn cache_conversas_mb(ram_livre_mb: u64, ram_do_modelo_mb: u64) -> u64 {
++/// No modo dividido os especialistas são lidos do arquivo e cedem lugar: até 1 GB evita reler a conversa
++/// inteira depois de um pedido curto no meio dela (o título, por exemplo).
++pub fn cache_conversas_mb(ram_livre_mb: u64, ram_do_modelo_mb: u64, dividido: bool) -> u64 {
++    if dividido {
++        return (ram_livre_mb / 8).min(1024);
++    }
 +    let mb = (ram_livre_mb.saturating_sub(ram_do_modelo_mb + FOLGA_RAM_MB) / 4).min(8192);
 +    if mb < 256 {
 +        0
@@ -219,7 +230,7 @@ index 061d60a..15a8c56 100644
 +    }
 +}
 +
-@@ -217,0 +245,46 @@ pub fn plan_com(shape: &ModelShape, rec: &Recursos, pedido: &PedidoContexto) ->
+@@ -217,0 +250,46 @@ pub fn plan_com(shape: &ModelShape, rec: &Recursos, pedido: &PedidoContexto) ->
 +    let normal = plan_inteiro(shape, rec, pedido);
 +    if !pedido.dividir || shape.especialistas == 0 {
 +        return normal;
@@ -266,34 +277,36 @@ index 061d60a..15a8c56 100644
 +}
 +
 +fn plan_inteiro(shape: &ModelShape, rec: &Recursos, pedido: &PedidoContexto) -> Plano {
-@@ -239 +312 @@ pub fn contexto_possivel(shape: &ModelShape, rec: &Recursos, cache: CacheKv) ->
+@@ -239 +317 @@ pub fn contexto_possivel(shape: &ModelShape, rec: &Recursos, cache: CacheKv) ->
 -    let p = plan_com(shape, rec, &PedidoContexto { contexto: Some(treino), cache });
 +    let p = plan_com(shape, rec, &PedidoContexto { contexto: Some(treino), cache, dividir: false });
-@@ -263,0 +337 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
+@@ -263,0 +342 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
 +            especialistas_fora: false,
-@@ -297,0 +372 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
+@@ -297,0 +377 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
 +                especialistas_fora: false,
-@@ -321,0 +397 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
+@@ -321,0 +402 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
 +            especialistas_fora: false,
-@@ -335,0 +412 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
+@@ -335,0 +417 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
 +        especialistas_fora: false,
-@@ -351 +428 @@ mod tests {
+@@ -351 +433 @@ mod tests {
 -        ModelShape { tamanho_arquivo: size, camadas, kv_bytes_por_token: kv_kb * 1024, contexto_max: ctx_max, embd }
 +        ModelShape { tamanho_arquivo: size, camadas, kv_bytes_por_token: kv_kb * 1024, contexto_max: ctx_max, embd, ..Default::default() }
-@@ -359,0 +437,9 @@ mod tests {
+@@ -359,0 +442,11 @@ mod tests {
 +    #[test]
 +    fn cache_de_conversas_respeita_a_ram() {
-+        assert_eq!(cache_conversas_mb(9216, 0), 2048, "16 GB com o modelo na placa");
-+        assert_eq!(cache_conversas_mb(9216, 6000), 548);
-+        assert_eq!(cache_conversas_mb(4096, 2800), 0);
-+        assert_eq!(cache_conversas_mb(1000, 5000), 0);
-+        assert_eq!(cache_conversas_mb(128_000, 0), 8192);
++        assert_eq!(cache_conversas_mb(9216, 0, false), 2048, "16 GB com o modelo na placa");
++        assert_eq!(cache_conversas_mb(9216, 6000, false), 548);
++        assert_eq!(cache_conversas_mb(4096, 2800, false), 0);
++        assert_eq!(cache_conversas_mb(1000, 5000, false), 0);
++        assert_eq!(cache_conversas_mb(128_000, 0, false), 8192);
++        assert_eq!(cache_conversas_mb(9216, 17_500, true), 1024, "Qwen4 35B dividido com 16 GB");
++        assert_eq!(cache_conversas_mb(4096, 17_500, true), 512);
 +    }
 +
-@@ -427 +513 @@ mod tests {
+@@ -427 +520 @@ mod tests {
 -        PedidoContexto { contexto, cache }
 +        PedidoContexto { contexto, cache, dividir: false }
-@@ -494,0 +581,36 @@ mod tests {
+@@ -494,0 +588,36 @@ mod tests {
 +    /// Qwen4 35B-A3B em 4 bits (UD-IQ4_XS): 20,5 GB, dos quais uns 16,5 GB de especialistas.
 +    fn qwen4_35b() -> ModelShape {
 +        ModelShape {
@@ -337,13 +350,48 @@ index 71b03a2..651b8a8 100644
 @@ -83,0 +84 @@ impl CatalogModel {
 +            ..Default::default()
 diff --git a/crates/ignis-core/src/engine/install.rs b/crates/ignis-core/src/engine/install.rs
-index 524d7c7..027a142 100644
+index 524d7c7..f21a2b2 100644
 --- a/crates/ignis-core/src/engine/install.rs
 +++ b/crates/ignis-core/src/engine/install.rs
-@@ -219,0 +220,5 @@ impl EngineStore {
+@@ -83,0 +84,16 @@ impl EngineStore {
++    /// Troca os arquivos do motor pelos que vêm com o app para placas Polaris, na pasta
++    /// `motor-polaris/<versão do llama.cpp>` ao lado dos extras. Devolve se todos estão em uso.
++    pub fn aplicar_polaris(&self, versao: &str, dir: &Path) -> bool {
++        let Some(src) = self.extras.as_ref().map(|e| e.with_file_name("motor-polaris").join(versao)) else { return false };
++        let Ok(rd) = std::fs::read_dir(src) else { return false };
++        let trocas: Vec<bool> = rd
++            .flatten()
++            .map(|e| {
++                let (de, para) = (e.path(), dir.join(e.file_name()));
++                let igual = std::fs::read(&de).is_ok_and(|novo| std::fs::read(&para).is_ok_and(|atual| atual == novo));
++                igual || std::fs::copy(&de, &para).map_err(|err| tracing::warn!("não troquei {}: {err}", para.display())).is_ok()
++            })
++            .collect();
++        !trocas.is_empty() && trocas.iter().all(|ok| *ok)
++    }
++
+@@ -219,0 +236,5 @@ impl EngineStore {
 +    /// Há motores instalados, mas nenhum desta versão?
 +    pub fn tem_so_outra_versao(&self, versao: &str) -> bool {
 +        !self.root.join(versao).is_dir() && std::fs::read_dir(&self.root).is_ok_and(|rd| rd.flatten().any(|e| e.path().is_dir()))
++    }
++
+@@ -375,0 +397,17 @@ mod tests {
++    #[test]
++    fn motor_polaris_troca_so_a_versao_certa() {
++        let tmp = tempfile::tempdir().unwrap();
++        let (extras, motor) = (tmp.path().join("vcrt"), tmp.path().join("motor"));
++        let novo = tmp.path().join("motor-polaris").join("b2");
++        for d in [&extras, &motor, &novo] {
++            std::fs::create_dir_all(d).unwrap();
++        }
++        std::fs::write(novo.join("ggml-vulkan.dll"), b"polaris").unwrap();
++        std::fs::write(motor.join("ggml-vulkan.dll"), b"oficial").unwrap();
++        let store = EngineStore::new(tmp.path().join("m"), tmp.path().join("d")).with_extras(Some(extras));
++        assert!(!store.aplicar_polaris("b1", &motor));
++        assert_eq!(std::fs::read(motor.join("ggml-vulkan.dll")).unwrap(), b"oficial");
++        assert!(store.aplicar_polaris("b2", &motor) && store.aplicar_polaris("b2", &motor));
++        assert_eq!(std::fs::read(motor.join("ggml-vulkan.dll")).unwrap(), b"polaris");
 +    }
 +
 diff --git a/crates/ignis-core/src/engine/manifest.rs b/crates/ignis-core/src/engine/manifest.rs
@@ -480,6 +528,15 @@ index 89c6095..9990d4f 100644
 +        assert_eq!(ModelInfo::from_metadata(&m).kv_bytes_por_token(), 11 * 2 * 512 * 2);
 +    }
 +
+diff --git a/crates/ignis-core/src/gpu/mod.rs b/crates/ignis-core/src/gpu/mod.rs
+index c51b29d..80b7571 100644
+--- a/crates/ignis-core/src/gpu/mod.rs
++++ b/crates/ignis-core/src/gpu/mod.rs
+@@ -90,0 +91,4 @@ impl Gpu {
++    /// Geração Polaris da AMD (RX 400 e RX 500).
++    pub fn polaris(&self) -> bool {
++        self.alvo_gfx.as_deref() == Some("gfx803")
++    }
 diff --git a/crates/ignis-core/src/lib.rs b/crates/ignis-core/src/lib.rs
 index 0d44b5a..3bc9e13 100644
 --- a/crates/ignis-core/src/lib.rs
@@ -1074,7 +1131,7 @@ index 0000000..b708b71
 +    }
 +}
 diff --git a/crates/ignis-core/src/service.rs b/crates/ignis-core/src/service.rs
-index 81d6a21..aa27392 100644
+index 81d6a21..43a3cee 100644
 --- a/crates/ignis-core/src/service.rs
 +++ b/crates/ignis-core/src/service.rs
 @@ -114,0 +115,2 @@ pub struct OpcoesModelo {
@@ -1151,7 +1208,17 @@ index 81d6a21..aa27392 100644
 @@ -1096 +1123 @@ impl Motor {
 -                let spec = supervisor::LaunchSpec {
 +                let mut spec = supervisor::LaunchSpec {
-@@ -1111,0 +1139,23 @@ impl Motor {
+@@ -1105,0 +1133 @@ impl Motor {
++                    ambiente: vec![],
+@@ -1111,0 +1140,36 @@ impl Motor {
++                let polaris = cfg!(windows) && cand.backend == Backend::Vulkan && principal.as_ref().is_some_and(|g| g.polaris());
++                if polaris {
++                    // no Windows, a fila só de cálculo destas placas gasta o dobro do tempo em cada conta
++                    spec.ambiente.push(("GGML_VK_ALLOW_GRAPHICS_QUEUE".into(), "1".into()));
++                    if let Some(dir) = exe.parent() {
++                        self.store.aplicar_polaris(&self.manifest().llama_cpp.versao, dir);
++                    }
++                }
 +                let options = self.especialistas(&model.id, &cand.variante, &plano);
 +                let profile = match crate::prontidao::plan(&mut spec, &plano, &model, principal.as_ref(), &options, &self.prontidao).await {
 +                    Ok(p) if !self.bad_profiles.lock().unwrap().contains(&p.key) => p,
@@ -1169,16 +1236,21 @@ index 81d6a21..aa27392 100644
 +                };
 +                // depois do perfil: muda com a RAM livre e não altera o que foi provado
 +                if cand.backend != Backend::Proprio && !model.embeddings {
-+                    let mb = budget::cache_conversas_mb(det.ram_livre_mb, plano.memoria_ram_mb);
++                    let mb = budget::cache_conversas_mb(det.ram_livre_mb, plano.memoria_ram_mb, plano.especialistas_fora);
 +                    spec.args_extras.extend(["--cache-ram".into(), mb.to_string()]);
 +                }
 +                if plano.especialistas_fora {
 +                    spec.args_extras.extend(["--fit-target".into(), budget::FOLGA_DIVIDIDO_MB.to_string()]);
++                    // com aviso, os especialistas não cabem na RAM e cada bloco do pedido os relê do SSD: blocos maiores
++                    // leem menos vezes. Custa uns 500 MB da placa, por isso só com 8 GB ou mais
++                    if polaris && plano.aviso.is_some() && rec.vram_livre_mb >= Some(6500) {
++                        spec.args_extras.extend(["-ub", "4096", "-b", "4096"].map(String::from));
++                    }
 +                }
-@@ -1122 +1172 @@ impl Motor {
+@@ -1122 +1186 @@ impl Motor {
 -                    Ok(server) => {
 +                    Ok(mut server) => {
-@@ -1125,0 +1176,23 @@ impl Motor {
+@@ -1125,0 +1190,23 @@ impl Motor {
 +                        let key = profile.key.clone();
 +                        let readiness =
 +                            match crate::prontidao::prove(&mut server, &self.local, profile, contexto_carregado, &self.prontidao).await {
@@ -1202,38 +1274,38 @@ index 81d6a21..aa27392 100644
 +                                options,
 +                            ),
 +                        );
-@@ -1126,0 +1200 @@ impl Motor {
+@@ -1126,0 +1214 @@ impl Motor {
 +                            readiness,
-@@ -1139 +1213,5 @@ impl Motor {
+@@ -1139 +1227,5 @@ impl Motor {
 -                            contexto_possivel: budget::contexto_possivel(&shape, &rec, cache),
 +                            contexto_possivel: if plano.especialistas_fora {
 +                                Some(contexto_carregado)
 +                            } else {
 +                                budget::contexto_possivel(&shape, &rec, cache)
 +                            },
-@@ -1178,0 +1257,5 @@ impl Motor {
+@@ -1178,0 +1271,5 @@ impl Motor {
 +                        if motivo.contains("sem memória") && plano.especialistas_fora && plano.contexto > 8192 {
 +                            plano.contexto /= 2;
 +                            self.aviso("aviso", format!("A placa ficou sem memória; tentando com contexto de {}.", plano.contexto));
 +                            continue;
 +                        }
-@@ -1179,0 +1263 @@ impl Motor {
+@@ -1179,0 +1277 @@ impl Motor {
 +                            plano.especialistas_fora = false;
-@@ -1197 +1281 @@ impl Motor {
+@@ -1197 +1295 @@ impl Motor {
 -                            self.q8_falhou.lock().unwrap().insert(cand.variante.clone());
 +                            self.q8_falhou.lock().unwrap().insert(format!("{}:{}:{pedido:?}", model.id, cand.variante));
-@@ -1212 +1296 @@ impl Motor {
+@@ -1212 +1310 @@ impl Motor {
 -                            self.fa_falhou.lock().unwrap().insert(cand.variante.clone());
 +                            self.fa_falhou.lock().unwrap().insert(format!("{}:{}:{pedido:?}", model.id, cand.variante));
-@@ -1217 +1301 @@ impl Motor {
+@@ -1217 +1315 @@ impl Motor {
 -                        self.mark_failed(&cand.variante);
 +                        self.bad_profiles.lock().unwrap().insert(profile.key);
-@@ -1228,0 +1313,4 @@ impl Motor {
+@@ -1228,0 +1327,4 @@ impl Motor {
 +        // Restore a previous selection without replaying the caller's request.
 +        if self.settings().motor_forcado.is_some() && self.restore_profile(model_id).is_ok() {
 +            self.aviso("aviso", "Perfil anterior selecionado. Gere novamente após conferir o motor.");
 +        }
-@@ -1231,0 +1320,27 @@ impl Motor {
+@@ -1231,0 +1334,27 @@ impl Motor {
 +    /// Perfil escolhido à mão para este motor; senão, o do modo dividido quando o plano usa.
 +    fn especialistas(&self, id: &str, variante: &str, plano: &Plano) -> crate::prontidao::Experts {
 +        let manual = self.experts.lock().unwrap().get(&(id.to_string(), variante.to_string())).cloned().unwrap_or_default();
@@ -1261,15 +1333,15 @@ index 81d6a21..aa27392 100644
 +        Ok(())
 +    }
 +
-@@ -1237 +1352 @@ impl Motor {
+@@ -1237 +1366 @@ impl Motor {
 -            return budget::PedidoContexto { contexto: Some(s.contexto_preferido.min(8192)), cache: budget::CacheKv::F16 };
 +            return budget::PedidoContexto { contexto: Some(s.contexto_preferido.min(8192)), cache: budget::CacheKv::F16, dividir: false };
-@@ -1242 +1357,3 @@ impl Motor {
+@@ -1242 +1371,3 @@ impl Motor {
 -            cache: o.cache_kv.unwrap_or(s.cache_kv),
 +            // dividido, cada MB da conversa sai do cache de especialistas: 8 bits por padrão
 +            cache: o.cache_kv.unwrap_or(if o.dividir { budget::CacheKv::Q8_0 } else { s.cache_kv }),
 +            dividir: o.dividir,
-@@ -1245,0 +1363,7 @@ impl Motor {
+@@ -1245,0 +1377,7 @@ impl Motor {
 +    /// Contexto que o modo dividido vai pedir para este modelo (None = modo desligado).
 +    pub fn contexto_dividido(&self, model: &InstalledModel) -> Option<u32> {
 +        let p = self.pedido_para(model);
@@ -1277,7 +1349,7 @@ index 81d6a21..aa27392 100644
 +        p.dividir.then(|| p.contexto.unwrap_or(budget::CONTEXTO_AUTO_TETO).min(treino))
 +    }
 +
-@@ -1308,0 +1433,7 @@ impl Motor {
+@@ -1308,0 +1447,7 @@ impl Motor {
 +        let deadline = std::time::Instant::now();
 +        while self.ativos_slot[sl].load(Ordering::SeqCst) > 0 {
 +            if deadline.elapsed() > Duration::from_secs(120) {
@@ -1285,26 +1357,36 @@ index 81d6a21..aa27392 100644
 +            }
 +            tokio::time::sleep(Duration::from_millis(50)).await;
 +        }
-@@ -1315 +1445,0 @@ impl Motor {
+@@ -1315 +1459,0 @@ impl Motor {
 -        drop(g);
-@@ -1316,0 +1447 @@ impl Motor {
+@@ -1316,0 +1461 @@ impl Motor {
 +        drop(g);
-@@ -1897,0 +2029 @@ impl Motor {
+@@ -1897,0 +2043 @@ impl Motor {
 +            ..Default::default()
-@@ -2219,0 +2352,3 @@ impl Motor {
+@@ -2219,0 +2366,3 @@ impl Motor {
 +            if me.candidates().iter().any(|c| c.disponivel && c.variante != VARIANTE_PROPRIA && me.engine_exe(&c.variante).is_some()) {
 +                me.store.remove_other_versions(&m.llama_cpp.versao);
 +            }
+diff --git a/crates/ignis-core/src/service_audio.rs b/crates/ignis-core/src/service_audio.rs
+index 2ba317b..b88732c 100644
+--- a/crates/ignis-core/src/service_audio.rs
++++ b/crates/ignis-core/src/service_audio.rs
+@@ -306,0 +307 @@ impl Motor {
++                ambiente: vec![],
 diff --git a/crates/ignis-core/src/supervisor.rs b/crates/ignis-core/src/supervisor.rs
-index aa28934..0b165c4 100644
+index aa28934..fa2a7ac 100644
 --- a/crates/ignis-core/src/supervisor.rs
 +++ b/crates/ignis-core/src/supervisor.rs
-@@ -141,0 +142,4 @@ impl Server {
+@@ -32,0 +33,3 @@ pub struct LaunchSpec {
++    /// Variáveis de ambiente do motor.
++    #[serde(default)]
++    pub ambiente: Vec<(String, String)>,
+@@ -141,0 +145,4 @@ impl Server {
 +    pub fn hardware(&self) -> Vec<String> {
 +        self.marcas.lock().unwrap().iter().cloned().collect()
 +    }
 +
-@@ -208 +212,8 @@ fn eh_marca(line: &str) -> bool {
+@@ -208 +215,8 @@ fn eh_marca(line: &str) -> bool {
 -    l.contains("flash") || l.contains("type_k") || l.contains("n_ctx") || l.contains("kv_cache: size")
 +    l.contains("using device")
 +        || l.contains("offloaded ")
@@ -1314,7 +1396,7 @@ index aa28934..0b165c4 100644
 +        || l.contains("type_k")
 +        || l.contains("n_ctx")
 +        || l.contains("kv_cache: size")
-@@ -266,0 +278,7 @@ fn prepare_command(spec: &LaunchSpec, porta: u16) -> Command {
+@@ -266,0 +281,8 @@ fn prepare_command(spec: &LaunchSpec, porta: u16) -> Command {
 +    // Never inherit a global prompt cache, network binding or engine control token.
 +    for (name, _) in std::env::vars_os() {
 +        if name.to_string_lossy().to_ascii_uppercase().starts_with("LLAMA_ARG_") {
@@ -1322,6 +1404,9 @@ index aa28934..0b165c4 100644
 +        }
 +    }
 +    cmd.env_remove("IGNIS_TOKEN");
++    cmd.envs(spec.ambiente.iter().map(|(nome, valor)| (nome, valor)));
+@@ -446,0 +469 @@ mod tests {
++            ambiente: vec![],
 diff --git a/manifest/motores.json b/manifest/motores.json
 index b43ebc4..a797a04 100644
 --- a/manifest/motores.json
