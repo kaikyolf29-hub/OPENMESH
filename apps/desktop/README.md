@@ -27,7 +27,8 @@ No Windows, **Otimizar o PC**, no Catálogo, fecha outros apps para sobrar RAM p
   Game Bar, Vincular ao Celular). Terminais, acesso remoto e os outros em segundo plano vêm
   desmarcados. A escolha fica salva.
 - O app que está conectado às portas do OpenMesh nunca fecha, nem o que o abriu. Quem já se
-  conectou antes vem desmarcado.
+  conectou antes vem desmarcado. Até algum app usar o OpenMesh, nenhum app com janela vem marcado,
+  porque qualquer um pode ser o principal.
 - Com o interruptor ligado, os apps marcados fecham de novo quando um modelo local começa a
   carregar.
 - O fechamento é o mesmo do X da janela. Depois de 8 segundos, o app que ainda mostra uma janela

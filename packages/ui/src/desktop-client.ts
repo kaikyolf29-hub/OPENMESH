@@ -127,6 +127,8 @@ export interface OpenApp {
 
 export interface OptimizerState {
   enabled: boolean;
+  /** Some app has used OpenMesh, so the main one can be told apart. */
+  clientKnown: boolean;
   last?: { at: number; freedMb: number; closed: string[]; waiting: string[] };
 }
 

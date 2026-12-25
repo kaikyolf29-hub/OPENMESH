@@ -13,7 +13,7 @@ export function Optimizer({ data, client, act }: PageProps) {
   const [apps, setApps] = useState<OpenApp[]>();
   const [closing, setClosing] = useState(false);
   if (!data.optimizer) return null;
-  const { enabled, last } = data.optimizer;
+  const { enabled, clientKnown, last } = data.optimizer;
   const size = (mb: number) => formatBytes(mb * 1024 ** 2, i18n.language);
   const names = (list: string[]) =>
     new Intl.ListFormat(i18n.language === "pt" ? "pt-BR" : "en-US").format(list);
@@ -62,7 +62,7 @@ export function Optimizer({ data, client, act }: PageProps) {
       </div>
       {apps ? (
         <>
-          {apps.length > 0 && !apps.some((app) => app.client) && (
+          {!clientKnown && apps.length > 0 && !apps.some((app) => app.client) && (
             <p className="mesh-error">{t("ui.optimizer.noClient")}</p>
           )}
           {kinds.map((kind) => {

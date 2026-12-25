@@ -252,9 +252,11 @@ impl Desktop {
         };
         // Closing other apps is only implemented for Windows.
         let optimizer = cfg!(windows).then(|| {
-            without_nulls(
-                json!({ "enabled": self.settings.optimizer.enabled, "last": self.optimized }),
-            )
+            without_nulls(json!({
+                "enabled": self.settings.optimizer.enabled,
+                "clientKnown": !self.settings.optimizer.clients.is_empty(),
+                "last": self.optimized,
+            }))
         });
         without_nulls(json!({
             "optimizer": optimizer,

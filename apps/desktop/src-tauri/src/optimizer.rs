@@ -19,7 +19,7 @@ const PATIENCE: Duration = Duration::from_secs(8);
 const LISTED_BYTES: u64 = 20 << 20;
 
 /// What Windows starts or keeps running by itself outside its own folder.
-const WINDOWS_EXTRAS: [&str; 12] = [
+const WINDOWS_EXTRAS: [&str; 13] = [
     "copilot.exe",
     "crossdeviceservice.exe",
     "gamebar.exe",
@@ -29,6 +29,7 @@ const WINDOWS_EXTRAS: [&str; 12] = [
     "msedge.exe",
     "phoneexperiencehost.exe",
     "webexperiencehostapp.exe",
+    "widgetboard.exe",
     "widgets.exe",
     "widgetservice.exe",
     "xboxpcappft.exe",
@@ -160,7 +161,9 @@ fn group(
     apps.into_values().collect()
 }
 
-fn row(app: &App, settings: &OptimizerSettings) -> Option<Value> {
+/// `client_known` is false until OpenMesh has seen who uses it. Any open app could be the main one
+/// then, so none is suggested.
+fn row(app: &App, settings: &OptimizerSettings, client_known: bool) -> Option<Value> {
     let file = file_name(&app.path);
     let kind = if app.title.is_some() {
         "open"
@@ -171,7 +174,12 @@ fn row(app: &App, settings: &OptimizerSettings) -> Option<Value> {
     } else {
         return None;
     };
-    let suggested = !app.client && kind != "background" && !KEPT.contains(&file.as_str());
+    let suggested = match kind {
+        "open" => client_known,
+        "windows" => true,
+        _ => false,
+    } && !app.client
+        && !KEPT.contains(&file.as_str());
     let close = settings.choices.get(&app.id).copied().unwrap_or(suggested);
     Some(json!({
         "id": app.id, "name": sys::name(&app.path), "kind": kind, "memoryMb": app.memory >> 20,
@@ -212,7 +220,10 @@ pub fn clients(connected: &BTreeSet<u32>) -> BTreeSet<String> {
 pub fn list(ports: &[u16], settings: &OptimizerSettings) -> Vec<Value> {
     let mut apps = apps(ports, &settings.clients);
     apps.sort_by_key(|app| std::cmp::Reverse(app.memory));
-    apps.iter().filter_map(|app| row(app, settings)).collect()
+    let client_known = !settings.clients.is_empty() || apps.iter().any(|app| app.connected);
+    apps.iter()
+        .filter_map(|app| row(app, settings, client_known))
+        .collect()
 }
 
 /// Closes the apps the user picked, and only those. Returns what happened for the dashboard.
@@ -696,15 +707,13 @@ mod tests {
                 &settings.clients,
             )
             .iter()
-            .filter_map(|app| row(app, settings))
+            .filter_map(|app| row(app, settings, !settings.clients.is_empty()))
             .filter(|row| row["close"] == true)
             .map(|row| file_name(row["id"].as_str().unwrap()))
             .collect()
         };
-        assert_eq!(
-            close(&settings, &[]),
-            ["chrome.exe", "widgets.exe", "valkode.exe"]
-        );
+        // Nobody used OpenMesh yet: an open app could be the main one.
+        assert_eq!(close(&settings, &[]), ["widgets.exe"]);
         // Known to use OpenMesh: kept even while it is not connected.
         settings
             .clients

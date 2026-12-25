@@ -146,7 +146,7 @@ export function previewClient(): DesktopClient {
     inspector: true,
     license: "active",
     noTraining: false,
-    optimizer: { enabled: false },
+    optimizer: { enabled: false, clientKnown: true },
   };
   const app = (
     name: string,
@@ -347,6 +347,7 @@ export function previewClient(): DesktopClient {
       if (state.engine?.ramFreeMb) state.engine.ramFreeMb += freedMb;
       state.optimizer = {
         enabled,
+        clientKnown: true,
         ...(enabled && {
           last: { at: Date.now(), freedMb, closed: closing.map(({ name }) => name), waiting: [] },
         }),
