@@ -308,6 +308,59 @@ it("asks media workers only when they are listed or used, and all at once", asyn
   await vi.waitFor(() => expect(started).toBe(4));
   void list.catch(() => {});
 });
+it("waits minutes for the local engine and never pauses it after failures", async () => {
+  const id = "hf/slow-MoE";
+  const readiness = { tools: true, reasoning_off: true, reasoning_on: true, fingerprint: "x" };
+  let reply = async () => new Response("{}", { status: 503 });
+  let calls = 0;
+  const key = randomUUID();
+  const server = await startPublishedServer(
+    {
+      host: "127.0.0.1",
+      port: 0,
+      grants: [{ digest: keyDigest(key), models: [id] }],
+      jobs: new PublicationJobs({ ignis: { slots: 2 } }),
+    },
+    "http://127.0.0.1:11470",
+    async (url) => {
+      if (String(url).endsWith("/models"))
+        return Response.json({ data: [{ id, ignis: { carregado: true, readiness } }] });
+      calls++;
+      return reply();
+    },
+  );
+  close.push(server.close);
+  const ask = () =>
+    fetch(`${server.url}/v1/chat/completions`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: id, messages: [{ role: "user", content: "x" }] }),
+    });
+  for (let i = 0; i < 4; i++) expect((await ask()).status).toBe(503);
+
+  // One real millisecond stands for one second, so this prompt takes over 3 minutes to read.
+  const sleep = globalThis.setTimeout;
+  const clock = vi
+    .spyOn(globalThis, "setTimeout")
+    .mockImplementation(((fn: (...args: unknown[]) => void, ms = 0, ...args: unknown[]) =>
+      sleep(fn, ms / 1000, ...args)) as typeof setTimeout);
+  calls = 0;
+  reply = async () => {
+    await new Promise((done) => sleep(done, 200));
+    return new Response(
+      'data: {"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  };
+  try {
+    // With two slots, the title request that apps send next to the chat is not refused while the chat waits.
+    const answers = await Promise.all([ask(), ask()]);
+    expect([...answers.map((a) => a.status), calls]).toEqual([200, 200, 2]);
+    for (const answer of answers) expect(await answer.text()).toContain("ok");
+  } finally {
+    clock.mockRestore();
+  }
+});
 it("rejects an over-budget or full device before returning a job id", async () => {
   const jobs = new PublicationJobs({ gpu: { slots: 1, depth: 0, memoryMiB: 10 } });
   const model: MediaExecutor = {

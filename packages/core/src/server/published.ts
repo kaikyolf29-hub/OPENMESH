@@ -6,6 +6,7 @@ import { bodyLimit } from "hono/body-limit";
 import { configSchema } from "../config/index.js";
 import type { RouterHooks } from "../contracts/index.js";
 import { IgnisAdapter } from "../providers/ignis/index.js";
+import { CircuitBreaker } from "../resilience/index.js";
 import { Router } from "../router/index.js";
 import { createApp } from "./app.js";
 import { CapacityError } from "./device-queue.js";
@@ -345,6 +346,11 @@ export async function publicationInventory(
   return { rows, entries: [...local, ...media] };
 }
 
+/** Even an open time of 0 would let only one request through at a time after a failure. */
+class NeverPaused extends CircuitBreaker {
+  override recordFailure(): void {}
+}
+
 export async function startPublishedServer(
   publication: PublicationConfig,
   origin: string,
@@ -380,6 +386,10 @@ export async function startPublishedServer(
       config,
       credentials: new Map([[credential.id, credential]]),
       adapters: new Map([["ignis", new IgnisAdapter({ fetch: fetchEngine })]]),
+      // The engine of this computer is the only candidate and can take minutes to read a long prompt:
+      // giving up early only starts the same work again, and pausing it leaves no model at all.
+      firstChunkTimeoutMs: 600_000,
+      breaker: new NeverPaused(),
       ...(hooks && { hooks }),
     });
     const app = createApp({ router, boundModel: model });
