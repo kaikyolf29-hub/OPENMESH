@@ -40,7 +40,7 @@ export async function startEngine(binary: string, profile: string, secrets: stri
     };
     async function call(path: string, body?: object) {
       const result = await request(origin + path, {
-        signal: AbortSignal.timeout(300000),
+        signal: AbortSignal.timeout(600_000),
         ...(body && {
           method: "POST",
           headers: { "content-type": "application/json" },

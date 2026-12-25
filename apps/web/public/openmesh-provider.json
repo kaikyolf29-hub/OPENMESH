@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMesh model provider",
-    "version": "0.4.1",
+    "version": "0.4.2",
     "description": "OpenMesh router, Desktop and headless publication protocol. Keep each URL and key together. Model ids are opaque. Discover routes on every connection."
   },
   "servers": [
@@ -33,6 +33,7 @@
       "modelos": "GET /models com Authorization: Bearer <chave>. Use data[].id sem remover barras ou mudar maiúsculas. Em uma consulta bem-sucedida, uma lista vazia é válida. Trate 401 como chave inválida ou revogada. Recarregue ao trocar URL ou chave, na abertura e ao atualizar o seletor.",
       "arquivo-local": "No Desktop, abra Ignis > Modelos. Informe o caminho de um GGUF compatível em uma unidade montada ou importe um modelo detectado. Depois abra Conectar > Publicar modelos locais, selecione o modelo e crie uma chave. Mantenha o arquivo disponível no caminho usado, inclusive em HD externo ou pendrive.",
       "valkode-0.3.3": "O seletor antigo em app/modelos/openmesh.mjs aceita somente IDs começando com mesh-. Use openmesh.kind para mostrar modelos de conversa, inclusive IDs como arquivo/Qwen3-0.6B-Q8_0. No roteador antigo, sem metadados, mesh-go e mesh-pro são os IDs de conversa conhecidos. Preserve a ferramenta Kanata e a chave do roteador. Uma conexão de publicação pode ter portas personalizadas.",
+      "modo-dividido": "Um modelo grande de especialistas (MoE) com o Modo dividido ligado no Catálogo é publicado e chamado como qualquer outro: mesmo ID, mesmas rotas, mesma chave. Leia openmesh.limits.context para saber o contexto real. O primeiro pedido carrega o modelo e pode levar alguns minutos, então use um tempo limite de 10 minutos nele ou carregue antes no Desktop.",
       "modalidades": "Descubra as rotas em openmesh.endpoints. O roteador mantém o Kanata para vídeo e 3D. A publicação pode oferecer jobs diretos de imagem, vídeo e 3D. Um cliente só de chat precisa implementar as rotas de mídia para baixar um GLB.",
       "exemplos": {
         "listar": "GET {baseURL}/models",
@@ -884,7 +885,19 @@
                 "type": "string"
               },
               "limits": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "context": {
+                    "type": ["integer", "null"],
+                    "description": "Context window in tokens. For a loaded model or one in Split mode this is the size the engine opens (for example 98304), not the training maximum. Read it again after loading. null means unknown."
+                  },
+                  "license": {
+                    "type": ["string", "null"]
+                  },
+                  "commercial_use": {
+                    "type": ["string", "null"]
+                  }
+                }
               },
               "backend": {
                 "type": ["string", "null"],

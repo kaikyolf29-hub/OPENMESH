@@ -42,9 +42,9 @@ O 0.6B variou de 39,5 a 53,8 na mesma versão, então a diferença de escrita de
 | P3 | §4, C | Modelos que sempre raciocinam | `written` em `prontidao.rs` | feito agora (eram recusados) |
 | P4 | §3, 9 | Margem de RAM para o sistema em 16 GB | `cache_conversas_mb` em `budget.rs` | feito agora |
 | P5 | §3 | CPU contra Vulkan, camadas, VRAM e tempos na RX 580 | `tooling/profile-matrix.mjs` | falta a placa |
-| P6 | §3, 1 | Trocar o llama.cpp por b13636/b13637 | tabela acima | fora por enquanto: sem ganho claro na CPU |
+| P6 | §3, 1 | Trocar o llama.cpp por b13636/b13637 | tabela acima | 0.4.2 usa o b13435, por causa de P8 (o b13637 não tem pacote ROCm para Linux) |
 | P7 | §3 | KV FP8, matrizes pequenas e indexador no Vulkan | motor novo | falta a placa; depende de P6 |
-| P8 | §3, 2 | Auto-ajuste MoE | `Experts` em `prontidao.rs` | já existia; o b12271 não tem a opção automática |
+| P8 | §3, 2 | Auto-ajuste MoE | `Experts` em `prontidao.rs` | 0.4.2: botão Modo dividido no Catálogo, com o ajuste automático do b13435 |
 | A1 | §4, C | Argumentos de ferramenta validados, execução única | `tool-contract.ts` | já existia |
 | A2 | §4, C | Raciocínio separado, modos anunciados por modelo | `published.ts` | já existia |
 | A3 | §4 | Várias respostas em um pedido | `tool-contract.ts` | feito agora: 400 antes da fila |
@@ -53,9 +53,9 @@ O 0.6B variou de 39,5 a 53,8 na mesma versão, então a diferença de escrita de
 | A6 | 7 | Tupla fechada de dois números | `ignisSchema` | já existia |
 | K1 | API | Um modelo, seleção ou catálogo inteiro por chave; revogar | `published.ts` | já existia |
 | K2 | API, 8 | Jobs de imagem, vídeo e 3D por escopo, com idempotência | `publication-jobs.ts` | já existia |
-| K3 | 3 | Cache de prompts em disco | `--cache-disk` | fora: guarda conversas privadas em disco e o b12271 não tem |
+| K3 | 3 | Cache de prompts em disco | `--cache-disk` | fora: guarda conversas privadas em disco |
 | X1 | §5 | Basalt 0.11.0 | nenhum | fora: só NVIDIA, sem placa para validar |
-| X2 | §6, 4 | DFlash2, MTP, ternários, Qwen4 35B | nenhum | fora: experimental, e o 35B não cabe em 16 GB + 8 GB |
+| X2 | §6, 4 | DFlash2, MTP, ternários, Qwen4 35B | nenhum | fora: experimental. O 35B abre pelo Modo dividido (0.4.2), lendo parte do SSD com 16 GB de RAM |
 | X3 | D, 6 | CUDA, ROCm, Intel Arc, DGX Spark | nenhum | fora: sem o hardware |
 | X4 | API 4 | MiniMax M4 na nuvem | nenhum | fora: não melhora o desempenho local |
 

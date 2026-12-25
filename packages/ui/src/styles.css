@@ -223,7 +223,7 @@ label > span:not(:first-child) {
   font-weight: 400;
 }
 
-/* A checkbox inside .mesh-switch renders as a switch. */
+/* A checkbox inside .mesh-switch or .mesh-split renders as a switch. */
 .mesh-switch {
   flex-direction: row;
   align-items: center;
@@ -232,7 +232,7 @@ label > span:not(:first-child) {
   font-size: 14px;
   cursor: pointer;
 }
-.mesh-switch input {
+:is(.mesh-switch, .mesh-split) input {
   appearance: none;
   position: relative;
   flex: 0 0 auto;
@@ -247,7 +247,7 @@ label > span:not(:first-child) {
   cursor: pointer;
   transition: background-color 0.15s;
 }
-.mesh-switch input::before {
+:is(.mesh-switch, .mesh-split) input::before {
   content: "";
   position: absolute;
   top: 2px;
@@ -260,17 +260,17 @@ label > span:not(:first-child) {
     transform 0.15s,
     background-color 0.15s;
 }
-.mesh-switch input:checked {
+:is(.mesh-switch, .mesh-split) input:checked {
   background: var(--invert);
 }
-.mesh-switch input:checked::before {
+:is(.mesh-switch, .mesh-split) input:checked::before {
   transform: translateX(12px);
   background: var(--invert-text);
 }
-.mesh-switch input:focus {
+:is(.mesh-switch, .mesh-split) input:focus {
   box-shadow: none;
 }
-.mesh-switch input:focus-visible {
+:is(.mesh-switch, .mesh-split) input:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 2px;
 }
@@ -1187,7 +1187,7 @@ meter::-moz-meter-bar {
   .mesh-route-link {
     animation: none;
   }
-  .mesh-switch input::before,
+  :is(.mesh-switch, .mesh-split) input::before,
   .mesh-record-list summary::before {
     transition: none;
   }
@@ -1600,6 +1600,80 @@ meter::-moz-meter-bar {
 .mesh-fit[data-fit="none"] b {
   background: var(--offline);
 }
+/* Experts split between GPU and RAM: one switch turns it on, the other asks for a long context. */
+.mesh-split {
+  grid-column: 1 / -1;
+  padding: 4px 16px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--raised);
+}
+.mesh-split[data-on="true"] {
+  border-color: color-mix(in srgb, var(--hot) 45%, var(--line));
+  background: linear-gradient(120deg, color-mix(in srgb, var(--hot) 14%, var(--raised)), var(--raised) 70%);
+}
+.mesh-split label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 0;
+  color: var(--muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+.mesh-split label + label {
+  border-top: 1px solid var(--line);
+}
+.mesh-split label + label > span {
+  color: var(--text);
+}
+.mesh-split label > span {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+}
+.mesh-split strong {
+  color: var(--text);
+  font-weight: 620;
+}
+.mesh-split small {
+  font-size: 12.5px;
+}
+.mesh-split svg {
+  flex: none;
+}
+.mesh-split[data-on="true"] svg {
+  color: var(--hot);
+}
+.mesh-split input {
+  width: 42px;
+  height: 24px;
+}
+.mesh-split input::before {
+  width: 20px;
+  height: 20px;
+}
+.mesh-split input:checked {
+  background: var(--hot);
+}
+.mesh-split input:checked::before {
+  transform: translateX(18px);
+  background: #fff;
+}
+.mesh-split input:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.mesh-split p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.mesh-split p.is-warning {
+  color: var(--limited);
+}
 .mesh-model-actions {
   display: flex;
   align-items: center;
@@ -1631,6 +1705,10 @@ meter::-moz-meter-bar {
 }
 .is-list .mesh-model:has(.mesh-model-state) .mesh-fit {
   grid-row: 3;
+  grid-column: 2 / -1;
+}
+.is-list .mesh-model .mesh-split {
+  grid-row: 4;
   grid-column: 2 / -1;
 }
 

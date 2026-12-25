@@ -1,4 +1,4 @@
-import { ArrowLeft, Cpu, Gauge, Search } from "lucide-react";
+import { ArrowLeft, Cpu, Gauge, Search, Split } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PageProps } from "./dashboard.js";
@@ -10,6 +10,7 @@ const fitLabels = {
   partial: "ui.catalog.fit.partial",
   cpu: "ui.catalog.fit.cpu",
   none: "ui.catalog.fit.none",
+  split: "ui.catalog.fit.split",
 } as const;
 
 export function CatalogPage({
@@ -85,6 +86,22 @@ export function CatalogPage({
         await client.run("catalog_action", { id, action });
         if (action === "benchmark") setPendingUntil(Date.now() + 15000);
         await reload();
+      });
+    } finally {
+      setModelAction(undefined);
+    }
+  }
+  /** Saves the choice; a model already in memory reloads with it. */
+  async function setSplit(model: CatalogModel, enabled: boolean, highContext: boolean) {
+    setModelAction({ id: model.id, action: "load" });
+    try {
+      await act(async () => {
+        await client.run("split_model", { id: model.id, enabled, highContext });
+        try {
+          if (model.loaded) await client.run("catalog_action", { id: model.id, action: "load" });
+        } finally {
+          await reload();
+        }
       });
     } finally {
       setModelAction(undefined);
@@ -195,6 +212,8 @@ export function CatalogPage({
           model={model}
           engine={data.engine}
           published={model.installed && published(model)}
+          splitBusy={!!modelAction || benchmarking}
+          onSplit={ignis ? setSplit : undefined}
         >
           {actions(model)}
         </ModelCard>
@@ -313,15 +332,72 @@ function Hardware({ engine }: { engine: EngineMetrics | undefined }) {
   );
 }
 
+function SplitPanel({
+  model,
+  split,
+  engine,
+  busy,
+  onChange,
+}: {
+  model: CatalogModel;
+  split: NonNullable<CatalogModel["split"]>;
+  engine: EngineMetrics | undefined;
+  busy: boolean;
+  onChange: (model: CatalogModel, enabled: boolean, highContext: boolean) => Promise<void>;
+}) {
+  const { t, i18n } = useTranslation();
+  const ram = formatBytes(split.ramMb * 1024 ** 2, i18n.language);
+  // Loaded experts already count as RAM in use, so only the total says something then.
+  const available = model.loaded ? engine?.ramTotalMb : engine?.ramFreeMb;
+  const tight = available !== undefined && split.ramMb > available;
+  return (
+    <div className="mesh-split" data-on={split.enabled}>
+      <label>
+        <Split size={20} aria-hidden="true" />
+        <span>
+          <strong>{t("ui.catalog.split.title")}</strong>
+          <small>{t("ui.catalog.split.hint")}</small>
+        </span>
+        <input
+          type="checkbox"
+          aria-label={t("ui.catalog.split.title")}
+          checked={split.enabled}
+          disabled={busy}
+          onChange={(event) => void onChange(model, event.target.checked, split.highContext)}
+        />
+      </label>
+      {split.highContextAvailable && (
+        <label>
+          <span>{t("ui.catalog.split.context")}</span>
+          <input
+            type="checkbox"
+            aria-label={t("ui.catalog.split.context")}
+            checked={split.enabled && split.highContext}
+            disabled={busy || !split.enabled}
+            onChange={(event) => void onChange(model, true, event.target.checked)}
+          />
+        </label>
+      )}
+      <p className={tight ? "is-warning" : undefined}>
+        {t(tight ? "ui.catalog.split.ramTight" : "ui.catalog.split.ram", { size: ram })}
+      </p>
+    </div>
+  );
+}
+
 function ModelCard({
   model,
   engine,
   published,
+  splitBusy,
+  onSplit,
   children,
 }: {
   model: CatalogModel;
   engine: EngineMetrics | undefined;
   published: boolean;
+  splitBusy: boolean;
+  onSplit: ((model: CatalogModel, enabled: boolean, highContext: boolean) => Promise<void>) | undefined;
   children: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
@@ -404,6 +480,9 @@ function ModelCard({
             </div>
           </div>
         )
+      )}
+      {model.installed && model.split && onSplit && (
+        <SplitPanel model={model} split={model.split} engine={engine} busy={splitBusy} onChange={onSplit} />
       )}
       <div className="mesh-model-actions">{children}</div>
     </li>

@@ -67,7 +67,7 @@ impl EngineTarget {
             .query(query);
         let timeout = timeout.or_else(|| {
             matches!(path, "/motor/carregar" | "/motor/modelos/carregar")
-                .then(|| Duration::from_secs(180))
+                .then(|| Duration::from_secs(600))
         });
         let request = match timeout {
             Some(timeout) => request.timeout(timeout),

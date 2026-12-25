@@ -1,3 +1,34 @@
+diff --git a/crates/fake-llama-server/tests/contexto.rs b/crates/fake-llama-server/tests/contexto.rs
+index 3189755..54737b4 100644
+--- a/crates/fake-llama-server/tests/contexto.rs
++++ b/crates/fake-llama-server/tests/contexto.rs
+@@ -6,0 +7 @@ use comum::*;
++use ignis_core::service::OpcoesModelo;
+@@ -237,0 +239,24 @@ async fn barra_da_memoria_mostra_quanto_usa_da_placa() {
++
++/// Quem usa a API publicada precisa saber o contexto do modo dividido antes de carregar.
++#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
++async fn modo_dividido_informa_o_contexto_sem_carregar() {
++    let amb = ambiente(Opcoes::default());
++    let m = &amb.motor;
++    let id = m.import_file(&modelo_gguf(amb.dir.path(), "conversa", false)).unwrap();
++    let base = subir_api(m).await;
++    let c = cliente();
++    let contexto = || async {
++        let v: Value = c.get(format!("{base}/v1/models")).send().await.unwrap().json().await.unwrap();
++        v["data"].as_array().unwrap().iter().find(|x| x["id"] == json!(id)).unwrap()["ignis"]["contexto_possivel"].clone()
++    };
++    assert_eq!(contexto().await, Value::Null);
++    // este modelo não tem especialistas: a API recusa, e a conta do contexto é testada direto no motor
++    let r = c.post(format!("{base}/motor/modelos/opcoes")).json(&json!({"id": id, "dividir": true})).send().await.unwrap();
++    assert_eq!(r.status(), 400);
++    // sem contexto escolhido vale o padrão; acima do treino (40960), o do treino
++    for (pedido, esperado) in [(Some(16384), 16384), (None, 32768), (Some(98304), 40960)] {
++        m.definir_opcoes_modelo(&id, OpcoesModelo { dividir: true, contexto: pedido, ..Default::default() });
++        assert_eq!(contexto().await, json!(esperado), "{pedido:?}");
++    }
++    assert!(m.carregados().is_empty(), "guardar as opções não pode carregar o modelo");
++}
 diff --git a/crates/ignis-core/Cargo.toml b/crates/ignis-core/Cargo.toml
 index 34aa09a..51f19bb 100644
 --- a/crates/ignis-core/Cargo.toml
@@ -5,12 +36,97 @@ index 34aa09a..51f19bb 100644
 @@ -45,0 +46 @@ windows = { version = "0.61", features = [
 +    "Win32_System_Diagnostics_ToolHelp",
 diff --git a/crates/ignis-core/src/api.rs b/crates/ignis-core/src/api.rs
-index d1c0351..0f8d9d9 100644
+index d1c0351..b11cd43 100644
 --- a/crates/ignis-core/src/api.rs
 +++ b/crates/ignis-core/src/api.rs
-@@ -223,0 +224 @@ async fn v1_models(State(m): M) -> Response {
+@@ -170,0 +171 @@ pub fn router(motor: Arc<Motor>) -> Router {
++        .route("/motor/modelos/opcoes", post(guardar_opcoes))
+@@ -223,0 +225 @@ async fn v1_models(State(m): M) -> Response {
 +                    "readiness": info.as_ref().filter(|i|i.pedido==m.pedido_para(&x)&&i.readiness.current()).map(|i|json!({"tools":i.readiness.tools,"reasoning_off":i.readiness.reasoning_off,"reasoning_on":i.readiness.reasoning_on,"fingerprint":i.readiness.fingerprint})),
-@@ -979,0 +981,14 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
+@@ -230 +232,2 @@ async fn v1_models(State(m): M) -> Response {
+-                    "contexto_possivel": info.as_ref().and_then(|i| i.contexto_possivel),
++                    // dividido: o contexto escolhido vale mesmo antes de carregar (o do treino não cabe)
++                    "contexto_possivel": info.as_ref().map(|i| i.contexto_possivel).unwrap_or_else(|| m.contexto_dividido(&x)),
+@@ -822 +825,2 @@ async fn memoria_modelo(State(m): M, q: Q) -> Response {
+-        auto[c.nome()] = json!(budget::plan_com(&shape, &rec_livre, &budget::PedidoContexto { contexto: None, cache: c }).contexto);
++        auto[c.nome()] =
++            json!(budget::plan_com(&shape, &rec_livre, &budget::PedidoContexto { contexto: None, cache: c, dividir: false }).contexto);
+@@ -859 +863,3 @@ async fn modelos(State(m): M) -> Response {
+-            let plano = budget::plan(&x.shape(), &rec, ctx);
++            let opcoes = m.opcoes_modelo(&x.id);
++            let shape = x.shape();
++            let plano = if opcoes.dividir { budget::plan_com(&shape, &rec, &m.pedido_para(&x)) } else { budget::plan(&shape, &rec, ctx) };
+@@ -868 +874,2 @@ async fn modelos(State(m): M) -> Response {
+-                "visao": x.mmproj.is_some(),
++                "visao": x.mmproj.is_some(), "especialistas_mb": shape.especialistas.div_ceil(1024 * 1024), "opcoes": opcoes,
++                "contexto_max": shape.contexto_max,
+@@ -970,11 +977,4 @@ async fn importar(State(m): M, Json(b): Json<ImportBody>) -> Response {
+-/// `{"id" (ou "modelo"), "contexto"?, "cache_kv"?}`. O contexto e o cache ficam guardados para o
+-/// modelo (valem quando ele recarrega). `"contexto": 0` ou `null` = automático/geral; `"cache_kv":
+-/// "padrao"` = o geral. Pedido maior do que cabe não falha: carrega o maior que cabe e informa.
+-async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
+-    let pedido = b.get("id").or_else(|| b.get("modelo")).and_then(|x| x.as_str());
+-    let embeddings = pedido.and_then(|p| m.installed_models().into_iter().find(|x| x.id == p)).map(|x| x.embeddings).unwrap_or(false);
+-    let id = match m.resolve_model(pedido, embeddings) {
+-        Ok(id) => id,
+-        Err(e) => return e.into_response(),
+-    };
+-    let mut opcoes = m.opcoes_modelo(&id);
++/// Contexto, cache e modo dividido do pedido, guardados para o modelo.
++#[allow(clippy::result_large_err)]
++fn aplicar_opcoes(m: &Motor, id: &str, b: &Value) -> Result<(), Response> {
++    let mut opcoes = m.opcoes_modelo(id);
+@@ -988 +988 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
+-                    return err_response(
++                    return Err(err_response(
+@@ -992 +992 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
+-                    )
++                    ))
+@@ -1003 +1003 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
+-                None => return err_response(400, "invalid_request_error", "\"cache_kv\" precisa ser \"f16\" ou \"q8_0\"."),
++                None => return Err(err_response(400, "invalid_request_error", "\"cache_kv\" precisa ser \"f16\" ou \"q8_0\".")),
+@@ -1005 +1005 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
+-            None => return err_response(400, "invalid_request_error", "\"cache_kv\" precisa ser \"f16\" ou \"q8_0\"."),
++            None => return Err(err_response(400, "invalid_request_error", "\"cache_kv\" precisa ser \"f16\" ou \"q8_0\".")),
+@@ -1008,2 +1008,52 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
+-    if b.get("contexto").is_some() || b.get("cache_kv").is_some() {
+-        m.definir_opcoes_modelo(&id, opcoes);
++    match b.get("dividir") {
++        None => {}
++        Some(Value::Bool(v)) => opcoes.dividir = *v,
++        Some(_) => return Err(err_response(400, "invalid_request_error", "\"dividir\" precisa ser true ou false.")),
++    }
++    if ["contexto", "cache_kv", "dividir"].iter().any(|c| b.get(c).is_some()) {
++        m.definir_opcoes_modelo(id, opcoes);
++    }
++    Ok(())
++}
++
++/// `POST /motor/modelos/opcoes {"id", "contexto"?, "cache_kv"?, "dividir"?}`: guarda sem carregar.
++/// Um modelo já carregado troca no próximo pedido.
++async fn guardar_opcoes(State(m): M, Json(b): Json<Value>) -> Response {
++    let Some(model) = b["id"].as_str().and_then(|id| m.installed_models().into_iter().find(|x| x.id == id)) else {
++        return err_response(404, "model_not_found", "Modelo não encontrado.");
++    };
++    if b["dividir"] == true && model.shape().especialistas == 0 {
++        return err_response(400, "invalid_request_error", "Este modelo não tem especialistas para dividir.");
++    }
++    match aplicar_opcoes(&m, &model.id, &b) {
++        Ok(()) => ok(json!({"ok": true, "opcoes": m.opcoes_modelo(&model.id)})),
++        Err(r) => r,
++    }
++}
++
++/// `{"id" (ou "modelo"), "contexto"?, "cache_kv"?, "dividir"?}`. O contexto e o cache ficam guardados para o
++/// modelo (valem quando ele recarrega). `"contexto": 0` ou `null` = automático/geral; `"cache_kv":
++/// "padrao"` = o geral. Pedido maior do que cabe não falha: carrega o maior que cabe e informa.
++async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
++    let pedido = b.get("id").or_else(|| b.get("modelo")).and_then(|x| x.as_str());
++    let embeddings = pedido.and_then(|p| m.installed_models().into_iter().find(|x| x.id == p)).map(|x| x.embeddings).unwrap_or(false);
++    let id = match m.resolve_model(pedido, embeddings) {
++        Ok(id) => id,
++        Err(e) => return e.into_response(),
++    };
 +    if b["restore"] == true {
 +        if let Err(e) = m.restore_profile(&id) {
 +            return e.into_response();
@@ -25,14 +141,73 @@ index d1c0351..0f8d9d9 100644
 +        };
 +        m.experts.lock().unwrap().insert((id.clone(), backend), opts);
 +    }
-@@ -1016 +1031 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
++    if let Err(r) = aplicar_opcoes(&m, &id, &b) {
++        return r;
+@@ -1016 +1066 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
 -            "memoria_cache_bytes": i.memoria_cache_bytes, "pedido": i.pedido,
 +            "memoria_cache_bytes": i.memoria_cache_bytes, "pedido": i.pedido, "readiness":i.readiness,
+@@ -1218,0 +1269,10 @@ async fn hf_buscar(State(m): M, q: Q) -> Response {
++/// Nomes de modelos MoE trazem os parâmetros ativos ("35B-A3B").
++fn nome_de_moe(repo: &str) -> bool {
++    let nome = repo.to_ascii_lowercase();
++    nome.contains("gpt-oss")
++        || nome.contains("moe")
++        || nome
++            .split(['-', '_', '/'])
++            .any(|p| p.strip_prefix('a').and_then(|p| p.strip_suffix('b')).is_some_and(|n| n.parse::<f32>().is_ok_and(|n| n > 0.0)))
++}
++
+@@ -1237,0 +1298 @@ async fn hf_repo(State(m): M, q: Q) -> Response {
++                ..Default::default()
+@@ -1239,0 +1301,4 @@ async fn hf_repo(State(m): M, q: Q) -> Response {
++            // o cabeçalho só vem no download: aqui o nome diz se dá para dividir os especialistas
++            let dividir = plano.encaixe != budget::Encaixe::Placa
++                && nome_de_moe(&r.repo)
++                && f.tamanho.div_ceil(1024 * 1024) < rec.vram_livre_mb.filter(|_| rec.usa_placa).unwrap_or(0) + 2 * rec.ram_livre_mb;
+@@ -1244,0 +1310 @@ async fn hf_repo(State(m): M, q: Q) -> Response {
++                o.insert("pede_dividir".into(), json!(dividir));
+@@ -1376,0 +1443,10 @@ mod tests {
++    #[test]
++    fn reconhece_moe_pelo_nome() {
++        for sim in ["unsloth/Qwen4-35B-A3B-GGUF", "ggml-org/gpt-oss-20b-GGUF", "x/modelo-7b-a0.4b"] {
++            assert!(nome_de_moe(sim), "{sim}");
++        }
++        for nao in ["Qwen/Qwen3-4B-GGUF", "allenai/abb-7B", "x/a-b"] {
++            assert!(!nome_de_moe(nao), "{nao}");
++        }
++    }
++
 diff --git a/crates/ignis-core/src/budget.rs b/crates/ignis-core/src/budget.rs
-index 061d60a..3b9b094 100644
+index 061d60a..15a8c56 100644
 --- a/crates/ignis-core/src/budget.rs
 +++ b/crates/ignis-core/src/budget.rs
-@@ -130,0 +131,11 @@ impl Plano {
+@@ -6,0 +7,4 @@ const MB: u64 = 1024 * 1024;
++/// Modo dividido: menor espaço na placa para os especialistas mais usados.
++const CACHE_ESPECIALISTAS_MIN_MB: u64 = 1024;
++/// Modo dividido: folga na placa. Se ela transborda para a RAM, a velocidade cai muito.
++pub const FOLGA_DIVIDIDO_MB: u64 = 512;
+@@ -64,0 +69,3 @@ pub struct PedidoContexto {
++    /// Especialistas divididos entre a placa e a RAM (só modelos MoE).
++    #[serde(default)]
++    pub dividir: bool,
+@@ -68 +75 @@ pub struct PedidoContexto {
+-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
++#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+@@ -74,0 +82,6 @@ pub struct ModelShape {
++    /// Bytes dos especialistas (0 = não é MoE).
++    #[serde(default)]
++    pub especialistas: u64,
++    /// Bytes da tabela de entrada, que fica sempre na RAM.
++    #[serde(default)]
++    pub entrada: u64,
+@@ -111,0 +125,3 @@ pub struct Plano {
++    /// Todas as camadas na placa, com os especialistas na RAM e um cache deles na placa.
++    #[serde(default)]
++    pub especialistas_fora: bool,
+@@ -123 +139 @@ impl Plano {
+-        if self.todas_na_placa {
++        if self.todas_na_placa || self.especialistas_fora {
+@@ -130,0 +147,11 @@ impl Plano {
 +/// RAM para guardar conversas anteriores (`--cache-ram`). O llama.cpp usaria até 8 GB sem olhar o computador:
 +/// aqui é um quarto do que sobra depois do modelo e da folga, e nada quando sobra pouco.
 +pub fn cache_conversas_mb(ram_livre_mb: u64, ram_do_modelo_mb: u64) -> u64 {
@@ -44,7 +219,68 @@ index 061d60a..3b9b094 100644
 +    }
 +}
 +
-@@ -359,0 +371,9 @@ mod tests {
+@@ -217,0 +245,46 @@ pub fn plan_com(shape: &ModelShape, rec: &Recursos, pedido: &PedidoContexto) ->
++    let normal = plan_inteiro(shape, rec, pedido);
++    if !pedido.dividir || shape.especialistas == 0 {
++        return normal;
++    }
++    match plan_dividido(shape, rec, pedido) {
++        // cabe inteiro com o mesmo contexto: dividir só atrapalharia
++        Some(p) if !normal.todas_na_placa || normal.contexto < p.contexto => p,
++        _ => normal,
++    }
++}
++
++/// Modelo MoE maior que a placa: ela guarda tudo menos os especialistas, a conversa e um cache dos
++/// especialistas mais usados. O tamanho exato do cache quem escolhe é o llama.cpp (`--moe-cache-fit`).
++fn plan_dividido(shape: &ModelShape, rec: &Recursos, pedido: &PedidoContexto) -> Option<Plano> {
++    let vram = rec.vram_livre_mb.filter(|_| rec.usa_placa)?.saturating_sub(FOLGA_DIVIDIDO_MB);
++    let especialistas = shape.especialistas.div_ceil(MB);
++    let ram = especialistas + shape.entrada.div_ceil(MB);
++    let fixo = shape.tamanho_arquivo.saturating_sub(shape.especialistas + shape.entrada).div_ceil(MB);
++    let cache_min = especialistas.min(CACHE_ESPECIALISTAS_MIN_MB);
++    let cap = limitar(shape, pedido.contexto.unwrap_or(CONTEXTO_AUTO_TETO));
++    let uso = |ctx: u32| fixo + kv_mb(shape, ctx, pedido.cache) + overhead_mb(ctx, shape.embd);
++    let ctx = passos_finos(cap, CONTEXTO_MINIMO.min(cap)).into_iter().find(|c| uso(*c) + cache_min <= vram)?;
++    let ram_livre = rec.ram_livre_mb.saturating_sub(FOLGA_RAM_MB);
++    // os especialistas são lidos do arquivo: o que não couber na RAM vem do SSD, mas com limite
++    if ram > ram_livre * 3 {
++        return None;
++    }
++    Some(Plano {
++        camadas_na_placa: shape.camadas.max(1),
++        todas_na_placa: false,
++        especialistas_fora: true,
++        contexto: ctx,
++        encaixe: Encaixe::Dividido,
++        memoria_placa_mb: vram.min(uso(ctx) + especialistas),
++        memoria_ram_mb: ram,
++        aviso: (ram > ram_livre).then(|| {
++            format!(
++                "Os especialistas ocupam {} GB e a RAM tem {} GB livres. O resto será lido do SSD, o que deixa a resposta mais lenta. Feche programas ou use um arquivo menor.",
++                gb(ram),
++                gb(ram_livre)
++            )
++        }),
++    })
++}
++
++fn plan_inteiro(shape: &ModelShape, rec: &Recursos, pedido: &PedidoContexto) -> Plano {
+@@ -239 +312 @@ pub fn contexto_possivel(shape: &ModelShape, rec: &Recursos, cache: CacheKv) ->
+-    let p = plan_com(shape, rec, &PedidoContexto { contexto: Some(treino), cache });
++    let p = plan_com(shape, rec, &PedidoContexto { contexto: Some(treino), cache, dividir: false });
+@@ -263,0 +337 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
++            especialistas_fora: false,
+@@ -297,0 +372 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
++                especialistas_fora: false,
+@@ -321,0 +397 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
++            especialistas_fora: false,
+@@ -335,0 +412 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
++        especialistas_fora: false,
+@@ -351 +428 @@ mod tests {
+-        ModelShape { tamanho_arquivo: size, camadas, kv_bytes_por_token: kv_kb * 1024, contexto_max: ctx_max, embd }
++        ModelShape { tamanho_arquivo: size, camadas, kv_bytes_por_token: kv_kb * 1024, contexto_max: ctx_max, embd, ..Default::default() }
+@@ -359,0 +437,9 @@ mod tests {
 +    #[test]
 +    fn cache_de_conversas_respeita_a_ram() {
 +        assert_eq!(cache_conversas_mb(9216, 0), 2048, "16 GB com o modelo na placa");
@@ -54,18 +290,265 @@ index 061d60a..3b9b094 100644
 +        assert_eq!(cache_conversas_mb(128_000, 0), 8192);
 +    }
 +
+@@ -427 +513 @@ mod tests {
+-        PedidoContexto { contexto, cache }
++        PedidoContexto { contexto, cache, dividir: false }
+@@ -494,0 +581,36 @@ mod tests {
++    /// Qwen4 35B-A3B em 4 bits (UD-IQ4_XS): 20,5 GB, dos quais uns 16,5 GB de especialistas.
++    fn qwen4_35b() -> ModelShape {
++        ModelShape {
++            tamanho_arquivo: 20_520_000_000,
++            camadas: 41,
++            kv_bytes_por_token: 11 * 2 * 512 * 2,
++            contexto_max: 1 << 20,
++            embd: 2048,
++            especialistas: 16_800_000_000,
++            entrada: 1_017_000_000,
++        }
++    }
++
++    #[test]
++    fn modelo_moe_dividido_cabe_em_8gb_com_contexto_alto() {
++        let m = qwen4_35b();
++        let r = Recursos { usa_placa: true, vram_livre_mb: Some(7300), ram_livre_mb: 27_000 };
++        let alto = PedidoContexto { contexto: Some(98_304), cache: CacheKv::Q8_0, dividir: true };
++        let p = plan_com(&m, &r, &alto);
++        assert!(p.especialistas_fora && !p.todas_na_placa, "{p:?}");
++        assert_eq!((p.contexto, p.ngl_arg().as_str(), p.encaixe), (98_304, "999", Encaixe::Dividido));
++        assert!(p.memoria_placa_mb <= 7300 - FOLGA_DIVIDIDO_MB && p.aviso.is_none(), "{p:?}");
++        // com pouca RAM ainda abre, mas avisa que vai ler do SSD; com quase nada, não divide
++        assert!(plan_com(&m, &Recursos { ram_livre_mb: 11_000, ..r }, &alto).aviso.unwrap().contains("SSD"));
++        assert!(!plan_com(&m, &Recursos { ram_livre_mb: 5_000, ..r }, &alto).especialistas_fora);
++        // sem o botão, sem placa ou sem especialistas, nada muda
++        for (m, r, dividir) in
++            [(m, r, false), (m, Recursos { usa_placa: false, ..r }, true), (ModelShape { especialistas: 0, ..m }, r, true)]
++        {
++            assert!(!plan_com(&m, &r, &PedidoContexto { dividir, ..alto }).especialistas_fora);
++        }
++        // numa placa em que cabe inteiro, vai inteiro
++        let grande = plan_com(&m, &Recursos { vram_livre_mb: Some(24_000), ..r }, &alto);
++        assert!(grande.todas_na_placa && !grande.especialistas_fora, "{grande:?}");
++    }
++
+diff --git a/crates/ignis-core/src/catalog.rs b/crates/ignis-core/src/catalog.rs
+index 71b03a2..651b8a8 100644
+--- a/crates/ignis-core/src/catalog.rs
++++ b/crates/ignis-core/src/catalog.rs
+@@ -83,0 +84 @@ impl CatalogModel {
++            ..Default::default()
+diff --git a/crates/ignis-core/src/engine/install.rs b/crates/ignis-core/src/engine/install.rs
+index 524d7c7..027a142 100644
+--- a/crates/ignis-core/src/engine/install.rs
++++ b/crates/ignis-core/src/engine/install.rs
+@@ -219,0 +220,5 @@ impl EngineStore {
++    /// Há motores instalados, mas nenhum desta versão?
++    pub fn tem_so_outra_versao(&self, versao: &str) -> bool {
++        !self.root.join(versao).is_dir() && std::fs::read_dir(&self.root).is_ok_and(|rd| rd.flatten().any(|e| e.path().is_dir()))
++    }
++
+diff --git a/crates/ignis-core/src/engine/manifest.rs b/crates/ignis-core/src/engine/manifest.rs
+index e7ae13c..62af46e 100644
+--- a/crates/ignis-core/src/engine/manifest.rs
++++ b/crates/ignis-core/src/engine/manifest.rs
+@@ -172 +172 @@ mod tests {
+-        assert_eq!(m.llama_cpp.versao, "b12271");
++        assert_eq!(m.llama_cpp.versao, "b13435");
+diff --git a/crates/ignis-core/src/gguf.rs b/crates/ignis-core/src/gguf.rs
+index 89c6095..9990d4f 100644
+--- a/crates/ignis-core/src/gguf.rs
++++ b/crates/ignis-core/src/gguf.rs
+@@ -4 +4 @@ use std::collections::BTreeMap;
+-use std::io::{BufReader, Read};
++use std::io::{BufReader, Read, Seek};
+@@ -168 +168,5 @@ pub fn read_metadata<T: Read>(reader: T) -> Result<BTreeMap<String, Value>, Gguf
+-    let mut r = R { inner: reader };
++    Ok(cabecalho(&mut R { inner: reader })?.0)
++}
++
++/// Metadados e quantidade de tensores; o leitor para no começo da lista de tensores.
++fn cabecalho<T: Read>(r: &mut R<T>) -> Result<(BTreeMap<String, Value>, u64), GgufError> {
+@@ -178 +182 @@ pub fn read_metadata<T: Read>(reader: T) -> Result<BTreeMap<String, Value>, Gguf
+-    let _tensors = r.u64()?;
++    let tensores = r.u64()?;
+@@ -190 +194,53 @@ pub fn read_metadata<T: Read>(reader: T) -> Result<BTreeMap<String, Value>, Gguf
+-    Ok(out)
++    Ok((out, tensores))
++}
++
++/// Bytes dos pesos que não precisam ficar na placa.
++#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
++pub struct Pesos {
++    /// Especialistas de um modelo MoE (`ffn_*_exps`).
++    pub especialistas: u64,
++    /// Tabela por camada, que o llama.cpp lê do disco conforme precisa.
++    pub sob_demanda: u64,
++    /// Tabela de entrada, que fica sempre na RAM.
++    pub entrada: u64,
++}
++
++/// Tabelas maiores que isto o llama.cpp lê do disco conforme precisa (`--lazy-mode auto`).
++const SOB_DEMANDA_MIN: u64 = 4 << 30;
++
++impl Pesos {
++    /// Soma o arquivo principal e as demais partes, lendo só os cabeçalhos.
++    pub fn ler<'a>(arquivos: impl IntoIterator<Item = &'a Path>) -> Result<Self, GgufError> {
++        let mut p = Self::default();
++        for arquivo in arquivos {
++            let f = std::fs::File::open(arquivo)?;
++            let total = f.metadata()?.len();
++            let mut r = R { inner: BufReader::with_capacity(1 << 20, f) };
++            let (meta, n) = cabecalho(&mut r)?;
++            if n > 1_000_000 {
++                return Err(GgufError::Corrupt("tensores demais"));
++            }
++            let mut tensores = Vec::new();
++            for _ in 0..n {
++                let nome = r.string()?;
++                let dims = r.u32()?;
++                r.skip(dims as u64 * 8 + 4)?;
++                tensores.push((r.u64()?, nome));
++            }
++            let alinhamento = meta.get("general.alignment").and_then(|v| v.as_u64()).unwrap_or(32).max(1);
++            let dados = r.inner.stream_position()?.next_multiple_of(alinhamento);
++            tensores.sort();
++            for (i, (inicio, nome)) in tensores.iter().enumerate() {
++                let fim = tensores.get(i + 1).map_or(total.saturating_sub(dados), |t| t.0);
++                let bytes = fim.saturating_sub(*inicio);
++                if nome.contains("_exps.") {
++                    p.especialistas += bytes;
++                } else if nome == "token_embd.weight" {
++                    p.entrada += bytes;
++                } else if nome == "per_layer_token_embd.weight" && bytes > SOB_DEMANDA_MIN {
++                    p.sob_demanda += bytes;
++                }
++            }
++        }
++        Ok(p)
++    }
+@@ -217,0 +274,6 @@ pub struct ModelInfo {
++    /// Camadas que guardam a conversa; as recorrentes dos modelos híbridos quase não gastam memória.
++    #[serde(default)]
++    pub camadas_kv: Option<u32>,
++    /// None = lido por uma versão antiga; o registro completa ao abrir.
++    #[serde(default)]
++    pub pesos: Option<Pesos>,
+@@ -236,0 +299 @@ impl ModelInfo {
++        let camadas_kv = get("full_attention_interval").filter(|n| *n > 1).map(|n| camadas.div_ceil(n as u32));
+@@ -250,0 +314,2 @@ impl ModelInfo {
++            camadas_kv,
++            pesos: None,
+@@ -262 +327 @@ impl ModelInfo {
+-        kv_bytes_por_token(self.camadas, self.cabecas_kv, self.dim_k, self.dim_v)
++        kv_bytes_por_token(self.camadas_kv.unwrap_or(self.camadas), self.cabecas_kv, self.dim_k, self.dim_v)
+@@ -351,0 +417,39 @@ mod tests {
++    #[test]
++    fn soma_os_especialistas_pelo_cabecalho() {
++        let dir = tempfile::tempdir().unwrap();
++        let p = dir.path().join("moe.gguf");
++        let mut b = b"GGUF".to_vec();
++        b.extend(3u32.to_le_bytes());
++        b.extend(3u64.to_le_bytes());
++        b.extend(0u64.to_le_bytes());
++        // fora de ordem, como pode vir no arquivo
++        for (nome, inicio) in [("blk.0.ffn_up_exps.weight", 96u64), ("token_embd.weight", 0), ("blk.0.attn_q.weight", 64)] {
++            b.extend((nome.len() as u64).to_le_bytes());
++            b.extend(nome.as_bytes());
++            b.extend(1u32.to_le_bytes());
++            b.extend(8u64.to_le_bytes());
++            b.extend(0u32.to_le_bytes());
++            b.extend(inicio.to_le_bytes());
++        }
++        b.resize(b.len().next_multiple_of(32) + 96 + 160, 0);
++        std::fs::write(&p, b).unwrap();
++        // duas partes: soma as duas
++        assert_eq!(Pesos::ler([p.as_path(), p.as_path()]).unwrap(), Pesos { especialistas: 320, sob_demanda: 0, entrada: 128 });
++    }
++
++    #[test]
++    fn modelo_hibrido_so_guarda_conversa_em_parte_das_camadas() {
++        let m = BTreeMap::from(
++            [
++                ("general.architecture", Value::Str("qwen4exp".into())),
++                ("qwen4exp.block_count", Value::Int(41)),
++                ("qwen4exp.full_attention_interval", Value::Int(4)),
++                ("qwen4exp.attention.head_count_kv", Value::Int(2)),
++                ("qwen4exp.attention.key_length", Value::Int(256)),
++                ("qwen4exp.attention.value_length", Value::Int(256)),
++            ]
++            .map(|(k, v)| (k.to_string(), v)),
++        );
++        assert_eq!(ModelInfo::from_metadata(&m).kv_bytes_por_token(), 11 * 2 * 512 * 2);
++    }
++
 diff --git a/crates/ignis-core/src/lib.rs b/crates/ignis-core/src/lib.rs
 index 0d44b5a..3bc9e13 100644
 --- a/crates/ignis-core/src/lib.rs
 +++ b/crates/ignis-core/src/lib.rs
 @@ -28,0 +29 @@ pub mod paths;
 +pub mod prontidao;
+diff --git a/crates/ignis-core/src/models.rs b/crates/ignis-core/src/models.rs
+index 64f293b..361788b 100644
+--- a/crates/ignis-core/src/models.rs
++++ b/crates/ignis-core/src/models.rs
+@@ -55,0 +56 @@ impl InstalledModel {
++        let pesos = i.pesos.unwrap_or_default();
+@@ -58 +59 @@ impl InstalledModel {
+-            tamanho_arquivo: self.tamanho + visao,
++            tamanho_arquivo: (self.tamanho + visao).saturating_sub(pesos.sob_demanda),
+@@ -62,0 +64,2 @@ impl InstalledModel {
++            especialistas: pesos.especialistas,
++            entrada: pesos.entrada,
+@@ -65,0 +69,13 @@ impl InstalledModel {
++    /// Relê o cabeçalho quando falta o que só esta versão sabe ler.
++    fn completar(&mut self) -> bool {
++        if self.info.as_ref().is_some_and(|i| i.pesos.is_some()) || !self.existe() {
++            return false;
++        }
++        let Ok(mut info) = ModelInfo::read(&self.arquivo) else { return false };
++        let arquivos = std::iter::once(&self.arquivo).chain(&self.partes);
++        let Ok(pesos) = crate::gguf::Pesos::ler(arquivos.map(PathBuf::as_path)) else { return false };
++        info.pesos = Some(pesos);
++        self.info = Some(info);
++        true
++    }
++
+@@ -112,0 +129,11 @@ impl Registry {
++    /// Completa o que foi gravado por uma versão antiga. Só no registro deste Ignis, nunca no de outro.
++    pub fn completar(mut self) -> Self {
++        let mudaram = self.modelos.iter_mut().filter_map(|m| m.completar().then_some(())).count();
++        if mudaram > 0 {
++            if let Err(e) = self.save() {
++                tracing::warn!("não consegui gravar os modelos: {e}");
++            }
++        }
++        self
++    }
++
+@@ -121 +148,2 @@ impl Registry {
+-    pub fn add(&mut self, m: InstalledModel) -> std::io::Result<()> {
++    pub fn add(&mut self, mut m: InstalledModel) -> std::io::Result<()> {
++        m.completar();
+@@ -210,0 +239,14 @@ mod tests {
++    #[test]
++    fn completa_o_registro_de_uma_versao_antiga() {
++        let tmp = tempfile::tempdir().unwrap();
++        let a = tmp.path().join("a.gguf");
++        gguf(&a);
++        let lista = tmp.path().join("modelos.json");
++        let mut m = serde_json::to_value(InstalledModel::from_file("a".into(), None, a, Origem::Arquivo, None).unwrap()).unwrap();
++        m["info"].as_object_mut().unwrap().remove("pesos");
++        crate::paths::write_json(&lista, &[m]).unwrap();
++        assert!(Registry::load(lista.clone()).modelos[0].info.as_ref().unwrap().pesos.is_none());
++        Registry::load(lista.clone()).completar();
++        assert!(Registry::load(lista).modelos[0].info.as_ref().unwrap().pesos.is_some());
++    }
++
 diff --git a/crates/ignis-core/src/prontidao.rs b/crates/ignis-core/src/prontidao.rs
 new file mode 100644
-index 0000000..f5835bd
+index 0000000..b708b71
 --- /dev/null
 +++ b/crates/ignis-core/src/prontidao.rs
-@@ -0,0 +1,520 @@
+@@ -0,0 +1,524 @@
 +//! Testes privados do processo recém-iniciado. Nenhum pedido de cliente entra aqui.
 +use crate::{
 +    budget::{Encaixe, Plano},
@@ -102,6 +585,10 @@ index 0000000..f5835bd
 +    pub tensor_cpu: Option<String>,
 +}
 +impl Experts {
++    /// O llama.cpp mede a memória e escolhe o cache; o processador calcula a maior parte do que falta nele.
++    pub fn dividido() -> Self {
++        Self { auto_fit: true, cpu_share: Some(0.95), ..Default::default() }
++    }
 +    fn flags(&self, help: &str) -> Check<Vec<String>> {
 +        if self.auto_fit && (self.tensor_cpu.is_some() || self.cpu_layers.is_some() || self.cache_mib.is_some()) {
 +            return Err("Ajuste automático incompatível com -ot, camadas ou cache manual. Selecione automático puro ou manual.");
@@ -587,51 +1074,68 @@ index 0000000..f5835bd
 +    }
 +}
 diff --git a/crates/ignis-core/src/service.rs b/crates/ignis-core/src/service.rs
-index 81d6a21..e2f40b8 100644
+index 81d6a21..aa27392 100644
 --- a/crates/ignis-core/src/service.rs
 +++ b/crates/ignis-core/src/service.rs
-@@ -118,0 +119 @@ pub struct CarregadoInfo {
+@@ -114,0 +115,2 @@ pub struct OpcoesModelo {
++    /// Especialistas divididos entre a placa e a RAM (modelos MoE).
++    pub dividir: bool,
+@@ -118,0 +121 @@ pub struct CarregadoInfo {
 +    pub readiness: crate::prontidao::Cert,
-@@ -342,0 +344,4 @@ pub struct Motor {
+@@ -342,0 +346,4 @@ pub struct Motor {
 +    bad_profiles: Mutex<HashSet<String>>,
 +    prontidao: Arc<crate::prontidao::Memory>,
 +    pub(crate) experts: Mutex<HashMap<(String, String), crate::prontidao::Experts>>,
 +    approved: Mutex<HashMap<String, (String, budget::PedidoContexto, crate::prontidao::Experts)>>,
-@@ -482,0 +488,4 @@ impl Motor {
+@@ -446 +453 @@ impl Motor {
+-        let registry = Registry::load(paths.models_registry());
++        let registry = Registry::load(paths.models_registry()).completar();
+@@ -482,0 +490,4 @@ impl Motor {
 +            bad_profiles: Mutex::default(),
 +            prontidao: Arc::new(crate::prontidao::Memory::open(paths.data_dir.join("prontidao.json"))),
 +            experts: Mutex::default(),
 +            approved: Mutex::default(),
-@@ -610 +619 @@ impl Motor {
+@@ -610 +621 @@ impl Motor {
 -                "contexto_carregado": i.contexto_carregado, "desde": i.desde,
 +                "contexto_carregado": i.contexto_carregado, "desde": i.desde, "readiness": i.readiness, "motivo": i.motivo,
-@@ -725 +734 @@ impl Motor {
+@@ -688,0 +700,7 @@ impl Motor {
++        // o app trouxe uma versão nova do llama.cpp: prepara de novo sozinho, como na primeira vez
++        let versao = self.manifest().llama_cpp.versao;
++        if self.store.tem_so_outra_versao(&versao) {
++            self.aviso("info", format!("Atualizando o motor para o llama.cpp {versao}…"));
++            let _ = self.prepare();
++            return;
++        }
+@@ -725 +743 @@ impl Motor {
 -                self.mark_failed(&info.variante);
 +                self.bad_profiles.lock().unwrap().insert(info.readiness.key.clone());
-@@ -834,6 +842,0 @@ impl Motor {
+@@ -834,6 +851,0 @@ impl Motor {
 -    fn mark_failed(&self, variante: &str) {
 -        self.session_failed.lock().unwrap().insert(variante.to_string());
 -        *self.estado.lock().unwrap().falhas.entry(variante.to_string()).or_insert(0) += 1;
 -        self.save_estado();
 -    }
 -
-@@ -992 +995,8 @@ impl Motor {
+@@ -913 +925 @@ impl Motor {
+-                    if p.todas_na_placa {
++                    if p.todas_na_placa || budget::plan_com(&shape, &rec, &self.pedido_para(model)).especialistas_fora {
+@@ -992 +1004,8 @@ impl Motor {
 -            if l.info.modelo_id == model_id && l.server.exited().is_none() && !trocar_motor && !pedido_mudou {
-+            let different_experts = l.info.readiness.profile["experts"]
-+                != json!(self.experts.lock().unwrap().get(&(model.id.clone(), l.info.variante.clone())).cloned().unwrap_or_default());
++            let different_experts =
++                l.info.readiness.profile["experts"] != json!(self.especialistas(&model.id, &l.info.variante, &l.info.plano));
 +            let exited = l.server.exited().is_some();
 +            if exited {
 +                self.bad_profiles.lock().unwrap().insert(l.info.readiness.key.clone());
 +            }
 +            if l.info.modelo_id == model_id && !exited && !trocar_motor && !pedido_mudou && !different_experts && l.info.readiness.current()
 +            {
-@@ -1020 +1030,4 @@ impl Motor {
+@@ -1020 +1039,4 @@ impl Motor {
 -        let (order, motivo) = self.engine_order_for(&model, &det);
 +        let (mut order, motivo) = self.engine_order_for(&model, &det);
 +        if let Some(forced) = self.settings().motor_forcado {
 +            order.retain(|(c, _)| c.variante == forced);
 +        }
-@@ -1082,2 +1095,7 @@ impl Motor {
+@@ -1082,2 +1104,7 @@ impl Motor {
 -            let mut cache = if self.q8_falhou.lock().unwrap().contains(&cand.variante) { budget::CacheKv::F16 } else { pedido.cache };
 -            let mut atencao: Option<bool> = self.fa_falhou.lock().unwrap().contains(&cand.variante).then_some(false);
 +            let mut cache = if self.q8_falhou.lock().unwrap().contains(&format!("{}:{}:{pedido:?}", model.id, cand.variante)) {
@@ -641,11 +1145,14 @@ index 81d6a21..e2f40b8 100644
 +            };
 +            let mut atencao: Option<bool> =
 +                self.fa_falhou.lock().unwrap().contains(&format!("{}:{}:{pedido:?}", model.id, cand.variante)).then_some(false);
-@@ -1096 +1114 @@ impl Motor {
+@@ -1085 +1112 @@ impl Motor {
+-                let mut p = budget::plan_com(&shape, &rec, &budget::PedidoContexto { contexto: pedido.contexto, cache });
++                let mut p = budget::plan_com(&shape, &rec, &budget::PedidoContexto { cache, ..pedido });
+@@ -1096 +1123 @@ impl Motor {
 -                let spec = supervisor::LaunchSpec {
 +                let mut spec = supervisor::LaunchSpec {
-@@ -1111,0 +1130,20 @@ impl Motor {
-+                let options = self.experts.lock().unwrap().get(&(model.id.clone(), cand.variante.clone())).cloned().unwrap_or_default();
+@@ -1111,0 +1139,23 @@ impl Motor {
++                let options = self.especialistas(&model.id, &cand.variante, &plano);
 +                let profile = match crate::prontidao::plan(&mut spec, &plano, &model, principal.as_ref(), &options, &self.prontidao).await {
 +                    Ok(p) if !self.bad_profiles.lock().unwrap().contains(&p.key) => p,
 +                    result => {
@@ -665,10 +1172,13 @@ index 81d6a21..e2f40b8 100644
 +                    let mb = budget::cache_conversas_mb(det.ram_livre_mb, plano.memoria_ram_mb);
 +                    spec.args_extras.extend(["--cache-ram".into(), mb.to_string()]);
 +                }
-@@ -1122 +1160 @@ impl Motor {
++                if plano.especialistas_fora {
++                    spec.args_extras.extend(["--fit-target".into(), budget::FOLGA_DIVIDIDO_MB.to_string()]);
++                }
+@@ -1122 +1172 @@ impl Motor {
 -                    Ok(server) => {
 +                    Ok(mut server) => {
-@@ -1125,0 +1164,19 @@ impl Motor {
+@@ -1125,0 +1176,23 @@ impl Motor {
 +                        let key = profile.key.clone();
 +                        let readiness =
 +                            match crate::prontidao::prove(&mut server, &self.local, profile, contexto_carregado, &self.prontidao).await {
@@ -686,25 +1196,53 @@ index 81d6a21..e2f40b8 100644
 +                            };
 +                        self.approved.lock().unwrap().insert(
 +                            model.id.clone(),
-+                            (cand.variante.clone(), budget::PedidoContexto { contexto: Some(contexto_carregado), cache }, options),
++                            (
++                                cand.variante.clone(),
++                                budget::PedidoContexto { contexto: Some(contexto_carregado), cache, ..pedido },
++                                options,
++                            ),
 +                        );
-@@ -1126,0 +1184 @@ impl Motor {
+@@ -1126,0 +1200 @@ impl Motor {
 +                            readiness,
-@@ -1197 +1255 @@ impl Motor {
+@@ -1139 +1213,5 @@ impl Motor {
+-                            contexto_possivel: budget::contexto_possivel(&shape, &rec, cache),
++                            contexto_possivel: if plano.especialistas_fora {
++                                Some(contexto_carregado)
++                            } else {
++                                budget::contexto_possivel(&shape, &rec, cache)
++                            },
+@@ -1178,0 +1257,5 @@ impl Motor {
++                        if motivo.contains("sem memória") && plano.especialistas_fora && plano.contexto > 8192 {
++                            plano.contexto /= 2;
++                            self.aviso("aviso", format!("A placa ficou sem memória; tentando com contexto de {}.", plano.contexto));
++                            continue;
++                        }
+@@ -1179,0 +1263 @@ impl Motor {
++                            plano.especialistas_fora = false;
+@@ -1197 +1281 @@ impl Motor {
 -                            self.q8_falhou.lock().unwrap().insert(cand.variante.clone());
 +                            self.q8_falhou.lock().unwrap().insert(format!("{}:{}:{pedido:?}", model.id, cand.variante));
-@@ -1212 +1270 @@ impl Motor {
+@@ -1212 +1296 @@ impl Motor {
 -                            self.fa_falhou.lock().unwrap().insert(cand.variante.clone());
 +                            self.fa_falhou.lock().unwrap().insert(format!("{}:{}:{pedido:?}", model.id, cand.variante));
-@@ -1217 +1275 @@ impl Motor {
+@@ -1217 +1301 @@ impl Motor {
 -                        self.mark_failed(&cand.variante);
 +                        self.bad_profiles.lock().unwrap().insert(profile.key);
-@@ -1228,0 +1287,4 @@ impl Motor {
+@@ -1228,0 +1313,4 @@ impl Motor {
 +        // Restore a previous selection without replaying the caller's request.
 +        if self.settings().motor_forcado.is_some() && self.restore_profile(model_id).is_ok() {
 +            self.aviso("aviso", "Perfil anterior selecionado. Gere novamente após conferir o motor.");
 +        }
-@@ -1231,0 +1294,17 @@ impl Motor {
+@@ -1231,0 +1320,27 @@ impl Motor {
++    /// Perfil escolhido à mão para este motor; senão, o do modo dividido quando o plano usa.
++    fn especialistas(&self, id: &str, variante: &str, plano: &Plano) -> crate::prontidao::Experts {
++        let manual = self.experts.lock().unwrap().get(&(id.to_string(), variante.to_string())).cloned().unwrap_or_default();
++        if plano.especialistas_fora && manual == Default::default() {
++            return crate::prontidao::Experts::dividido();
++        }
++        manual
++    }
++
 +    pub fn restore_profile(&self, id: &str) -> Result<(), MotorError> {
 +        let (backend, p, experts) = self
 +            .approved
@@ -718,11 +1256,28 @@ index 81d6a21..e2f40b8 100644
 +        let mut opts = self.opcoes_modelo(id);
 +        opts.contexto = p.contexto;
 +        opts.cache_kv = Some(p.cache);
++        opts.dividir = p.dividir;
 +        self.definir_opcoes_modelo(id, opts);
 +        Ok(())
 +    }
 +
-@@ -1308,0 +1388,7 @@ impl Motor {
+@@ -1237 +1352 @@ impl Motor {
+-            return budget::PedidoContexto { contexto: Some(s.contexto_preferido.min(8192)), cache: budget::CacheKv::F16 };
++            return budget::PedidoContexto { contexto: Some(s.contexto_preferido.min(8192)), cache: budget::CacheKv::F16, dividir: false };
+@@ -1242 +1357,3 @@ impl Motor {
+-            cache: o.cache_kv.unwrap_or(s.cache_kv),
++            // dividido, cada MB da conversa sai do cache de especialistas: 8 bits por padrão
++            cache: o.cache_kv.unwrap_or(if o.dividir { budget::CacheKv::Q8_0 } else { s.cache_kv }),
++            dividir: o.dividir,
+@@ -1245,0 +1363,7 @@ impl Motor {
++    /// Contexto que o modo dividido vai pedir para este modelo (None = modo desligado).
++    pub fn contexto_dividido(&self, model: &InstalledModel) -> Option<u32> {
++        let p = self.pedido_para(model);
++        let treino = model.info.as_ref().map(|i| i.contexto_treino).filter(|c| *c > 0).unwrap_or(u32::MAX);
++        p.dividir.then(|| p.contexto.unwrap_or(budget::CONTEXTO_AUTO_TETO).min(treino))
++    }
++
+@@ -1308,0 +1433,7 @@ impl Motor {
 +        let deadline = std::time::Instant::now();
 +        while self.ativos_slot[sl].load(Ordering::SeqCst) > 0 {
 +            if deadline.elapsed() > Duration::from_secs(120) {
@@ -730,10 +1285,16 @@ index 81d6a21..e2f40b8 100644
 +            }
 +            tokio::time::sleep(Duration::from_millis(50)).await;
 +        }
-@@ -1315 +1400,0 @@ impl Motor {
+@@ -1315 +1445,0 @@ impl Motor {
 -        drop(g);
-@@ -1316,0 +1402 @@ impl Motor {
+@@ -1316,0 +1447 @@ impl Motor {
 +        drop(g);
+@@ -1897,0 +2029 @@ impl Motor {
++            ..Default::default()
+@@ -2219,0 +2352,3 @@ impl Motor {
++            if me.candidates().iter().any(|c| c.disponivel && c.variante != VARIANTE_PROPRIA && me.engine_exe(&c.variante).is_some()) {
++                me.store.remove_other_versions(&m.llama_cpp.versao);
++            }
 diff --git a/crates/ignis-core/src/supervisor.rs b/crates/ignis-core/src/supervisor.rs
 index aa28934..0b165c4 100644
 --- a/crates/ignis-core/src/supervisor.rs
@@ -761,3 +1322,129 @@ index aa28934..0b165c4 100644
 +        }
 +    }
 +    cmd.env_remove("IGNIS_TOKEN");
+diff --git a/manifest/motores.json b/manifest/motores.json
+index b43ebc4..a797a04 100644
+--- a/manifest/motores.json
++++ b/manifest/motores.json
+@@ -4,3 +4,3 @@
+-    "versao": "b12271",
+-    "numero": 12271,
+-    "commit": "3e86ce2c2",
++    "versao": "b13435",
++    "numero": 13435,
++    "commit": "0c93da0d7",
+@@ -9 +9 @@
+-  "url_base": "https://github.com/ggml-org/llama.cpp/releases/download/b12271/",
++  "url_base": "https://github.com/ggml-org/llama.cpp/releases/download/b13435/",
+@@ -18,3 +18,3 @@
+-          "nome": "llama-b12271-bin-ubuntu-x64.tar.gz",
+-          "sha256": "bc5b68b34bbca5b0c4d17cf162f3d699ee278e275f1afb2b09c9e0cefe41239f",
+-          "tamanho": 23283012
++          "nome": "llama-b13435-bin-ubuntu-x64.tar.gz",
++          "sha256": "019514439e3397a7c83686c3529132bfe75787e6fd9893214a1416b84763f045",
++          "tamanho": 24713351
+@@ -31,3 +31,3 @@
+-          "nome": "llama-b12271-bin-ubuntu-vulkan-x64.tar.gz",
+-          "sha256": "c0dceb017716f5896bd07a7ecdc1f859ad77f5c4804c28883b7a27d51542124d",
+-          "tamanho": 36107727
++          "nome": "llama-b13435-bin-ubuntu-vulkan-x64.tar.gz",
++          "sha256": "ee501b9984abf969c13f98bf05b71046f8d15020fcf7049af11bc17769afc2e4",
++          "tamanho": 29285949
+@@ -49,3 +49,3 @@
+-          "nome": "llama-b12271-bin-ubuntu-rocm-10.0-x64.tar.gz",
+-          "sha256": "10c47c598272bf78a85d25b5c140cfdd422473629828400ab04d81b8f28e7d42",
+-          "tamanho": 255784819
++          "nome": "llama-b13435-bin-ubuntu-rocm-10.0-x64.tar.gz",
++          "sha256": "58f13883b83ee92511a780d868c597a36d80d61f05c27cdd76440111f67b23fe",
++          "tamanho": 447997424
+@@ -94,3 +94,3 @@
+-          "nome": "llama-b12271-bin-ubuntu-cuda-12.8-x64.tar.gz",
+-          "sha256": "ff0762d77daff50cc06422cb4440fc4553fb1af21aa33bcf3ebc9a5a0428ebf9",
+-          "tamanho": 188358839
++          "nome": "llama-b13435-bin-ubuntu-cuda-12.8-x64.tar.gz",
++          "sha256": "1d675766960981da835b23a5ef0031a2d86992b3782572a0123f34157f18ac52",
++          "tamanho": 243208307
+@@ -99,3 +99,3 @@
+-          "nome": "cudart-llama-b12271-bin-ubuntu-cuda-12.8-x64.tar.gz",
+-          "sha256": "dbb6564d99010ba3a0326cb3f049c21b64ba49bc49d6c9e4024cd582a50001d7",
+-          "tamanho": 594371477
++          "nome": "cudart-llama-b13435-bin-ubuntu-cuda-12.8-x64.tar.gz",
++          "sha256": "9c1068ed3402dffdea1e91656ca65b4f4d7be9360702275b5cba1a6337479eea",
++          "tamanho": 594379621
+@@ -117,3 +117,3 @@
+-          "nome": "llama-b12271-bin-ubuntu-cuda-13.5-x64.tar.gz",
+-          "sha256": "d194a870d53fd55c85908eec9eb1a78eb3dc26dc7295316bd35850568d0c1022",
+-          "tamanho": 169847371
++          "nome": "llama-b13435-bin-ubuntu-cuda-13.5-x64.tar.gz",
++          "sha256": "8755bb668d6e8f8fe3141f01e180444a687abb9b1d3802d75af5d007a723febc",
++          "tamanho": 228009079
+@@ -122,3 +122,3 @@
+-          "nome": "cudart-llama-b12271-bin-ubuntu-cuda-13.5-x64.tar.gz",
+-          "sha256": "4de2b28cc7420cc1631c61042dad3bd9516f4e4aba8a7c41fac0c4fcc468cbdf",
+-          "tamanho": 444078945
++          "nome": "cudart-llama-b13435-bin-ubuntu-cuda-13.5-x64.tar.gz",
++          "sha256": "77988467ba0ba1c60b68324573c7b355f0cf35bcc47bd3b22989c5a29b612e56",
++          "tamanho": 444078983
+@@ -140,3 +140,3 @@
+-          "nome": "llama-b12271-bin-win-cpu-x64.zip",
+-          "sha256": "572180551df20b0e724a7d8bf927f8e6880d02cc47670900c06b2b99e881ad61",
+-          "tamanho": 25054872
++          "nome": "llama-b13435-bin-win-cpu-x64.zip",
++          "sha256": "370cb8d2d0c1735a5fb83eec6d4a6916f39566b9fbb864baee9f0d409b47189c",
++          "tamanho": 27614131
+@@ -153,3 +153,3 @@
+-          "nome": "llama-b12271-bin-win-vulkan-x64.zip",
+-          "sha256": "4f48e33221ca9da6eefa2793ea39529ec80542b2ece03206596620a790c26849",
+-          "tamanho": 38018398
++          "nome": "llama-b13435-bin-win-vulkan-x64.zip",
++          "sha256": "3944d9c22ea564b768eff65086dd701686912b9d4c4f88306dff6fe9c35fffc4",
++          "tamanho": 30929806
+@@ -170,3 +170,3 @@
+-          "nome": "llama-b12271-bin-win-rocm-10.0-x64.zip",
+-          "sha256": "018a89366ba7fd3acfa8a0ef59758956b9fad1448078a90db1325ed2643686dc",
+-          "tamanho": 267660658
++          "nome": "llama-b13435-bin-win-rocm-10.0-x64.zip",
++          "sha256": "2c557876f4d98ea36015d6e35efa86614afcc374032c5c0ae753240960735199",
++          "tamanho": 445734781
+@@ -219,3 +219,3 @@
+-          "nome": "llama-b12271-bin-win-cuda-12.4-x64.zip",
+-          "sha256": "b62a25d113165a2e4b2c75e0eff530a0226464c86c346bace5038167b0f27f5f",
+-          "tamanho": 288969928
++          "nome": "llama-b13435-bin-win-cuda-12.4-x64.zip",
++          "sha256": "e40bfae9707afcbc0fb2568e51aa475be055bee84f2c80c09da86b1fc11c59a5",
++          "tamanho": 390527720
+@@ -242,3 +242,3 @@
+-          "nome": "llama-b12271-bin-win-cuda-13.5-x64.zip",
+-          "sha256": "d27735844ff533740984061193c5149ba1462946d0b7e0dbabc0114fe90cc3cd",
+-          "tamanho": 171026226
++          "nome": "llama-b13435-bin-win-cuda-13.5-x64.zip",
++          "sha256": "87fbc108d57e6aad439463efa6d1753702eae45fecbca133616247e5b6737dde",
++          "tamanho": 230106910
+@@ -265,3 +265,3 @@
+-          "nome": "llama-b12271-bin-ubuntu-arm64.tar.gz",
+-          "sha256": "a30c7f0d1d32f80625673d1b33aecc3bcb055b8719f8c676fc1cae9a385d94f0",
+-          "tamanho": 18924367
++          "nome": "llama-b13435-bin-ubuntu-arm64.tar.gz",
++          "sha256": "9a892f7a3741e116fcdb0ab6f1de3cf72ece97fb143572b575ca48fe7840c40a",
++          "tamanho": 20100607
+@@ -278,3 +278,3 @@
+-          "nome": "llama-b12271-bin-ubuntu-vulkan-arm64.tar.gz",
+-          "sha256": "6ce192a1ddf3de8255bdac6ee2faf9befb3a0a968435cda1c908a321f9b7a0d8",
+-          "tamanho": 29380134
++          "nome": "llama-b13435-bin-ubuntu-vulkan-arm64.tar.gz",
++          "sha256": "3b9613b5b50d0c5ee24569d3d41596fb12e646ced50109d9040982dc6a529394",
++          "tamanho": 24650489
+@@ -296,3 +296,3 @@
+-          "nome": "llama-b12271-bin-ubuntu-cuda-13.5-arm64.tar.gz",
+-          "sha256": "caca3b8675b326372c7a733a864f028f6e3f68279aa3b06b44d7b7ebcc0552c9",
+-          "tamanho": 164942661
++          "nome": "llama-b13435-bin-ubuntu-cuda-13.5-arm64.tar.gz",
++          "sha256": "0f66ba2db6188d02d07f31a11a05bc11aa0314db686c85d9dc26deb1423e41cb",
++          "tamanho": 223173822
+@@ -301,3 +301,3 @@
+-          "nome": "cudart-llama-b12271-bin-ubuntu-cuda-13.5-arm64.tar.gz",
+-          "sha256": "232070a103f78282a3d749b22e45e706f101fec59fa93bd13906a5762599f344",
+-          "tamanho": 559874458
++          "nome": "cudart-llama-b13435-bin-ubuntu-cuda-13.5-arm64.tar.gz",
++          "sha256": "c9f73f3aa942418eaa11519a6b734944adf21085f68e2e1d1095c6478dc4fcdc",
++          "tamanho": 559873946

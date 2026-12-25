@@ -221,7 +221,8 @@
         "gpu": "Fits on your GPU",
         "loaded": "In memory now",
         "none": "Too large for this computer",
-        "partial": "Split between GPU and processor"
+        "partial": "Split between GPU and processor",
+        "split": "Needs Split mode"
       },
       "found": "Found on this computer",
       "hf": "Hugging Face",
@@ -250,6 +251,13 @@
       "selectFile": "View files",
       "source": "Ignis catalog",
       "sources": "Where to look",
+      "split": {
+        "context": "Long context (98K tokens)",
+        "hint": "Splits the experts across GPU, RAM and SSD",
+        "ram": "Uses about {size} of RAM.",
+        "ramTight": "Uses about {size} of RAM, more than is free. The rest comes from the SSD and replies get slower.",
+        "title": "Split mode"
+      },
       "terms": "Provider terms",
       "unknownLicense": "License unavailable",
       "vramFree": "{free} free of {total}"
