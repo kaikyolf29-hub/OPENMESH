@@ -55,6 +55,27 @@ const PASS_THROUGH = [
   "user",
 ] as const;
 
+/**
+ * Extra settings of the local engine. Cloud providers answer 400 to fields they do not know, so
+ * these only go to a model of this computer.
+ * https://github.com/ggml-org/llama.cpp/blob/b13435/tools/server/README.md
+ */
+const LOCAL_PASS_THROUGH = [
+  "chat_template_kwargs",
+  "dry_allowed_length",
+  "dry_base",
+  "dry_multiplier",
+  "dry_penalty_last_n",
+  "logit_bias",
+  "min_p",
+  "repeat_last_n",
+  "repeat_penalty",
+  "top_k",
+  "typical_p",
+  "xtc_probability",
+  "xtc_threshold",
+] as const;
+
 export const chatCompletionBodySchema = z
   .object({
     model: z.string().min(1),
@@ -109,7 +130,7 @@ export const chatCompletionBodySchema = z
 export type ChatCompletionBody = z.output<typeof chatCompletionBodySchema>;
 
 /** Converts a validated OpenAI body to the router's request (model is chosen by the router). */
-export function toRouteRequest(body: ChatCompletionBody): RouteRequest {
+export function toRouteRequest(body: ChatCompletionBody, localModel = false): RouteRequest {
   const req: RouteRequest = { messages: body.messages.map((m) => messageFromWire(m as OpenAIMessage)) };
   if (body.tools?.length) {
     req.tools = body.tools.map((t) => {
@@ -145,7 +166,7 @@ export function toRouteRequest(body: ChatCompletionBody): RouteRequest {
     req.responseFormat = format;
   }
   const extra: Record<string, unknown> = {};
-  for (const key of PASS_THROUGH) {
+  for (const key of localModel ? [...PASS_THROUGH, ...LOCAL_PASS_THROUGH] : PASS_THROUGH) {
     if (body[key] !== undefined) extra[key] = body[key];
   }
   if (Object.keys(extra).length > 0) req.extra = extra;

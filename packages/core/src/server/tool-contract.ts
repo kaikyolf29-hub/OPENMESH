@@ -244,15 +244,14 @@ export async function* checkedOutput(
         const data = parse(content);
         if (data === undefined || !matches(data, format.schema)) invalid();
       }
+      // The answer ran out of tokens in the middle of a call: the client gets "length", never half a call.
+      if (partial) {
+        calls.clear();
+        parts.length = 0;
+      }
       const ids = new Set<string>();
       for (const call of calls.values()) {
-        if (
-          !call.id?.trim() ||
-          !call.name?.trim() ||
-          ids.has(call.id) ||
-          partial ||
-          req.toolChoice === "none"
-        )
+        if (!call.id?.trim() || !call.name?.trim() || ids.has(call.id) || req.toolChoice === "none")
           invalid();
         const def = req.tools?.find((t) => t.name === call.name);
         const data = parse(call.argumentsDelta);

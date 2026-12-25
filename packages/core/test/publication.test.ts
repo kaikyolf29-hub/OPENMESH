@@ -313,6 +313,7 @@ it("waits minutes for the local engine and never pauses it after failures", asyn
   const readiness = { tools: true, reasoning_off: true, reasoning_on: true, fingerprint: "x" };
   let reply = async () => new Response("{}", { status: 503 });
   let calls = 0;
+  let sent: Record<string, unknown> = {};
   const key = randomUUID();
   const server = await startPublishedServer(
     {
@@ -322,9 +323,10 @@ it("waits minutes for the local engine and never pauses it after failures", asyn
       jobs: new PublicationJobs({ ignis: { slots: 2 } }),
     },
     "http://127.0.0.1:11470",
-    async (url) => {
+    async (url, init) => {
       if (String(url).endsWith("/models"))
         return Response.json({ data: [{ id, ignis: { carregado: true, readiness } }] });
+      sent = JSON.parse(String(init?.body));
       calls++;
       return reply();
     },
@@ -334,9 +336,11 @@ it("waits minutes for the local engine and never pauses it after failures", asyn
     fetch(`${server.url}/v1/chat/completions`, {
       method: "POST",
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-      body: JSON.stringify({ model: id, messages: [{ role: "user", content: "x" }] }),
+      body: JSON.stringify({ model: id, messages: [{ role: "user", content: "x" }], top_k: 20, min_p: 0.05 }),
     });
   for (let i = 0; i < 4; i++) expect((await ask()).status).toBe(503);
+  // Settings that only the local engine knows reach it.
+  expect(sent).toMatchObject({ top_k: 20, min_p: 0.05 });
 
   // One real millisecond stands for one second, so this prompt takes over 3 minutes to read.
   const sleep = globalThis.setTimeout;
