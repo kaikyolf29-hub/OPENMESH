@@ -16,28 +16,32 @@ const parse = (v: unknown): unknown => {
 };
 
 // Deliberately bounded. Never compile code, load schema URLs or run client regexps.
+// A schema that needs one of them cannot be judged here: its calls go to the client, which validates its own tools.
+const UNCHECKED = [
+  "pattern",
+  "patternProperties",
+  "contains",
+  "unevaluatedProperties",
+  "unevaluatedItems",
+  "dependentSchemas",
+  "dependentRequired",
+  "propertyNames",
+  "$dynamicRef",
+];
 export function matches(value: unknown, schema: unknown) {
   let budget = 20000;
+  let unchecked = false;
   function match(v: unknown, s: unknown, depth: number): boolean {
     if (--budget < 0 || depth > 48) return false;
     if (s === undefined || s === true) return true;
     if (!object(s)) return false;
     const sub = (x: unknown) => match(v, x, depth + 1);
-    if (
-      [
-        "patternProperties",
-        "contains",
-        "unevaluatedProperties",
-        "unevaluatedItems",
-        "dependentSchemas",
-        "dependentRequired",
-        "propertyNames",
-        "$dynamicRef",
-      ].some((k) => Object.hasOwn(s, k))
-    )
-      return false;
+    if (UNCHECKED.some((k) => Object.hasOwn(s, k))) unchecked = true;
     if (s.$ref !== undefined) {
-      if (typeof s.$ref !== "string" || !s.$ref.startsWith("#/")) return false;
+      if (typeof s.$ref !== "string" || !s.$ref.startsWith("#/")) {
+        unchecked = true;
+        return true;
+      }
       let ref = schema;
       for (const part of s.$ref.slice(2).split("/")) {
         const key = part.replaceAll("~1", "/").replaceAll("~0", "~");
@@ -84,10 +88,7 @@ export function matches(value: unknown, schema: unknown) {
         (s.multipleOf !== undefined && !Number.isInteger(v / Number(s.multipleOf))))
     )
       return false;
-    if (
-      typeof v === "string" &&
-      ([...v].length < Number(s.minLength) || [...v].length > Number(s.maxLength) || s.pattern !== undefined)
-    )
+    if (typeof v === "string" && ([...v].length < Number(s.minLength) || [...v].length > Number(s.maxLength)))
       return false;
     if (Array.isArray(v)) {
       if (v.length < Number(s.minItems) || v.length > Number(s.maxItems) || v.length > budget) return false;
@@ -106,8 +107,7 @@ export function matches(value: unknown, schema: unknown) {
       if (
         keys.length < Number(s.minProperties) ||
         keys.length > Number(s.maxProperties) ||
-        keys.length > budget ||
-        s.patternProperties !== undefined
+        keys.length > budget
       )
         return false;
       if (array(s.required).some((k) => typeof k !== "string" || !Object.hasOwn(v, k))) return false;
@@ -119,7 +119,7 @@ export function matches(value: unknown, schema: unknown) {
     return true;
   }
   try {
-    return match(value, schema, 0) && budget >= 0;
+    return (match(value, schema, 0) || unchecked) && budget >= 0;
   } catch {
     return false;
   }
