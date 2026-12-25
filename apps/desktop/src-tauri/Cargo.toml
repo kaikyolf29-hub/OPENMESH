@@ -1,6 +1,6 @@
 [package]
 name = "openmesh-desktop"
-version = "0.4.2"
+version = "0.4.3"
 description = "OpenMesh Desktop"
 edition = "2024"
 

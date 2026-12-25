@@ -1,4 +1,4 @@
-# OpenMesh Server 0.4.2
+# OpenMesh Server 0.4.3
 
 O computador que hospeda o OpenMesh mantém os modelos, o Ignis e as credenciais dos executores. O cliente guarda a URL e uma chave por conexão. Comece com um perfil local vazio. Desktop e servidor compartilham a API de publicação, com perfis independentes. Para executar os dois na mesma máquina escolha portas diferentes.
 
@@ -143,8 +143,8 @@ No Desktop, abra Catálogo > Neste computador e ligue **Modo dividido** no model
 - Vale para qualquer placa com Vulkan, CUDA ou ROCm. Se o modelo inteiro couber na placa, o modo não muda nada.
 - O motor recusa quando os especialistas passam de três vezes a RAM livre e avisa quando passam da RAM livre.
 - Pela API do Ignis: `POST /motor/modelos/opcoes` com `{"id":"ID","dividir":true,"contexto":98304}`. Guarda sem carregar e vale na próxima carga.
-- Publicar não muda: mesmo ID, mesma chave, mesmas rotas. `openmesh.limits.context` informa o contexto que o modelo abre. O primeiro pedido carrega o modelo e pode levar minutos (limite de 10).
-- Ainda sem medida de velocidade na RX 580 e na RX 6600.
+- Publicar não muda: mesmo ID, mesma chave, mesmas rotas. `openmesh.limits.context` informa o contexto que o modelo abre. O primeiro pedido carrega o modelo, e um texto longo leva minutos para ser lido: o servidor espera o começo da resposta por até 10 minutos.
+- Medido na RX 580 8 GB com 16 GB de RAM no Windows, Qwen4 35B-A3B em 4 bits (UD-IQ4_XS), contexto de 98304 e pedido de 7 mil tokens: entrada de 114 tokens/s, saída de 9,9 em código e 11 em texto. Na 0.4.2 eram 85, 4,5 e 5. Sem medida na RX 6600.
 
 ### Histórico de ferramentas e resposta
 
