@@ -53,3 +53,36 @@ test("an expert model is split and asks for a long context with two switches", a
   const plain = page.getByRole("listitem").filter({ hasText: "HY-MT1.5-1.8B" });
   await expect(plain.getByRole("checkbox")).toHaveCount(0);
 });
+
+test("the optimizer shows what it will close and never offers the app that uses OpenMesh", async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("openmesh-locale", "en"));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Catalog", exact: true }).click();
+  const optimizer = page.getByRole("region", { name: "Optimize this PC" });
+  const toggle = optimizer.getByRole("checkbox", { name: "Optimize this PC" });
+  const app = (name: string) => optimizer.getByRole("checkbox", { name });
+  await expect(toggle).not.toBeChecked();
+
+  await toggle.click();
+  await expect(app("Google Chrome")).toBeChecked();
+  await expect(app("Radeon Software")).not.toBeChecked();
+  await expect(app("Valkode")).toBeDisabled();
+  await expect(app("Valkode")).not.toBeChecked();
+  await app("ChatGPT").uncheck();
+  await expect(optimizer.getByText("The ticked apps use 2.8 GB of RAM.")).toBeVisible();
+  await optimizer.getByRole("button", { name: "Close the ticked apps" }).click();
+  await expect(
+    optimizer.getByText("Closed Google Chrome, Microsoft Edge, and Windows Widgets and freed about 2.8 GB."),
+  ).toBeVisible();
+  await expect(toggle).toBeChecked();
+
+  // What was kept stays kept the next time.
+  await optimizer.getByRole("button", { name: "Choose apps" }).click();
+  await expect(app("ChatGPT")).not.toBeChecked();
+  await optimizer.getByRole("button", { name: "Cancel" }).click();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(optimizer.getByRole("button", { name: "Choose apps" })).toHaveCount(0);
+});

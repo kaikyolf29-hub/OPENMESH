@@ -108,6 +108,26 @@ export interface PublicationState {
   grants: { id: string; allLocal?: boolean; models: string[] }[];
 }
 
+/** Another app on this computer that OpenMesh could close to free its memory. */
+export interface OpenApp {
+  id: string;
+  name: string;
+  /** `windows` is what Windows starts by itself. */
+  kind: "open" | "windows" | "background";
+  memoryMb: number;
+  /** Seen using OpenMesh, now or before. */
+  client: boolean;
+  /** Using OpenMesh right now, so it always stays open. */
+  connected: boolean;
+  /** What the user picked before, or the suggestion. */
+  close: boolean;
+}
+
+export interface OptimizerState {
+  enabled: boolean;
+  last?: { at: number; freedMb: number; closed: string[]; waiting: string[] };
+}
+
 export interface Snapshot {
   publication?: PublicationState;
   online: boolean;
@@ -123,6 +143,8 @@ export interface Snapshot {
   license: LicenseState | "unavailable";
   /** Route only to providers that do not train on the data. */
   noTraining?: boolean;
+  /** Absent where OpenMesh cannot close other apps (only Windows for now). */
+  optimizer?: OptimizerState;
   updateConfigured?: boolean;
   availableUpdate?: string;
   /** The OpenMesh account site, when this build knows it. */
@@ -220,6 +242,9 @@ export interface DesktopCommands {
   catalog_action: Command<{ id: string; action: "load" | "benchmark" | "cancel" }, void>;
   split_model: Command<{ id: string; enabled: boolean; highContext: boolean }, void>;
   prepare_engine: Command<undefined, void>;
+  list_open_apps: Command<undefined, OpenApp[]>;
+  /** Turning it on saves the choices and closes the picked apps right away. */
+  set_optimizer: Command<{ enabled: boolean; choices?: Record<string, boolean> }, void>;
   list_publishable_models: Command<undefined, PublishableModel[]>;
   publish_models: Command<{ allLocal?: boolean; models: string[] }, { id: string; key: string }>;
   revoke_publication: Command<{ id: string }, void>;

@@ -29,6 +29,7 @@ interface ou config, e sinalize no PR.
 | D4 | Pagamento pela **Stripe**: Stripe Checkout (pagamento único) e webhook assinado que emite a licença Pro na conta da pessoa. Sem Lemon Squeezy | Kaiky |
 | D5 | Nuvem na **Cloudflare**: um Worker (Hono) serve o site e a API, com banco D1 e login por Better Auth (e-mail e senha). Domínio da Hostinger apontado para o Worker. Web e Desktop usam a mesma conta e sincronizam só perfis de roteamento, travas de gastos e o interruptor de privacidade. Fora da Etapa 3: cofre de chaves na nuvem, gateway `om-` na nuvem, Bedrock/Vertex/Azure e sync completo | Kaiky |
 | D24 | Kanata 3.1 faz vídeo e 3D por um agregador só, o **fal.ai** (fila em `queue.fal.run`), com a chave da pessoa em Provedores. Padrões: Kling 2.6 Pro para vídeo e Tripo 3D h3.1 para 3D; qualquer modelo do fal pode ser pedido pelo id | Kaiky |
+| D25 | **Otimizar o PC** (Catálogo, só no Windows): interruptor desligado de fábrica que fecha outros apps para sobrar RAM para o modelo. A pessoa vê e escolhe a lista antes; com ele ligado, os apps escolhidos fecham de novo quando um modelo local começa a carregar. Nunca fecha o que está conectado ao OpenMesh, nada dentro da pasta do Windows, serviços ou apps de administrador, e deixa aberto o app que ainda mostra uma janela depois do pedido para fechar | Kaiky |
 
 ## Pendentes
 

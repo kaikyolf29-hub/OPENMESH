@@ -5,13 +5,19 @@ mod cloud;
 mod desktop;
 mod engine;
 mod ignis_panel;
+mod optimizer;
 mod process;
 mod storage;
 mod updates;
 
 use serde::Deserialize;
-use serde_json::Value;
-use std::sync::{Mutex, OnceLock};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Mutex, OnceLock},
+    thread::sleep,
+    time::Duration,
+};
 use tauri::{
     AppHandle, Manager, RunEvent, async_runtime,
     menu::{Menu, MenuBuilder},
@@ -214,6 +220,88 @@ async fn set_privacy(app: AppHandle, input: PrivacyInput) -> AppResult<()> {
 }
 
 #[tauri::command]
+async fn list_open_apps(app: AppHandle) -> AppResult<Vec<Value>> {
+    let (ports, settings) = with_desktop(app, |desktop| {
+        Ok((desktop.ports(), desktop.settings.optimizer.clone()))
+    })
+    .await?;
+    async_runtime::spawn_blocking(move || optimizer::list(&ports, &settings))
+        .await
+        .map_err(|_| "service")
+}
+
+#[derive(Deserialize)]
+struct OptimizerInput {
+    enabled: bool,
+    #[serde(default)]
+    choices: BTreeMap<String, bool>,
+}
+
+/// Turning it on closes the picked apps right away. Turning it off only stops doing it again.
+#[tauri::command]
+async fn set_optimizer(app: AppHandle, input: OptimizerInput) -> AppResult<()> {
+    let enabled = input.enabled;
+    let (ports, settings) = with_desktop(app.clone(), move |desktop| {
+        let settings = desktop.set_optimizer(input.enabled, input.choices)?;
+        Ok((desktop.ports(), settings))
+    })
+    .await?;
+    if !enabled {
+        return Ok(());
+    }
+    let report = async_runtime::spawn_blocking(move || optimizer::free(&ports, &settings))
+        .await
+        .map_err(|_| "service")?;
+    with_desktop(app, move |desktop| {
+        desktop.optimized = Some(report);
+        Ok(())
+    })
+    .await
+}
+
+/// Remembers which apps use OpenMesh and, with the optimizer on, runs it when a model starts loading.
+fn watch_apps(state: &DesktopState) {
+    let mut seen = BTreeSet::new();
+    let mut was_loading = false;
+    loop {
+        sleep(Duration::from_secs(2));
+        let Ok(desktop) = state.lock() else { break };
+        if desktop.shutting_down() {
+            break;
+        }
+        let ports = desktop.ports();
+        let settings = desktop.settings.optimizer.clone();
+        let engine = desktop.engine_target().ok().filter(|_| settings.enabled);
+        drop(desktop);
+
+        let connected = optimizer::connected(&ports);
+        if !connected.is_subset(&seen) {
+            let clients = optimizer::clients(&connected);
+            if let Ok(mut desktop) = state.lock() {
+                let _ = desktop.remember_clients(clients);
+            }
+        }
+        seen = connected;
+
+        let loading = engine.is_some_and(|engine| {
+            engine
+                .request(reqwest::Method::GET, "/motor/estado", &[], None)
+                .is_ok_and(|status| status["fase"] == "carregando")
+        });
+        if loading && !was_loading {
+            let report = optimizer::free(&ports, &settings);
+            // Nothing was open: the last result still says more.
+            if (report["closed"] != json!([]) || report["waiting"] != json!([]))
+                && let Ok(mut desktop) = state.lock()
+            {
+                desktop.optimized = Some(report);
+            }
+        }
+        was_loading = loading;
+    }
+}
+
+#[tauri::command]
 async fn list_publishable_models(app: AppHandle) -> AppResult<Vec<Value>> {
     with_desktop(app, |desktop| desktop.publishable_models()).await
 }
@@ -329,15 +417,7 @@ struct AccountSyncInput {
 #[tauri::command]
 async fn account_sync(app: AppHandle, input: AccountSyncInput) -> AppResult<Value> {
     match input.data {
-        Some(data) => {
-            cloud_call(
-                app,
-                "PUT",
-                "sync",
-                Some(serde_json::json!({ "data": data })),
-            )
-            .await
-        }
+        Some(data) => cloud_call(app, "PUT", "sync", Some(json!({ "data": data }))).await,
         None => cloud_call(app, "GET", "sync", None).await,
     }
 }
@@ -461,13 +541,17 @@ fn main() {
                     let _ = desktop.start();
                 }
                 loop {
-                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    sleep(Duration::from_secs(2));
                     let Ok(mut desktop) = state.lock() else { break };
                     if !desktop.supervise() {
                         break;
                     }
                 }
             });
+            if cfg!(windows) {
+                let handle = app.handle().clone();
+                async_runtime::spawn_blocking(move || watch_apps(&handle.state::<DesktopState>()));
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -491,6 +575,8 @@ fn main() {
             split_model,
             ignis_panel,
             prepare_engine,
+            list_open_apps,
+            set_optimizer,
             list_publishable_models,
             publish_models,
             revoke_publication,

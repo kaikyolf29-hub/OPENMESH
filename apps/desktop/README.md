@@ -20,6 +20,19 @@ A aba **Ignis** reúne as telas Placa, Modelos, Voz, Motor e Status do mesmo mot
 usa para inferência. **Publicar API** abre a tela para escolher quais modelos instalados uma
 chave pode usar. Ative a rede privada nessa tela para compartilhar a publicação pela LAN ou VPN.
 
+No Windows, **Otimizar o PC**, no Catálogo, fecha outros apps para sobrar RAM para o modelo:
+
+- Ligar abre a lista, com a RAM de cada app. Nada fecha antes de **Fechar os marcados**.
+- Vêm marcados os apps com janela e o que o Windows deixa rodando (Widgets, Edge sem janela, Xbox
+  Game Bar, Vincular ao Celular). Terminais, acesso remoto e os outros em segundo plano vêm
+  desmarcados. A escolha fica salva.
+- O app que está conectado às portas do OpenMesh nunca fecha, nem o que o abriu. Quem já se
+  conectou antes vem desmarcado.
+- Com o interruptor ligado, os apps marcados fecham de novo quando um modelo local começa a
+  carregar.
+- O fechamento é o mesmo do X da janela. Depois de 8 segundos, o app que ainda mostra uma janela
+  continua aberto, e o que foi para a bandeja é encerrado.
+
 O arquivo `settings.json` na pasta local do OpenMesh guarda referências para o cofre do sistema.
 O último evento de recuperação de sidecar fica em `sidecar-recovery.log`, com hora, componente e resultado.
 
