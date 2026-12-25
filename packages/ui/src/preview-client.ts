@@ -193,6 +193,13 @@ export function previewClient(): DesktopClient {
       commercialUse: true,
       downloads: 184_220,
     },
+    text("hf/unsloth/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ4_XS", "Qwen4 35B-A3B", 32_040_000_000, 6900, {
+      source: "local",
+      installed: true,
+      quantization: "UD-IQ4_XS",
+      fit: "none",
+      split: { enabled: false, highContext: false, highContextAvailable: true, ramMb: 16_022 },
+    }),
     text("hy-mt1.5-1.8b", "HY-MT1.5-1.8B", 1_133_080_512, 1700, {
       source: "local",
       installed: true,
@@ -290,6 +297,12 @@ export function previewClient(): DesktopClient {
       if (action === "benchmark" && model) {
         model.benchmark = { engine: "Vulkan", tokensPerSecond: 30.6 };
       }
+    },
+    split_model({ id, enabled, highContext }) {
+      const model = catalog.find((item) => item.id === id && item.split);
+      if (!model?.split) throw "invalid";
+      model.split = { ...model.split, enabled, highContext: enabled && highContext };
+      model.fit = enabled ? "partial" : "none";
     },
     prepare_engine() {
       if (state.engine) {

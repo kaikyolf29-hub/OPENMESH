@@ -190,8 +190,10 @@ export interface CatalogModel {
   benchmark?: { engine: string; tokensPerSecond: number };
   sizeBytes?: number;
   /** Where the engine expects the model to run on this computer, and the GPU memory it takes. */
-  fit?: "gpu" | "partial" | "cpu" | "none";
+  fit?: "gpu" | "partial" | "cpu" | "none" | "split";
   vramMb?: number;
+  /** Mixture-of-experts models only: experts split between GPU and RAM. */
+  split?: { enabled: boolean; highContext: boolean; highContextAvailable: boolean; ramMb: number };
   /** Hugging Face popularity. */
   downloads?: number;
 }
@@ -216,6 +218,7 @@ export interface DesktopCommands {
   list_catalog: Command<{ source: CatalogModel["source"]; search: string }, CatalogModel[]>;
   install_model: Command<{ id: string; source: CatalogModel["source"]; detail?: string }, void>;
   catalog_action: Command<{ id: string; action: "load" | "benchmark" | "cancel" }, void>;
+  split_model: Command<{ id: string; enabled: boolean; highContext: boolean }, void>;
   prepare_engine: Command<undefined, void>;
   list_publishable_models: Command<undefined, PublishableModel[]>;
   publish_models: Command<{ allLocal?: boolean; models: string[] }, { id: string; key: string }>;

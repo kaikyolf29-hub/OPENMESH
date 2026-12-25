@@ -1,4 +1,4 @@
-# OpenMesh Server 0.4.1
+# OpenMesh Server 0.4.2
 
 O computador que hospeda o OpenMesh mantém os modelos, o Ignis e as credenciais dos executores. O cliente guarda a URL e uma chave por conexão. Comece com um perfil local vazio. Desktop e servidor compartilham a API de publicação, com perfis independentes. Para executar os dois na mesma máquina escolha portas diferentes.
 
@@ -123,7 +123,7 @@ Referências de implementação em [ComfyUI](https://docs.comfy.org/development/
 
 ## Prontidão local, ferramentas e recuperação em 0.3.2
 
-O OpenMesh compila o Ignis fixado com o patch de prontidão em `apps/desktop/scripts/ignis-runtime.patch`. O motor de distribuição continua sendo o b12271. A montagem usa uma pasta diferente por revisão e hash do patch. O diretório do motor deve manter juntos os binários da mesma distribuição.
+O OpenMesh compila o Ignis fixado com o patch de prontidão em `apps/desktop/scripts/ignis-runtime.patch`. O motor de distribuição é o llama.cpp b13435 desde a 0.4.2: o b12271 encerra o processo no Vulkan quando os especialistas são divididos. Quem atualiza baixa o motor novo na primeira abertura, e o antigo só é apagado depois que o novo funciona. A montagem usa uma pasta diferente por revisão e hash do patch. O diretório do motor deve manter juntos os binários da mesma distribuição.
 
 `server publish` define a autorização. No catálogo publicado, um GGUF ainda sem teste na instância atual tem `state=pending` e `ready=false`. Use `server load ID 4096` para pré-aquecer. O primeiro pedido de inferência também passa pelo teste. O inventário não inicia todos os modelos só porque uma chave permite usá-los.
 
@@ -131,9 +131,20 @@ O OpenMesh compila o Ignis fixado com o patch de prontidão em `apps/desktop/scr
 2. O administrador local recebe `readiness` em `load`. A impressão inclui hashes do executável, pesos e bibliotecas observadas no processo, dispositivos, driver quando conhecido, contexto, paralelismo, KV, camadas e opções de especialistas. A cada recarga há uma geração real nova, em fluxo, que prova o contexto e as camadas daquela carga. Os hashes e as capacidades (ferramentas, raciocínio ligado e desligado) ficam em `ignis/dados/prontidao.json` e são refeitos quando muda o motor, uma biblioteca, o peso, a placa, o driver, o cache KV ou as opções de especialistas. Apague esse arquivo para repetir a verificação completa. A leitura de catálogo não reprocessa o GGUF inteiro. Alterações de data e tamanho invalidam os arquivos em uso. Descarregue o motor antes de substituir arquivos. No Windows e Linux use o pacote completo. Verifique `llama-server --list-devices` diretamente nessa pasta quando uma placa desaparecer.
 3. Uma chamada limitada a 48 tokens, outra com SSE e uma função local simulada verificam um modelo de conversa. O teste não executa ações. `openmesh.tools` só fica verdadeiro se a função retornou argumentos válidos. Modelos de embeddings passam por um vetor real. Confira `openmesh.reasoning_modes` por modelo carregado. Peça `off` ou `on` apenas quando anunciado. Uma incompatibilidade retorna 400 com os modos aceitos. Confira o cabeçalho `x-openmesh-reasoning`. O esforço baixo não substitui silenciosamente o modo desligado.
 4. `server restore ID` recupera o último perfil aprovado desse modelo na sessão e testa novamente antes de uso. Arquivos do motor não são restaurados por esse comando. Para desfazer uma troca de versão, pare o serviço, volte ao binário anterior com seu diretório de configurações e carregue o modelo de novo. Não reproduza uma ação externa sem conhecer o resultado anterior.
-5. Para testar um motor MoE com suporte declarado em `--help`, fixe primeiro a variante com `server engine VARIANTE` e use `server experts ID '{"auto_fit":true}'` ou um pedido manual, por exemplo `server experts ID '{"cpu_layers":8,"cpu_share":0.5}'`. As demais opções são `cache_mib` e `tensor_cpu` com `per_layer_token_embd` ou `ffn_.*_exps`. Use `{}` para limpar. A escolha é local à sessão, modelo e variante. O ajuste automático puro rejeita regras de tensor ou distribuição manual conflitantes. O b12271 não oferece o auto-fit novo. Não misture bibliotecas para tentar ativá-lo. O cache de prompts em disco permanece desligado no pacote estável.
+5. Para testar um motor MoE com suporte declarado em `--help`, fixe primeiro a variante com `server engine VARIANTE` e use `server experts ID '{"auto_fit":true}'` ou um pedido manual, por exemplo `server experts ID '{"cpu_layers":8,"cpu_share":0.5}'`. As demais opções são `cache_mib` e `tensor_cpu` com `per_layer_token_embd` ou `ffn_.*_exps`. Use `{}` para limpar. A escolha é local à sessão, modelo e variante. O ajuste automático puro rejeita regras de tensor ou distribuição manual conflitantes. Não misture bibliotecas de versões diferentes. O cache de prompts em disco permanece desligado no pacote estável.
 6. As conversas anteriores guardadas na RAM (`--cache-ram`) usam no máximo um quarto da memória que sobra depois do modelo e de 1 GiB de folga, até 8 GiB. Com menos de 256 MiB o recurso fica desligado. O padrão do llama.cpp é 8 GiB em qualquer computador.
 7. Pedidos de texto não consultam os executores de mídia. `GET /v1/models` consulta todos ao mesmo tempo. Em Chat, `n` maior que 1 recebe 400 antes da fila.
+
+### Modo dividido (modelos MoE maiores que a placa)
+
+No Desktop, abra Catálogo > Neste computador e ligue **Modo dividido** no modelo. Só aparece em modelos de especialistas. **Contexto alto** pede 98.304 tokens; sem ele, o contexto é de até 32.768.
+
+- As camadas e a conversa ficam na placa, com os especialistas mais usados num cache que o llama.cpp dimensiona pela memória livre (`--moe-cache-fit`). Os outros especialistas ficam na RAM, e o que não couber é lido do SSD, mais devagar. O arquivo do modelo é o mesmo, então a compressão não muda. A conversa guardada usa 8 bits (KV q8_0).
+- Vale para qualquer placa com Vulkan, CUDA ou ROCm. Se o modelo inteiro couber na placa, o modo não muda nada.
+- O motor recusa quando os especialistas passam de três vezes a RAM livre e avisa quando passam da RAM livre.
+- Pela API do Ignis: `POST /motor/modelos/opcoes` com `{"id":"ID","dividir":true,"contexto":98304}`. Guarda sem carregar e vale na próxima carga.
+- Publicar não muda: mesmo ID, mesma chave, mesmas rotas. `openmesh.limits.context` informa o contexto que o modelo abre. O primeiro pedido carrega o modelo e pode levar minutos (limite de 10).
+- Ainda sem medida de velocidade na RX 580 e na RX 6600.
 
 ### Histórico de ferramentas e resposta
 

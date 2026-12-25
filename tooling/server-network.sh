@@ -6,7 +6,7 @@ trap 'docker rm -f om-test om-tls >/dev/null 2>&1 || true; docker network rm om-
 docker network create --internal --subnet 172.29.21.0/24 om-private
 mkdir -p "$work/profile/ignis/dados/motores"
 chmod 700 "$work/profile"
-cp -r "$RUNNER_TEMP/fixture/motors" "$work/profile/ignis/dados/motores/b12271"
+cp -r "$RUNNER_TEMP/fixture/motors" "$work/profile/ignis/dados/motores/b13435"
 echo '{"host":"172.29.21.2","port":11473}' > "$work/profile/server.json"
 docker run -d --name om-test --network om-private --ip 172.29.21.2 -e OPENMESH_HOME=/data \
   -v "$work/profile:/data" -v "$RUNNER_TEMP/pkg:/app:ro" -v "$RUNNER_TEMP/fixture:/models:ro" node:24-bookworm /app/om server start

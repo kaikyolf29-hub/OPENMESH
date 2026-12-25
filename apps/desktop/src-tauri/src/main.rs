@@ -18,7 +18,7 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
-use catalog::{CatalogAction, CatalogInstall, CatalogQuery};
+use catalog::{CatalogAction, CatalogInstall, CatalogQuery, SplitInput};
 use desktop::{Desktop, ProviderInput, ServerAction};
 use storage::Locale;
 use updates::Updates;
@@ -127,6 +127,14 @@ async fn install_model(app: AppHandle, input: CatalogInstall) -> AppResult<()> {
 async fn catalog_action(app: AppHandle, input: CatalogAction) -> AppResult<()> {
     let target = with_desktop(app, |desktop| desktop.engine_target()).await?;
     async_runtime::spawn_blocking(move || catalog::model_action(&target, input))
+        .await
+        .map_err(|_| "service")?
+}
+
+#[tauri::command]
+async fn split_model(app: AppHandle, input: SplitInput) -> AppResult<()> {
+    let target = with_desktop(app, |desktop| desktop.engine_target()).await?;
+    async_runtime::spawn_blocking(move || catalog::split_model(&target, input))
         .await
         .map_err(|_| "service")?
 }
@@ -480,6 +488,7 @@ fn main() {
             list_catalog,
             install_model,
             catalog_action,
+            split_model,
             ignis_panel,
             prepare_engine,
             list_publishable_models,

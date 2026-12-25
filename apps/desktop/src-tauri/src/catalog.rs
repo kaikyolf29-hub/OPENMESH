@@ -64,6 +64,28 @@ pub fn model_action(target: &EngineTarget, input: CatalogAction) -> AppResult<()
         .map(|_| ())
 }
 
+const HIGH_CONTEXT: u64 = 98_304;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SplitInput {
+    id: String,
+    enabled: bool,
+    high_context: bool,
+}
+
+/// Experts split between GPU and RAM. The engine keeps the choice per model and applies it on load.
+pub fn split_model(target: &EngineTarget, input: SplitInput) -> AppResult<()> {
+    if input.id.is_empty() || input.id.len() > 900 {
+        return Err("invalid");
+    }
+    let context = (input.enabled && input.high_context).then_some(HIGH_CONTEXT);
+    let body = json!({ "id": input.id, "dividir": input.enabled, "contexto": context });
+    target
+        .request(Method::POST, "/motor/modelos/opcoes", &[], Some(&body))
+        .map(|_| ())
+}
+
 pub fn list(desktop: &Desktop, input: CatalogQuery) -> AppResult<Vec<Value>> {
     let search = input.search.trim();
     if search.len() > 200 {
@@ -265,6 +287,9 @@ fn format_model(model: &Value, source: &str, search: &str) -> Option<Value> {
 }
 
 fn fit(model: &Value) -> Option<&'static str> {
+    if model["pede_dividir"] == true {
+        return Some("split");
+    }
     match model["encaixe"].as_str()? {
         "placa" => Some("gpu"),
         "dividido" => Some("partial"),
@@ -288,6 +313,15 @@ fn apply_installed(row: &mut Value, model: &Value) {
     row["installed"] = json!(true);
     row["loaded"] = json!(model["carregado"] == true);
     row["modality"] = json!(model_modality(model));
+    if let Some(ram) = model["especialistas_mb"].as_u64().filter(|mb| *mb > 0) {
+        let context = model["opcoes"]["contexto"].as_u64().unwrap_or(0);
+        row["split"] = json!({
+            "enabled": model["opcoes"]["dividir"] == true,
+            "highContext": context >= HIGH_CONTEXT,
+            "highContextAvailable": model["contexto_max"].as_u64().unwrap_or(0) >= HIGH_CONTEXT,
+            "ramMb": ram,
+        });
+    }
     if let Some(best) = array(&model["velocidades"], &[]).next() {
         row["benchmark"] = json!({"engine": best["nome"], "tokensPerSecond": best["geracao_tps"]});
     }
@@ -344,7 +378,7 @@ fn media_models(desktop: &Desktop, source: &str, search: &str, models: &Value) -
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_installed, format_model, json};
+    use super::{apply_installed, fit, format_model, json};
 
     #[test]
     fn curated_embedding_keeps_its_modality_after_installation() {
@@ -367,5 +401,23 @@ mod tests {
         assert_eq!(row["modality"], "embeddings");
         assert_eq!(row["installed"], true);
         assert_eq!(row["loaded"], true);
+        assert!(row.get("split").is_none());
+    }
+
+    #[test]
+    fn expert_model_reports_its_split_mode() {
+        let mut row = json!({});
+        apply_installed(
+            &mut row,
+            &json!({ "especialistas_mb": 16_022, "contexto_max": 1_048_576, "opcoes": { "dividir": true, "contexto": 98_304 } }),
+        );
+        assert_eq!(
+            row["split"],
+            json!({ "enabled": true, "highContext": true, "highContextAvailable": true, "ramMb": 16_022 })
+        );
+        assert_eq!(
+            fit(&json!({ "encaixe": "nao-cabe", "pede_dividir": true })),
+            Some("split")
+        );
     }
 }

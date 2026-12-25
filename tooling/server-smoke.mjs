@@ -22,7 +22,7 @@ probe.close();
 const fixture = await mediaFixture();
 await writeFile(join(home, "server.json"), JSON.stringify({ port, executors: [fixture.config] }));
 if (env.TEST_MOTORS) {
-  const dest = join(home, "ignis/dados/motores/b12271");
+  const dest = join(home, "ignis/dados/motores/b13435");
   await mkdir(dest, { recursive: true });
   for (const v of variants) {
     // Rewriting a relative .so link to an absolute source path mixes installations.

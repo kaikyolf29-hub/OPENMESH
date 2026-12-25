@@ -107,7 +107,7 @@ export async function startDesktopCore(input: SidecarInput, record: (value: Requ
         const { origin } = input.embedded;
         const call = async (path: string, body?: object) => {
           const response = await fetcher(origin + path, {
-            signal: AbortSignal.timeout(body ? 300000 : 5000),
+            signal: AbortSignal.timeout(body ? 600_000 : 5000),
             ...(body && {
               method: "POST",
               headers: { "content-type": "application/json" },

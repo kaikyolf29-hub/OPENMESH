@@ -241,6 +241,28 @@ it("shares inventory across clients, excludes unavailable models and omits paths
   });
   expect(JSON.stringify({ rows, entries })).not.toContain("private/");
 });
+it("publishes a model that is split between GPU and RAM with the context it will really open", async () => {
+  const id = "hf/Qwen4-35B-A3B";
+  const { rows, entries } = await publicationInventory(
+    {
+      host: "127.0.0.1",
+      port: 0,
+      grants: [],
+      inspect: async () => ({
+        installed: [
+          { id, arquivo: "q.gguf", encaixe: "dividido", memoria_placa_mb: 7000, memoria_ram_mb: 16_022 },
+        ],
+        state: {},
+        backends: { ordem: ["vulkan"] },
+      }),
+    },
+    "http://127.0.0.1:1",
+    async () =>
+      Response.json({ data: [{ id, ignis: { contexto_max: 1_048_576, contexto_possivel: 98_304 } }] }),
+  );
+  expect(rows[0]).toMatchObject({ id, state: "available", reason: null });
+  expect(entries[0]?.openmesh).toMatchObject({ kind: "chat", limits: { context: 98_304 } });
+});
 it("refuses an implicit CPU fallback when an accelerator has been pinned", async () => {
   const call = vi.fn(async (path: string) =>
     path === "/motor/motores"

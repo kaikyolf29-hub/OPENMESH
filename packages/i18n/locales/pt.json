@@ -221,7 +221,8 @@
         "gpu": "Cabe na sua placa",
         "loaded": "Na memória agora",
         "none": "Não cabe neste computador",
-        "partial": "Divide entre placa e processador"
+        "partial": "Divide entre placa e processador",
+        "split": "Precisa do Modo dividido"
       },
       "found": "Encontrados no computador",
       "hf": "Hugging Face",
@@ -250,6 +251,13 @@
       "selectFile": "Ver arquivos",
       "source": "Catálogo Ignis",
       "sources": "Onde procurar",
+      "split": {
+        "context": "Contexto alto (98 mil tokens)",
+        "hint": "Divide os especialistas entre a placa, a RAM e o SSD",
+        "ram": "Usa cerca de {size} de RAM.",
+        "ramTight": "Usa cerca de {size} de RAM, mais do que está livre. O resto vem do SSD e a resposta fica mais lenta.",
+        "title": "Modo dividido"
+      },
       "terms": "Termos do provedor",
       "unknownLicense": "Licença indisponível",
       "vramFree": "{free} livres de {total}"
