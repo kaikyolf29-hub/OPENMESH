@@ -212,21 +212,35 @@ pub fn install(desktop: &Desktop, input: CatalogInstall) -> AppResult<()> {
             let model = array(&payload, &["arquivos", "modelos", "variantes", "versoes"])
                 .find(|record| named(record, &["arquivo", "nome", "file"]) == Some(file))
                 .ok_or("invalid")?;
-            let body = json!({"repo": repo, "arquivo": file, "mmproj": model["mmproj"]});
+            let body =
+                json!({"repo": repo, "arquivo": file, "mmproj": vision_file(&payload)["nome"]});
             desktop.ignis_request(Method::POST, "/motor/hf/baixar", &[], Some(&body))?
         }
     };
     Ok(())
 }
 
+/// The file that lets every model of a Hugging Face repository read images or audio (null without one).
+/// Ignis lists it for the repository, not for each model file.
+fn vision_file(repo: &Value) -> &Value {
+    &repo["mmproj"][0]
+}
+
 fn hf_files(desktop: &Desktop, repo: &str) -> AppResult<Vec<Value>> {
     let payload = desktop.ignis_request(Method::GET, "/motor/hf/repo", &[("repo", repo)], None)?;
-    Ok(array(&payload, &["arquivos", "modelos", "variantes", "versoes"]).filter_map(|record| {
+    Ok(hf_rows(&payload, repo))
+}
+
+fn hf_rows(payload: &Value, repo: &str) -> Vec<Value> {
+    let vision = vision_file(payload);
+    array(payload, &["arquivos", "modelos", "variantes", "versoes"]).filter_map(|record| {
         let file = named(record, &["arquivo", "nome", "file"])?;
+        // The download brings the vision file along.
+        let size = record["tamanho"].as_u64().map(|size| size + vision["tamanho"].as_u64().unwrap_or(0));
         Some(without_nulls(json!({"id": repo, "detail": file, "name": file, "source": "hf", "installed": false,
-            "license": payload["licenca"], "commercialUse": commercial(&payload),
-            "sizeBytes": record["tamanho"], "fit": fit(record), "vramMb": record["memoria_placa_mb"], "termsUrl": format!("https://huggingface.co/{repo}")})))
-    }).collect())
+            "modality": vision.is_object().then_some("vision"), "license": payload["licenca"], "commercialUse": commercial(payload),
+            "sizeBytes": size, "fit": fit(record), "vramMb": record["memoria_placa_mb"], "termsUrl": format!("https://huggingface.co/{repo}")})))
+    }).collect()
 }
 
 fn repo_id(search: &str) -> Option<String> {
@@ -378,7 +392,7 @@ fn media_models(desktop: &Desktop, source: &str, search: &str, models: &Value) -
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_installed, fit, format_model, json};
+    use super::{apply_installed, fit, format_model, hf_rows, json, vision_file};
 
     #[test]
     fn curated_embedding_keeps_its_modality_after_installation() {
@@ -402,6 +416,25 @@ mod tests {
         assert_eq!(row["installed"], true);
         assert_eq!(row["loaded"], true);
         assert!(row.get("split").is_none());
+    }
+
+    #[test]
+    fn hugging_face_models_come_with_the_vision_file_of_their_repository() {
+        let mut repo = json!({
+            "arquivos": [{ "nome": "Q4/m.gguf", "tamanho": 100 }],
+            "mmproj": [{ "nome": "mmproj-F16.gguf", "tamanho": 7 }],
+        });
+        assert_eq!(vision_file(&repo)["nome"], "mmproj-F16.gguf");
+        let rows = hf_rows(&repo, "a/b");
+        assert_eq!(
+            (&rows[0]["modality"], &rows[0]["sizeBytes"]),
+            (&json!("vision"), &json!(107))
+        );
+        repo["mmproj"] = json!([]);
+        assert!(vision_file(&repo)["nome"].is_null());
+        let rows = hf_rows(&repo, "a/b");
+        assert!(rows[0].get("modality").is_none());
+        assert_eq!(rows[0]["sizeBytes"], 100);
     }
 
     #[test]

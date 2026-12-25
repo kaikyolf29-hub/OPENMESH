@@ -184,7 +184,7 @@ index e9cb4d4..62832d0 100644
 @@ -110,0 +111 @@ pub async fn bench_one_com(
 +        ambiente: vec![],
 diff --git a/crates/ignis-core/src/budget.rs b/crates/ignis-core/src/budget.rs
-index 061d60a..bbd6fdf 100644
+index 061d60a..831d7e8 100644
 --- a/crates/ignis-core/src/budget.rs
 +++ b/crates/ignis-core/src/budget.rs
 @@ -6,0 +7,4 @@ const MB: u64 = 1024 * 1024;
@@ -199,21 +199,24 @@ index 061d60a..bbd6fdf 100644
 @@ -68 +75 @@ pub struct PedidoContexto {
 -#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 +#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-@@ -74,0 +82,6 @@ pub struct ModelShape {
+@@ -74,0 +82,9 @@ pub struct ModelShape {
 +    /// Bytes dos especialistas (0 = não é MoE).
 +    #[serde(default)]
 +    pub especialistas: u64,
 +    /// Bytes da tabela de entrada, que fica sempre na RAM.
 +    #[serde(default)]
 +    pub entrada: u64,
-@@ -111,0 +125,3 @@ pub struct Plano {
++    /// Bytes do arquivo de visão/áudio, já somados em `tamanho_arquivo`.
++    #[serde(default)]
++    pub visao: u64,
+@@ -111,0 +128,3 @@ pub struct Plano {
 +    /// Todas as camadas na placa, com os especialistas na RAM e um cache deles na placa.
 +    #[serde(default)]
 +    pub especialistas_fora: bool,
-@@ -123 +139 @@ impl Plano {
+@@ -123 +142 @@ impl Plano {
 -        if self.todas_na_placa {
 +        if self.todas_na_placa || self.especialistas_fora {
-@@ -130,0 +147,16 @@ impl Plano {
+@@ -130,0 +150,16 @@ impl Plano {
 +/// RAM para guardar conversas anteriores (`--cache-ram`). O llama.cpp usaria até 8 GB sem olhar o computador:
 +/// aqui é um quarto do que sobra depois do modelo e da folga, e nada quando sobra pouco.
 +/// No modo dividido os especialistas são lidos do arquivo e cedem lugar: até 1 GB evita reler a conversa
@@ -230,7 +233,7 @@ index 061d60a..bbd6fdf 100644
 +    }
 +}
 +
-@@ -217,0 +250,46 @@ pub fn plan_com(shape: &ModelShape, rec: &Recursos, pedido: &PedidoContexto) ->
+@@ -217,0 +253,47 @@ pub fn plan_com(shape: &ModelShape, rec: &Recursos, pedido: &PedidoContexto) ->
 +    let normal = plan_inteiro(shape, rec, pedido);
 +    if !pedido.dividir || shape.especialistas == 0 {
 +        return normal;
@@ -247,8 +250,9 @@ index 061d60a..bbd6fdf 100644
 +fn plan_dividido(shape: &ModelShape, rec: &Recursos, pedido: &PedidoContexto) -> Option<Plano> {
 +    let vram = rec.vram_livre_mb.filter(|_| rec.usa_placa)?.saturating_sub(FOLGA_DIVIDIDO_MB);
 +    let especialistas = shape.especialistas.div_ceil(MB);
-+    let ram = especialistas + shape.entrada.div_ceil(MB);
-+    let fixo = shape.tamanho_arquivo.saturating_sub(shape.especialistas + shape.entrada).div_ceil(MB);
++    // a visão fica no processador (`--no-mmproj-offload`): na placa, tiraria espaço dos especialistas em toda resposta
++    let ram = especialistas + (shape.entrada + shape.visao).div_ceil(MB);
++    let fixo = shape.tamanho_arquivo.saturating_sub(shape.especialistas + shape.entrada + shape.visao).div_ceil(MB);
 +    let cache_min = especialistas.min(CACHE_ESPECIALISTAS_MIN_MB);
 +    let cap = limitar(shape, pedido.contexto.unwrap_or(CONTEXTO_AUTO_TETO));
 +    let uso = |ctx: u32| fixo + kv_mb(shape, ctx, pedido.cache) + overhead_mb(ctx, shape.embd);
@@ -277,21 +281,21 @@ index 061d60a..bbd6fdf 100644
 +}
 +
 +fn plan_inteiro(shape: &ModelShape, rec: &Recursos, pedido: &PedidoContexto) -> Plano {
-@@ -239 +317 @@ pub fn contexto_possivel(shape: &ModelShape, rec: &Recursos, cache: CacheKv) ->
+@@ -239 +321 @@ pub fn contexto_possivel(shape: &ModelShape, rec: &Recursos, cache: CacheKv) ->
 -    let p = plan_com(shape, rec, &PedidoContexto { contexto: Some(treino), cache });
 +    let p = plan_com(shape, rec, &PedidoContexto { contexto: Some(treino), cache, dividir: false });
-@@ -263,0 +342 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
+@@ -263,0 +346 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
 +            especialistas_fora: false,
-@@ -297,0 +377 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
+@@ -297,0 +381 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
 +                especialistas_fora: false,
-@@ -321,0 +402 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
+@@ -321,0 +406 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
 +            especialistas_fora: false,
-@@ -335,0 +417 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
+@@ -335,0 +421 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
 +        especialistas_fora: false,
-@@ -351 +433 @@ mod tests {
+@@ -351 +437 @@ mod tests {
 -        ModelShape { tamanho_arquivo: size, camadas, kv_bytes_por_token: kv_kb * 1024, contexto_max: ctx_max, embd }
 +        ModelShape { tamanho_arquivo: size, camadas, kv_bytes_por_token: kv_kb * 1024, contexto_max: ctx_max, embd, ..Default::default() }
-@@ -359,0 +442,11 @@ mod tests {
+@@ -359,0 +446,11 @@ mod tests {
 +    #[test]
 +    fn cache_de_conversas_respeita_a_ram() {
 +        assert_eq!(cache_conversas_mb(9216, 0, false), 2048, "16 GB com o modelo na placa");
@@ -303,10 +307,10 @@ index 061d60a..bbd6fdf 100644
 +        assert_eq!(cache_conversas_mb(4096, 17_500, true), 512);
 +    }
 +
-@@ -427 +520 @@ mod tests {
+@@ -427 +524 @@ mod tests {
 -        PedidoContexto { contexto, cache }
 +        PedidoContexto { contexto, cache, dividir: false }
-@@ -494,0 +588,36 @@ mod tests {
+@@ -494,0 +592,42 @@ mod tests {
 +    /// Qwen4 35B-A3B em 4 bits (UD-IQ4_XS): 20,5 GB, dos quais uns 16,5 GB de especialistas.
 +    fn qwen4_35b() -> ModelShape {
 +        ModelShape {
@@ -317,6 +321,7 @@ index 061d60a..bbd6fdf 100644
 +            embd: 2048,
 +            especialistas: 16_800_000_000,
 +            entrada: 1_017_000_000,
++            visao: 0,
 +        }
 +    }
 +
@@ -332,6 +337,11 @@ index 061d60a..bbd6fdf 100644
 +        // com pouca RAM ainda abre, mas avisa que vai ler do SSD; com quase nada, não divide
 +        assert!(plan_com(&m, &Recursos { ram_livre_mb: 11_000, ..r }, &alto).aviso.unwrap().contains("SSD"));
 +        assert!(!plan_com(&m, &Recursos { ram_livre_mb: 5_000, ..r }, &alto).especialistas_fora);
++        // a visão vai para a RAM e não mexe no que fica na placa
++        let com_visao = ModelShape { tamanho_arquivo: m.tamanho_arquivo + 900_000_000, visao: 900_000_000, ..m };
++        let v = plan_com(&com_visao, &r, &alto);
++        assert_eq!((v.contexto, v.memoria_placa_mb), (p.contexto, p.memoria_placa_mb));
++        assert!(v.memoria_ram_mb > p.memoria_ram_mb);
 +        // sem o botão, sem placa ou sem especialistas, nada muda
 +        for (m, r, dividir) in
 +            [(m, r, false), (m, Recursos { usa_placa: false, ..r }, true), (ModelShape { especialistas: 0, ..m }, r, true)]
@@ -544,7 +554,7 @@ index 0d44b5a..3bc9e13 100644
 @@ -28,0 +29 @@ pub mod paths;
 +pub mod prontidao;
 diff --git a/crates/ignis-core/src/models.rs b/crates/ignis-core/src/models.rs
-index 64f293b..361788b 100644
+index 64f293b..35307f2 100644
 --- a/crates/ignis-core/src/models.rs
 +++ b/crates/ignis-core/src/models.rs
 @@ -55,0 +56 @@ impl InstalledModel {
@@ -552,10 +562,11 @@ index 64f293b..361788b 100644
 @@ -58 +59 @@ impl InstalledModel {
 -            tamanho_arquivo: self.tamanho + visao,
 +            tamanho_arquivo: (self.tamanho + visao).saturating_sub(pesos.sob_demanda),
-@@ -62,0 +64,2 @@ impl InstalledModel {
+@@ -62,0 +64,3 @@ impl InstalledModel {
 +            especialistas: pesos.especialistas,
 +            entrada: pesos.entrada,
-@@ -65,0 +69,13 @@ impl InstalledModel {
++            visao,
+@@ -65,0 +70,13 @@ impl InstalledModel {
 +    /// Relê o cabeçalho quando falta o que só esta versão sabe ler.
 +    fn completar(&mut self) -> bool {
 +        if self.info.as_ref().is_some_and(|i| i.pesos.is_some()) || !self.existe() {
@@ -569,7 +580,32 @@ index 64f293b..361788b 100644
 +        true
 +    }
 +
-@@ -112,0 +129,11 @@ impl Registry {
+@@ -76,0 +94 @@ impl InstalledModel {
++            mmproj: visao_da_pasta(&arquivo, &info),
+@@ -88 +105,0 @@ impl InstalledModel {
+-            mmproj: None,
+@@ -92,0 +110,20 @@ impl InstalledModel {
++/// Arquivo de visão/áudio (mmproj) que outro programa deixou ao lado do modelo. Só vale quando um único serve:
++/// a saída dele tem o tamanho da entrada do modelo e, quando os dois dizem o nome, é o mesmo.
++fn visao_da_pasta(modelo: &Path, info: &ModelInfo) -> Option<PathBuf> {
++    let serve = |p: &PathBuf| {
++        let nome = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
++        if p == modelo || !nome.contains("mmproj") || !nome.ends_with(".gguf") {
++            return false;
++        }
++        let Some(meta) = std::fs::File::open(p).ok().and_then(|f| crate::gguf::read_metadata(std::io::BufReader::new(f)).ok()) else {
++            return false;
++        };
++        let dim = |tipo: &str| meta.get(&format!("clip.{tipo}.projection_dim")).and_then(|v| v.as_u64());
++        let nome = meta.get("general.name").and_then(|v| v.as_str());
++        dim("vision").or_else(|| dim("audio")) == Some(info.embd as u64)
++            && nome.zip(info.nome.as_deref()).is_none_or(|(a, b)| a.eq_ignore_ascii_case(b))
++    };
++    let mut achados = std::fs::read_dir(modelo.parent()?).ok()?.flatten().map(|e| e.path()).filter(serve);
++    achados.next().filter(|_| achados.next().is_none())
++}
++
+@@ -112,0 +150,11 @@ impl Registry {
 +    /// Completa o que foi gravado por uma versão antiga. Só no registro deste Ignis, nunca no de outro.
 +    pub fn completar(mut self) -> Self {
 +        let mudaram = self.modelos.iter_mut().filter_map(|m| m.completar().then_some(())).count();
@@ -581,11 +617,26 @@ index 64f293b..361788b 100644
 +        self
 +    }
 +
-@@ -121 +148,2 @@ impl Registry {
+@@ -121 +169,2 @@ impl Registry {
 -    pub fn add(&mut self, m: InstalledModel) -> std::io::Result<()> {
 +    pub fn add(&mut self, mut m: InstalledModel) -> std::io::Result<()> {
 +        m.completar();
-@@ -210,0 +239,14 @@ mod tests {
+@@ -210,0 +260,29 @@ mod tests {
++    #[test]
++    fn usa_a_visao_que_esta_ao_lado_do_modelo() {
++        let tmp = tempfile::tempdir().unwrap();
++        let (a, visao, outra) = (tmp.path().join("a.gguf"), tmp.path().join("mmproj-F16.gguf"), tmp.path().join("mmproj-b.gguf"));
++        let clip = |p: &Path, dim| write_test_gguf(p, &[("clip.vision.projection_dim", Value::Int(dim))]).unwrap();
++        let achou = || InstalledModel::from_file("a".into(), None, a.clone(), Origem::Arquivo, None).unwrap().mmproj;
++        gguf(&a);
++        assert_eq!(achou(), None);
++        clip(&visao, 896);
++        clip(&outra, 2048);
++        assert_eq!(achou(), Some(visao), "a de outro modelo não conta");
++        clip(&outra, 896);
++        assert_eq!(achou(), None, "com duas que servem, não adivinha");
++    }
++
 +    #[test]
 +    fn completa_o_registro_de_uma_versao_antiga() {
 +        let tmp = tempfile::tempdir().unwrap();
@@ -1131,7 +1182,7 @@ index 0000000..b708b71
 +    }
 +}
 diff --git a/crates/ignis-core/src/service.rs b/crates/ignis-core/src/service.rs
-index 81d6a21..f2a7918 100644
+index 81d6a21..0484e4b 100644
 --- a/crates/ignis-core/src/service.rs
 +++ b/crates/ignis-core/src/service.rs
 @@ -114,0 +115,2 @@ pub struct OpcoesModelo {
@@ -1206,13 +1257,13 @@ index 81d6a21..f2a7918 100644
 -                let mut p = budget::plan_com(&shape, &rec, &budget::PedidoContexto { contexto: pedido.contexto, cache });
 +                let mut p = budget::plan_com(&shape, &rec, &budget::PedidoContexto { cache, ..pedido });
 @@ -1093,0 +1121 @@ impl Motor {
-+            let mut blocos_grandes = true;
++            let mut folga = budget::FOLGA_DIVIDIDO_MB;
 @@ -1096 +1124 @@ impl Motor {
 -                let spec = supervisor::LaunchSpec {
 +                let mut spec = supervisor::LaunchSpec {
 @@ -1105,0 +1134 @@ impl Motor {
 +                    ambiente: vec![],
-@@ -1111,0 +1141,39 @@ impl Motor {
+@@ -1111,0 +1141,42 @@ impl Motor {
 +                let polaris = cfg!(windows) && cand.backend == Backend::Vulkan && principal.as_ref().is_some_and(|g| g.polaris());
 +                if polaris {
 +                    // no Windows, a fila só de cálculo destas placas gasta o dobro do tempo em cada conta
@@ -1242,20 +1293,23 @@ index 81d6a21..f2a7918 100644
 +                    spec.args_extras.extend(["--cache-ram".into(), mb.to_string()]);
 +                }
 +                if plano.especialistas_fora {
-+                    spec.args_extras.extend(["--fit-target".into(), budget::FOLGA_DIVIDIDO_MB.to_string()]);
++                    spec.args_extras.extend(["--fit-target".into(), folga.to_string()]);
 +                    // nos modelos híbridos cada ponto de retorno pesa (63 MB no Qwen4): com os 32 do llama.cpp, uma
 +                    // conversa de vários passos passa do --cache-ram e é relida inteira quando volta
 +                    spec.args_extras.extend(["--ctx-checkpoints", "4"].map(String::from));
++                    if spec.mmproj.is_some() {
++                        spec.args_extras.push("--no-mmproj-offload".into());
++                    }
 +                    // com aviso, os especialistas não cabem na RAM e cada bloco do pedido os relê do SSD: blocos maiores
 +                    // leem menos vezes. Custa uns 500 MB da placa, por isso só com 8 GB ou mais
-+                    if blocos_grandes && polaris && plano.aviso.is_some() && rec.vram_livre_mb >= Some(6500) {
++                    if polaris && plano.aviso.is_some() && rec.vram_livre_mb >= Some(6500) {
 +                        spec.args_extras.extend(["-ub", "4096", "-b", "4096"].map(String::from));
 +                    }
 +                }
-@@ -1122 +1190 @@ impl Motor {
+@@ -1122 +1193 @@ impl Motor {
 -                    Ok(server) => {
 +                    Ok(mut server) => {
-@@ -1125,0 +1194,23 @@ impl Motor {
+@@ -1125,0 +1197,23 @@ impl Motor {
 +                        let key = profile.key.clone();
 +                        let readiness =
 +                            match crate::prontidao::prove(&mut server, &self.local, profile, contexto_carregado, &self.prontidao).await {
@@ -1279,19 +1333,24 @@ index 81d6a21..f2a7918 100644
 +                                options,
 +                            ),
 +                        );
-@@ -1126,0 +1218 @@ impl Motor {
+@@ -1126,0 +1221 @@ impl Motor {
 +                            readiness,
-@@ -1139 +1231,5 @@ impl Motor {
+@@ -1139 +1234,5 @@ impl Motor {
 -                            contexto_possivel: budget::contexto_possivel(&shape, &rec, cache),
 +                            contexto_possivel: if plano.especialistas_fora {
 +                                Some(contexto_carregado)
 +                            } else {
 +                                budget::contexto_possivel(&shape, &rec, cache)
 +                            },
-@@ -1178,0 +1275,10 @@ impl Motor {
-+                        // os blocos maiores são só velocidade: saem antes de diminuir o contexto
-+                        if motivo.contains("sem memória") && blocos_grandes && spec.args_extras.iter().any(|a| a == "-ub") {
-+                            blocos_grandes = false;
+@@ -1178,0 +1278,15 @@ impl Motor {
++                        // o motor não vê a placa que os outros programas usam: deixa mais espaço para eles, o que só custa
++                        // um pouco de velocidade, antes de diminuir o contexto
++                        if motivo.contains("sem memória") && plano.especialistas_fora && folga < 2048 {
++                            folga *= 2;
++                            self.aviso(
++                                "aviso",
++                                format!("A placa ficou sem memória; tentando com {folga} MB livres para os outros programas."),
++                            );
 +                            continue;
 +                        }
 +                        if motivo.contains("sem memória") && plano.especialistas_fora && plano.contexto > 8192 {
@@ -1299,23 +1358,23 @@ index 81d6a21..f2a7918 100644
 +                            self.aviso("aviso", format!("A placa ficou sem memória; tentando com contexto de {}.", plano.contexto));
 +                            continue;
 +                        }
-@@ -1179,0 +1286 @@ impl Motor {
+@@ -1179,0 +1294 @@ impl Motor {
 +                            plano.especialistas_fora = false;
-@@ -1197 +1304 @@ impl Motor {
+@@ -1197 +1312 @@ impl Motor {
 -                            self.q8_falhou.lock().unwrap().insert(cand.variante.clone());
 +                            self.q8_falhou.lock().unwrap().insert(format!("{}:{}:{pedido:?}", model.id, cand.variante));
-@@ -1212 +1319 @@ impl Motor {
+@@ -1212 +1327 @@ impl Motor {
 -                            self.fa_falhou.lock().unwrap().insert(cand.variante.clone());
 +                            self.fa_falhou.lock().unwrap().insert(format!("{}:{}:{pedido:?}", model.id, cand.variante));
-@@ -1217 +1324 @@ impl Motor {
+@@ -1217 +1332 @@ impl Motor {
 -                        self.mark_failed(&cand.variante);
 +                        self.bad_profiles.lock().unwrap().insert(profile.key);
-@@ -1228,0 +1336,4 @@ impl Motor {
+@@ -1228,0 +1344,4 @@ impl Motor {
 +        // Restore a previous selection without replaying the caller's request.
 +        if self.settings().motor_forcado.is_some() && self.restore_profile(model_id).is_ok() {
 +            self.aviso("aviso", "Perfil anterior selecionado. Gere novamente após conferir o motor.");
 +        }
-@@ -1231,0 +1343,27 @@ impl Motor {
+@@ -1231,0 +1351,27 @@ impl Motor {
 +    /// Perfil escolhido à mão para este motor; senão, o do modo dividido quando o plano usa.
 +    fn especialistas(&self, id: &str, variante: &str, plano: &Plano) -> crate::prontidao::Experts {
 +        let manual = self.experts.lock().unwrap().get(&(id.to_string(), variante.to_string())).cloned().unwrap_or_default();
@@ -1343,15 +1402,15 @@ index 81d6a21..f2a7918 100644
 +        Ok(())
 +    }
 +
-@@ -1237 +1375 @@ impl Motor {
+@@ -1237 +1383 @@ impl Motor {
 -            return budget::PedidoContexto { contexto: Some(s.contexto_preferido.min(8192)), cache: budget::CacheKv::F16 };
 +            return budget::PedidoContexto { contexto: Some(s.contexto_preferido.min(8192)), cache: budget::CacheKv::F16, dividir: false };
-@@ -1242 +1380,3 @@ impl Motor {
+@@ -1242 +1388,3 @@ impl Motor {
 -            cache: o.cache_kv.unwrap_or(s.cache_kv),
 +            // dividido, cada MB da conversa sai do cache de especialistas: 8 bits por padrão
 +            cache: o.cache_kv.unwrap_or(if o.dividir { budget::CacheKv::Q8_0 } else { s.cache_kv }),
 +            dividir: o.dividir,
-@@ -1245,0 +1386,7 @@ impl Motor {
+@@ -1245,0 +1394,7 @@ impl Motor {
 +    /// Contexto que o modo dividido vai pedir para este modelo (None = modo desligado).
 +    pub fn contexto_dividido(&self, model: &InstalledModel) -> Option<u32> {
 +        let p = self.pedido_para(model);
@@ -1359,7 +1418,7 @@ index 81d6a21..f2a7918 100644
 +        p.dividir.then(|| p.contexto.unwrap_or(budget::CONTEXTO_AUTO_TETO).min(treino))
 +    }
 +
-@@ -1308,0 +1456,7 @@ impl Motor {
+@@ -1308,0 +1464,7 @@ impl Motor {
 +        let deadline = std::time::Instant::now();
 +        while self.ativos_slot[sl].load(Ordering::SeqCst) > 0 {
 +            if deadline.elapsed() > Duration::from_secs(120) {
@@ -1367,13 +1426,17 @@ index 81d6a21..f2a7918 100644
 +            }
 +            tokio::time::sleep(Duration::from_millis(50)).await;
 +        }
-@@ -1315 +1468,0 @@ impl Motor {
+@@ -1315 +1476,0 @@ impl Motor {
 -        drop(g);
-@@ -1316,0 +1470 @@ impl Motor {
+@@ -1316,0 +1478 @@ impl Motor {
 +        drop(g);
-@@ -1897,0 +2052 @@ impl Motor {
+@@ -1897,0 +2060 @@ impl Motor {
 +            ..Default::default()
-@@ -2219,0 +2375,3 @@ impl Motor {
+@@ -1999 +2162,2 @@ impl Motor {
+-        im.tamanho = total;
++        // a visão é contada à parte, pelo próprio arquivo
++        im.tamanho = f.tamanho;
+@@ -2219,0 +2384,3 @@ impl Motor {
 +            if me.candidates().iter().any(|c| c.disponivel && c.variante != VARIANTE_PROPRIA && me.engine_exe(&c.variante).is_some()) {
 +                me.store.remove_other_versions(&m.llama_cpp.versao);
 +            }
