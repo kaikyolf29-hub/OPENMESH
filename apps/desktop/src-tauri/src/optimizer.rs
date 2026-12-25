@@ -838,8 +838,9 @@ mod windows_tests {
             app.pids.iter().copied().for_each(sys::terminate);
         }
         assert_eq!(left, BTreeSet::from(["asks", "client", "kept"]));
-        assert_eq!(report["waiting"], json!(["asks"]));
-        assert_eq!(report["closed"], json!(["background", "closes", "tray"]));
+        // The copies carry this program's own description, so they all have the same name.
+        let count = |key: &str| report[key].as_array().map(Vec::len);
+        assert_eq!((count("waiting"), count("closed")), (Some(1), Some(3)));
         assert!(report["freedMb"].as_u64().unwrap() > 0);
     }
 }
