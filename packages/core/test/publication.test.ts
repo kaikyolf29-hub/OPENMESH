@@ -11,6 +11,7 @@ import {
   verifyBackend,
 } from "../src/index.js";
 import { DeviceQueue } from "../src/server/device-queue.js";
+import { modelEntry } from "../src/server/published.js";
 
 const close: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -308,6 +309,19 @@ it("asks media workers only when they are listed or used, and all at once", asyn
   await vi.waitFor(() => expect(started).toBe(4));
   void list.catch(() => {});
 });
+it("announces the context that a model opens with, not the one it was trained for", () => {
+  const context = (ignis: NonNullable<Parameters<typeof modelEntry>[0]["ignis"]>) =>
+    modelEntry({ id: "m", ignis })?.openmesh.limits.context;
+  const max = { contexto_max: 262_144 };
+  expect(context({ ...max, contexto_pedido: null })).toBe(32_768);
+  expect(context({ ...max, contexto_pedido: 65_536 })).toBe(65_536);
+  expect(context({ contexto_max: 8192, contexto_pedido: null })).toBe(8192);
+  expect(context({ ...max, contexto_possivel: 98_304 })).toBe(98_304);
+  expect(context({ ...max, contexto_possivel: 98_304, contexto_carregado: 12_288, carregado: true })).toBe(
+    12_288,
+  );
+  expect(context({})).toBeNull();
+});
 it("waits minutes for the local engine and never pauses it after failures", async () => {
   const id = "hf/slow-MoE";
   const readiness = { tools: true, reasoning_off: true, reasoning_on: true, fingerprint: "x" };
@@ -338,7 +352,14 @@ it("waits minutes for the local engine and never pauses it after failures", asyn
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
       body: JSON.stringify({ model: id, messages: [{ role: "user", content: "x" }], top_k: 20, min_p: 0.05 }),
     });
-  for (let i = 0; i < 4; i++) expect((await ask()).status).toBe(503);
+  for (let i = 0; i < 4; i++) {
+    const res = await ask();
+    expect(res.status).toBe(503);
+    // The error names the model that the client asked for, not the internal one.
+    const text = await res.text();
+    expect(text).toContain(id);
+    expect(text).not.toContain("mesh-go");
+  }
   // Settings that only the local engine knows reach it.
   expect(sent).toMatchObject({ top_k: 20, min_p: 0.05 });
 

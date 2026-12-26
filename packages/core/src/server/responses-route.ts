@@ -96,7 +96,12 @@ export function registerResponsesRoute(
     };
     let route: StartedRoute;
     try {
-      route = await beginRoute(router, c, { virtualModel: virtual.id, request: converted.request, effort });
+      route = await beginRoute(router, c, {
+        virtualModel: virtual.id,
+        modelName: model.responseName,
+        request: converted.request,
+        effort,
+      });
     } catch (err) {
       if (err instanceof RouterError) return fail(err);
       throw err;

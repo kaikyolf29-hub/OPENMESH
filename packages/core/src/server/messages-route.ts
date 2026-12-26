@@ -152,7 +152,12 @@ export function registerMessagesRoutes(app: Hono, options: MessagesRouteOptions)
 
     let route: Awaited<ReturnType<typeof beginRoute>>;
     try {
-      route = await beginRoute(router, c, { virtualModel: virtual.id, request, effort: effort.effort });
+      route = await beginRoute(router, c, {
+        virtualModel: virtual.id,
+        modelName: requested.responseName,
+        request,
+        effort: effort.effort,
+      });
     } catch (err) {
       if (!(err instanceof RouterError)) throw err;
       const res = messagesRouterError(err);

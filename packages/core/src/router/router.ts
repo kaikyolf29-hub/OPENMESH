@@ -45,6 +45,8 @@ export type RouteRequest = Omit<NormalizedChatRequest, "model">;
 
 export interface RouteInput {
   virtualModel: VirtualModelId;
+  /** The model name the client sent, for error messages. Default: the virtual id. */
+  modelName?: string;
   request: RouteRequest;
   effort: Effort;
   /** Skips classification when the caller already knows the intent. */
@@ -452,7 +454,7 @@ export class Router {
         throw new RouterError(
           "no_candidates",
           "server.error.noCandidates",
-          { model: input.virtualModel },
+          { model: input.modelName ?? input.virtualModel },
           extra,
         );
       }
@@ -460,14 +462,19 @@ export class Router {
         throw new RouterError(
           "bad_request",
           "server.error.badRequestUpstream",
-          { model: input.virtualModel },
+          { model: input.modelName ?? input.virtualModel },
           { lastFailure },
         );
       }
       const extra: { lastFailure?: ProviderFailure; retryAfterMs?: number } = {};
       if (lastFailure) extra.lastFailure = lastFailure;
       if (lastFailure?.retryAfterMs !== undefined) extra.retryAfterMs = lastFailure.retryAfterMs;
-      throw new RouterError("all_failed", "server.error.allFailed", { model: input.virtualModel }, extra);
+      throw new RouterError(
+        "all_failed",
+        "server.error.allFailed",
+        { model: input.modelName ?? input.virtualModel },
+        extra,
+      );
     } catch (err) {
       if (!finalized) await finish("failed");
       throw err;

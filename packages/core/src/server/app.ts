@@ -278,6 +278,7 @@ export function createApp(options: AppOptions): Hono {
     try {
       route = await beginRoute(router, c, {
         virtualModel: virtual.id,
+        modelName: modelId.responseName,
         request: toRouteRequest(body, options.boundModel !== undefined),
         effort: effort.effort,
       });

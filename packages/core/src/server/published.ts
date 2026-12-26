@@ -65,6 +65,16 @@ const io = {
   speech: [["text"], ["audio"]],
   transcription: [["audio"], ["text"]],
 };
+/** Ignis opens a model with at most this context when the user chose none (CONTEXTO_AUTO_TETO). */
+const IGNIS_AUTO_CONTEXT = 32_768;
+
+/** The real context of a loaded model. Before that, the most that Ignis will ask for. */
+function contextOf(meta: NonNullable<Parameters<typeof modelEntry>[0]["ignis"]> | undefined): number | null {
+  if (meta?.carregado && meta.contexto_carregado) return meta.contexto_carregado;
+  if (meta?.contexto_possivel) return meta.contexto_possivel;
+  if (!meta?.contexto_max) return null;
+  return Math.min(meta.contexto_max, meta.contexto_pedido || IGNIS_AUTO_CONTEXT);
+}
 export function modelEntry(raw: {
   id?: string;
   ignis?: {
@@ -77,6 +87,7 @@ export function modelEntry(raw: {
     cache_kv?: string;
     contexto_carregado?: number;
     contexto_max?: number;
+    contexto_pedido?: number | null;
     contexto_possivel?: number;
     disponivel?: boolean;
     encaixe?: string;
@@ -138,7 +149,7 @@ export function modelEntry(raw: {
         ],
       }),
       limits: {
-        context: meta?.contexto_possivel ?? meta?.contexto_max ?? null,
+        context: contextOf(meta),
         license: meta?.licenca ?? null,
         commercial_use: meta?.uso_comercial ?? null,
       },
