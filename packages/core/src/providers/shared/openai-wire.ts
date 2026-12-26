@@ -140,6 +140,8 @@ function partToWire(
       };
     case "audio":
       return { type: "input_audio", input_audio: { data: part.data, format: part.format } };
+    case "video":
+      return { type: "text", text: omittedContentNote("video") };
     case "document":
       // Only user messages take file parts; tool and system messages take text alone.
       if (options.documents && role === "user" && isPdf(part)) {

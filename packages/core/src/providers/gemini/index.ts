@@ -20,7 +20,7 @@ import type {
   ProviderFailure,
   RealModel,
 } from "../../contracts/index.js";
-import { documentFallbackText, isPdf } from "../shared/content.js";
+import { documentFallbackText, isPdf, omittedContentNote } from "../shared/content.js";
 import {
   classifyCommonError,
   type FetchLike,
@@ -116,6 +116,8 @@ class UnsupportedInputError extends Error {
 function partToGemini(part: ContentPart): GeminiPart {
   if (part.type === "text") return { text: part.text };
   if (part.type === "audio") return { inlineData: { mimeType: `audio/${part.format}`, data: part.data } };
+  // The request does not say the container, which Gemini needs.
+  if (part.type === "video") return { text: omittedContentNote("video") };
   if (part.type === "document") {
     return isPdf(part)
       ? { inlineData: { mimeType: part.mediaType, data: part.data } }

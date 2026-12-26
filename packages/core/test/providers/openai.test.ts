@@ -32,6 +32,12 @@ describe("OpenAI wire conversion", () => {
     expect(wire.map(messageFromWire)).toEqual(conversation);
   });
 
+  it("leaves a note in place of a video", () => {
+    const wire = messageToWire({ role: "user", content: [{ type: "video", data: "AAAA" }] });
+    expect(JSON.stringify(wire)).toContain("left out");
+    expect(JSON.stringify(wire)).not.toContain("AAAA");
+  });
+
   it("builds a streaming body with tools, limits and pass-through extras", () => {
     const req: NormalizedChatRequest = {
       model: "gpt-test",

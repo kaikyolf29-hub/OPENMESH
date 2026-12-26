@@ -88,6 +88,8 @@ export type ContentPart =
   | { type: "text"; text: string }
   | { type: "image"; url: string; detail?: "low" | "high" | "auto" }
   | { type: "audio"; data: string; format: "wav" | "mp3" }
+  /** `data` is base64. Adapters whose provider cannot watch it send a short note in its place. */
+  | { type: "video"; data: string }
   /**
    * A file the model reads as a document (PDF, plain text...). `data` is base64. Adapters whose
    * provider cannot read the type send its text (text types) or a short note in its place.
