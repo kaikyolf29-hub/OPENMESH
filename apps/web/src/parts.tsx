@@ -54,20 +54,15 @@ export function errorKey(reason: unknown): string {
   return codes[reason] ?? "generic";
 }
 
-/** The Desktop's mark: a virtual model (top) routed to one of the real ones below. */
+/** The Desktop's mark: an M whose two halves meet in one live node. */
 export function MeshMark({ className = "site-mark" }: { className?: string }) {
   return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <svg className={className} viewBox="8 9.5 84 84" aria-hidden="true">
       <path
-        d="M5 18 12 5.5 19 18Z"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-        opacity="0.55"
+        fill="currentColor"
+        d="M11 25A7 7 0 0 1 22.95 20.05L40.95 38.05A21 21 0 0 0 31.05 47.95L25 41.9V78A7 7 0 0 1 11 78ZM89 25A7 7 0 0 0 77.05 20.05L59.05 38.05A21 21 0 0 1 68.95 47.95L75 41.9V78A7 7 0 0 0 89 78Z"
       />
-      <circle cx="12" cy="5.5" r="2.6" fill="currentColor" />
-      <circle cx="5" cy="18" r="2.6" fill="currentColor" />
-      <circle cx="19" cy="18" r="2.6" fill="var(--canvas)" stroke="currentColor" strokeWidth="1.6" />
+      <circle cx="50" cy="57" r="14.5" fill="var(--hot)" />
     </svg>
   );
 }
