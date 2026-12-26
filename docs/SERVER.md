@@ -1,4 +1,4 @@
-# OpenMesh Server 0.4.3
+# OpenMesh Server 0.4.4
 
 O computador que hospeda o OpenMesh mantém os modelos, o Ignis e as credenciais dos executores. O cliente guarda a URL e uma chave por conexão. Comece com um perfil local vazio. Desktop e servidor compartilham a API de publicação, com perfis independentes. Para executar os dois na mesma máquina escolha portas diferentes.
 
@@ -127,7 +127,7 @@ O OpenMesh compila o Ignis fixado com o patch de prontidão em `apps/desktop/scr
 
 `server publish` define a autorização. No catálogo publicado, um GGUF ainda sem teste na instância atual tem `state=pending` e `ready=false`. Use `server load ID 4096` para pré-aquecer. O primeiro pedido de inferência também passa pelo teste. O inventário não inicia todos os modelos só porque uma chave permite usá-los.
 
-Desde a 0.4.3, `POST /v1/chat/completions` da API publicada entrega ao motor local os ajustes `chat_template_kwargs`, `dry_*`, `logit_bias`, `min_p`, `repeat_last_n`, `repeat_penalty`, `top_k`, `typical_p` e `xtc_*`. Uma resposta que chega a `max_tokens` no meio de uma chamada de ferramenta termina com `finish_reason: "length"` e sem a chamada. Aumente `max_tokens` e peça de novo.
+Desde a 0.4.4, `POST /v1/chat/completions` da API publicada entrega ao motor local os ajustes `chat_template_kwargs`, `dry_*`, `logit_bias`, `min_p`, `repeat_last_n`, `repeat_penalty`, `top_k`, `typical_p` e `xtc_*`. Uma resposta que chega a `max_tokens` no meio de uma chamada de ferramenta termina com `finish_reason: "length"` e sem a chamada. Aumente `max_tokens` e peça de novo.
 
 Um modelo com visão precisa do arquivo mmproj. O download do Hugging Face pelo Desktop traz o arquivo junto. Num GGUF importado, o Ignis usa o mmproj da mesma pasta quando só um serve no modelo. No Modo dividido, a visão roda no processador.
 
