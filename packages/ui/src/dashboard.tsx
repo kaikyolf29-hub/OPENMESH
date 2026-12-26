@@ -133,14 +133,14 @@ export function Dashboard({
     return () => clearTimeout(timer);
   }, [notice]);
 
-  const act = async (work: () => Promise<unknown>) => {
+  const act: Act = async (work, saves = true) => {
     setBusy(true);
     setError(undefined);
     setNotice(false);
     try {
       await work();
       await refresh();
-      setNotice(true);
+      setNotice(saves);
       return true;
     } catch (reason) {
       setError(
@@ -358,25 +358,21 @@ function TitleBar({ controls, onError }: { controls: WindowControls; onError: ()
   );
 }
 
-/** Three linked nodes: the mesh that routes one request to a real model. */
+/** An M whose two halves meet in one live node: many models, one connection. */
 function MeshMark() {
   return (
-    <svg className="mesh-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <svg className="mesh-mark" viewBox="8 9.5 84 84" aria-hidden="true">
       <path
-        d="M5 18 12 5.5 19 18Z"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-        opacity="0.55"
+        fill="currentColor"
+        d="M11 25A7 7 0 0 1 22.95 20.05L40.95 38.05A21 21 0 0 0 31.05 47.95L25 41.9V78A7 7 0 0 1 11 78ZM89 25A7 7 0 0 0 77.05 20.05L59.05 38.05A21 21 0 0 1 68.95 47.95L75 41.9V78A7 7 0 0 0 89 78Z"
       />
-      <circle cx="12" cy="5.5" r="2.6" fill="currentColor" />
-      <circle cx="5" cy="18" r="2.6" fill="currentColor" />
-      <circle cx="19" cy="18" r="2.6" fill="var(--canvas)" stroke="currentColor" strokeWidth="1.6" />
+      <circle cx="50" cy="57" r="14.5" fill="var(--hot)" />
     </svg>
   );
 }
 
-export type Act = (work: () => Promise<unknown>) => Promise<boolean>;
+/** `saves`: false for work that only reads, so no "saved" notice appears. */
+export type Act = (work: () => Promise<unknown>, saves?: boolean) => Promise<boolean>;
 export type PageProps = { data: Snapshot; client: DesktopClient; act: Act };
 
 function Overview({ data, client, act, open }: PageProps & { open: (view: View) => void }) {

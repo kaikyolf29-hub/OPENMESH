@@ -1,4 +1,5 @@
 /.ignis-download/
+/.polaris-engine/
 /public/ignis/
 /src-tauri/binaries/
 /src-tauri/gen/

@@ -384,6 +384,26 @@
       "settings": "Configurações",
       "studio": "Estúdio"
     },
+    "optimizer": {
+      "action": "Fechar os marcados",
+      "background": "Outros em segundo plano",
+      "cancel": "Cancelar",
+      "client": "Usa o OpenMesh",
+      "closed": "Fechou {apps} e liberou cerca de {size}.",
+      "closing": "Fechando…",
+      "empty": "Não há nada para fechar agora.",
+      "gain": "Os marcados usam {size} de RAM.",
+      "hint": "Fecha outros apps e o que o Windows deixa rodando, para sobrar RAM para o modelo",
+      "noClient": "Nenhum app usou o OpenMesh ainda, então nenhum app aberto vem marcado. Marque só o que pode fechar.",
+      "on": "Ligado. Quando um modelo local carregar, os apps marcados fecham de novo.",
+      "open": "Apps abertos",
+      "ram": "{free} de RAM livres de {total}",
+      "review": "Escolher apps",
+      "title": "Otimizar o PC",
+      "unsaved": "O que não estiver salvo pode se perder. O app que perguntar antes de fechar continua aberto.",
+      "waiting": "Continuam abertos: {apps}. Veja se algum pediu para salvar.",
+      "windows": "Deixados abertos pelo Windows"
+    },
     "overview": {
       "activeRoute": "Última requisição",
       "effort": "Esforço",

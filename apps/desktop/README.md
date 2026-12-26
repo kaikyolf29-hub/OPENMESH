@@ -12,6 +12,12 @@ instale os redistribuíveis do Visual C++ pelo instalador do Visual Studio para 
 No macOS, o app se conecta ao Ollama local. Os pacotes
 de teste saem em `apps/desktop/src-tauri/target/release/bundle/`.
 
+No Windows, o mesmo comando compila duas bibliotecas do llama.cpp para placas AMD Polaris (RX 400 e
+RX 500), da versão fixada no manifesto do Ignis e com `scripts/polaris-engine.patch`. Precisa das
+ferramentas de C++ do Visual Studio com CMake e, sem a variável `VULKAN_SDK`, baixa o Vulkan SDK (278 MB).
+O resultado fica em `apps/desktop/.polaris-engine/`. O Ignis só usa essas bibliotecas nessas placas. Ao
+trocar a versão do llama.cpp, confira se o patch ainda aplica.
+
 No Windows e Linux, abra o app e selecione **Preparar motor local** na primeira execução. O Ignis
 baixa o motor e o modelo de teste. Na tela **Conectar**, gere e copie a chave do Core. O endereço
 padrão é `http://127.0.0.1:11471`. A tela mostra os exemplos dos clientes.
@@ -20,8 +26,22 @@ A aba **Ignis** reúne as telas Placa, Modelos, Voz, Motor e Status do mesmo mot
 usa para inferência. **Publicar API** abre a tela para escolher quais modelos instalados uma
 chave pode usar. Ative a rede privada nessa tela para compartilhar a publicação pela LAN ou VPN.
 
+No Windows, **Otimizar o PC**, no Catálogo, fecha outros apps para sobrar RAM para o modelo:
+
+- Ligar abre a lista, com a RAM de cada app. Nada fecha antes de **Fechar os marcados**.
+- Vêm marcados os apps com janela e o que o Windows deixa rodando (Widgets, Edge sem janela, Xbox
+  Game Bar, Vincular ao Celular). Terminais, acesso remoto e os outros em segundo plano vêm
+  desmarcados. A escolha fica salva.
+- O app que está conectado às portas do OpenMesh nunca fecha, nem o que o abriu. Quem já se
+  conectou antes vem desmarcado. Até algum app usar o OpenMesh, nenhum app com janela vem marcado,
+  porque qualquer um pode ser o principal.
+- Com o interruptor ligado, os apps marcados fecham de novo quando um modelo local começa a
+  carregar.
+- O fechamento é o mesmo do X da janela. Depois de 8 segundos, o app que ainda mostra uma janela
+  continua aberto, e o que foi para a bandeja é encerrado.
+
 O arquivo `settings.json` na pasta local do OpenMesh guarda referências para o cofre do sistema.
-O último evento de recuperação de sidecar fica em `sidecar-recovery.log`, com hora, componente e resultado.
+O último evento de recuperação de sidecar fica em `sidecar-recovery.log`, com hora, componente e resultado. Os erros do Ignis, inclusive o motivo de um modelo não abrir, ficam em `ignis/ignis.log`. A execução anterior fica em `ignis/ignis.old.log`. No Windows a pasta é `%LOCALAPPDATA%\io.openmesh.desktop`.
 
 ## Distribuição
 

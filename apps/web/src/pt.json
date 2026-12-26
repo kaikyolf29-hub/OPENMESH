@@ -71,30 +71,30 @@
     "quality": "Qualidade da resposta",
     "finding": "O Qwen3 4B acertou a pergunta sobre a capital do Brasil nas quatro tentativas. As versões de 0,6B foram mais rápidas e erraram nas quatro tentativas. Os cinco perfis acertaram os argumentos da função simulada nas quatro tentativas.",
     "method": "Como medimos",
-    "methodBody": "Três repetições por perfil no llama-bench, com quatro threads e lote de 512 tokens. Usamos o OpenMesh 0.3.2 com o mesmo Ignis 0.5.1 e motor b12271 da 0.3.3. O modelo de 4B foi o Qwen3 4B Instruct 2507, com as 37 camadas na GPU. A máquina estava em uso. Estes números servem de referência para essa configuração."
+    "methodBody": "Três repetições por perfil no llama-bench, com quatro threads e lote de 512 tokens. Usamos o OpenMesh 0.3.2 com o Ignis 0.5.1 e o motor b12271. O modelo de 4B foi o Qwen3 4B Instruct 2507, com as 37 camadas na GPU. A máquina estava em uso. Estes números servem de referência para essa configuração."
   },
   "results": {
-    "title": "O que foi verificado na versão {version}",
-    "chat": {
-      "title": "Chat e uso de tokens",
-      "body": "CPU e Vulkan geraram texto antes e depois da restauração do perfil. Com a contagem ativada, o último evento do streaming informou 17 tokens de entrada e 7 de saída, o mesmo total de 24 da resposta comum."
-    },
-    "server": {
-      "title": "Servidor e acesso",
-      "body": "Testamos o servidor em Windows x64, Linux x64 e Linux ARM64 com CPU. A conexão HTTPS usou um cliente isolado. O catálogo respeitou as permissões de cada chave. O estado de prontidão distingue modelos autorizados dos que já passaram no teste de carga."
-    },
-    "audio": {
-      "title": "Voz e tradução",
-      "body": "Chatterbox e OmniVoice geraram voz. O Whisper Small traduziu a amostra do português para o inglês. O Whisper large-v3 Turbo transcreveu, mas falhou na tradução."
+    "title": "Novidades da versão {version}",
+    "large": {
+      "title": "Modelo maior que a placa",
+      "body": "Com o Modo dividido, o Qwen4 35B-A3B de 4 bits abriu na RX 580 de 8 GB com 16 GB de RAM e contexto de 98.304 tokens. A saída foi de 9,9 tokens por segundo em código e 11 em texto. Na 0.4.2, eram 4,5 e 5."
     },
     "media": {
-      "title": "Imagem, vídeo e 3D",
-      "body": "Na 0.3.2, o TripoSR gerou um GLB de 23.636 triângulos enquanto o servidor respondia ao chat. Na 0.3.3, a retomada do trabalho 3D usou um simulador. Os testes anteriores de imagem e de transporte de vídeo com quadros repetidos não foram refeitos."
+      "title": "Fotos e vídeos",
+      "body": "O download pelo Hugging Face agora traz o arquivo de visão junto. Modelos com visão recebem fotos e vídeos pela API publicada."
     },
-    "limits": "Ainda sem validação física nesta rodada",
-    "pending": "NVIDIA CUDA, AMD ROCm, Intel Arc, DGX Spark e conexão entre dois computadores físicos. As chamadas pagas foram simuladas.",
-    "checks": "Ver testes automatizados da 0.3.3",
-    "suite": "Na validação da versão, passaram 395 testes locais com Vitest, 20 testes da interface do Desktop e 105 testes do Ignis. No GitHub, 14 verificações passaram e uma foi ignorada."
+    "memory": {
+      "title": "Otimizar o PC",
+      "body": "Uma opção do Desktop para Windows mostra os programas abertos e fecha os que você escolher, para liberar memória para o modelo. O programa que usa o OpenMesh fica protegido."
+    },
+    "settings": {
+      "title": "Ajustes pela API",
+      "body": "A API publicada aceita os ajustes do motor local, como top_k, min_p e repeat_penalty, e informa o contexto que o modelo abriu."
+    },
+    "limits": "Ainda sem validação física nesta versão",
+    "pending": "NVIDIA CUDA, AMD ROCm, Intel Arc e outras placas além da RX 580. Voz, tradução e 3D não foram refeitos nesta versão.",
+    "checks": "Ver testes automatizados da {version}",
+    "suite": "Medimos em um PC com Windows 11. Os testes automatizados rodam no Windows, no Linux e no macOS."
   },
   "models": {
     "title": "Três nomes para usar nos seus apps",

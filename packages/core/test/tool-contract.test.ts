@@ -145,6 +145,28 @@ it("fails closed on an incomplete argument, changed id or wrong tuple and never 
     expect(adapter.calls).toHaveLength(1);
   }
 });
+it("says that the answer was cut instead of failing or sending half a call", async () => {
+  const { post } = fixture([...deltas.slice(0, 3), { type: "done", finishReason: "length" }]);
+  const res = await post(turn);
+  expect(res.status).toBe(200);
+  const { choices } = (await res.json()) as { choices: { finish_reason: string; message: object }[] };
+  expect(choices[0]?.finish_reason).toBe("length");
+  expect(choices[0]?.message).not.toHaveProperty("tool_calls");
+});
+it("lets calls through when the schema uses rules that only the client can check", () => {
+  const call = { regra: "abc", n: 1 };
+  for (const extra of [
+    { properties: { regra: { type: "string", pattern: "^a" }, n: { type: "integer" } } },
+    { properties: { n: { type: "integer" } }, patternProperties: { "^r": {} }, additionalProperties: false },
+    { propertyNames: { maxLength: 9 } },
+    { properties: { regra: { not: { pattern: "^b" } } } },
+    { properties: { regra: { $ref: "https://example.com/s.json" } } },
+  ])
+    expect(matches(call, { type: "object", ...extra })).toBe(true);
+  // A property that is only named like a rule is still checked.
+  const named = { type: "object", properties: { pattern: { type: "string" } } };
+  expect([matches({ pattern: "x" }, named), matches({ pattern: 1 }, named)]).toEqual([true, false]);
+});
 it("preserves closed tuples in tool schemas and structured output", async () => {
   for (const value of [[1], [1, 2, 3], [1, "2"], null, []]) {
     expect(matches(value, pair)).toBe(false);

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <title>OpenMesh</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#24262d"/><stop offset="1" stop-color="#0b0c0f"/></linearGradient>
+    <linearGradient id="strand" x1="0" y1="18" x2="0" y2="85" gradientUnits="userSpaceOnUse"><stop stop-color="#fff"/><stop offset="1" stop-color="#c9ccd4"/></linearGradient>
+    <radialGradient id="node" cx=".4" cy=".32" r=".8"><stop stop-color="#ffbd8a"/><stop offset=".55" stop-color="#ff8a3d"/><stop offset="1" stop-color="#f0641a"/></radialGradient>
+    <radialGradient id="glow" cx="50" cy="57" r="36" gradientUnits="userSpaceOnUse"><stop stop-color="#ff8a3d" stop-opacity=".42"/><stop offset="1" stop-color="#ff8a3d" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="100" height="100" rx="23" fill="url(#tile)"/>
+  <rect x=".6" y=".6" width="98.8" height="98.8" rx="22.4" fill="none" stroke="#fff" stroke-opacity=".09" stroke-width="1.2"/>
+  <g transform="translate(50 50) scale(0.74) translate(-50 -51.5)">
+    <path fill="url(#strand)" d="M11 25A7 7 0 0 1 22.95 20.05L40.95 38.05A21 21 0 0 0 31.05 47.95L25 41.9V78A7 7 0 0 1 11 78ZM89 25A7 7 0 0 0 77.05 20.05L59.05 38.05A21 21 0 0 1 68.95 47.95L75 41.9V78A7 7 0 0 0 89 78Z"/>
+    <circle cx="50" cy="57" r="36" fill="url(#glow)"/>
+    <circle cx="50" cy="57" r="14.5" fill="url(#node)"/>
+  </g>
+</svg>

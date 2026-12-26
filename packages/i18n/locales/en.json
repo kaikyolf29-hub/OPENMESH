@@ -384,6 +384,26 @@
       "settings": "Settings",
       "studio": "Studio"
     },
+    "optimizer": {
+      "action": "Close the ticked apps",
+      "background": "Other background apps",
+      "cancel": "Cancel",
+      "client": "Uses OpenMesh",
+      "closed": "Closed {apps} and freed about {size}.",
+      "closing": "Closing…",
+      "empty": "There is nothing to close right now.",
+      "gain": "The ticked apps use {size} of RAM.",
+      "hint": "Closes other apps and what Windows leaves running, so the model gets more RAM",
+      "noClient": "No app has used OpenMesh yet, so no open app is ticked. Tick only what can close.",
+      "on": "On. When a local model loads, the ticked apps close again.",
+      "open": "Open apps",
+      "ram": "{free} of RAM free out of {total}",
+      "review": "Choose apps",
+      "title": "Optimize this PC",
+      "unsaved": "Unsaved work can be lost. An app that asks before closing stays open.",
+      "waiting": "Still open: {apps}. Check if one of them is asking to save.",
+      "windows": "Left running by Windows"
+    },
     "overview": {
       "activeRoute": "Last request",
       "effort": "Effort",

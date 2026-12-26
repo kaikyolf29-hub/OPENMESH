@@ -2,8 +2,9 @@ use reqwest::{Method, Url, blocking::Client};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     path::PathBuf,
-    process::Command,
+    process::{Command, Stdio},
     sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -14,7 +15,7 @@ use crate::{
     cloud::{self, Cloud},
     engine::{self, Engine, without_nulls},
     process::Sidecar,
-    storage::{self, Credential, LOCAL_ID, Locale, Settings},
+    storage::{self, Credential, LOCAL_ID, Locale, OptimizerSettings, Settings},
 };
 
 const LOCAL_KEY_ENV: &str = "OPENMESH_DESKTOP_API_KEY";
@@ -152,6 +153,8 @@ pub struct Desktop {
     http: Client,
     publication_listening: bool,
     private_addresses: Vec<String>,
+    /// What the last run of the optimizer closed.
+    pub optimized: Option<Value>,
     intended_online: bool,
     shutting_down: bool,
     retry_at: Instant,
@@ -181,6 +184,7 @@ impl Desktop {
             http: engine::client()?,
             publication_listening: false,
             private_addresses: Vec::new(),
+            optimized: None,
             intended_online: false,
             shutting_down: false,
             retry_at: Instant::now(),
@@ -246,7 +250,16 @@ impl Desktop {
             Ok(state) if online => state.clone(),
             _ => String::from("unavailable"),
         };
+        // Closing other apps is only implemented for Windows.
+        let optimizer = cfg!(windows).then(|| {
+            without_nulls(json!({
+                "enabled": self.settings.optimizer.enabled,
+                "clientKnown": !self.settings.optimizer.clients.is_empty(),
+                "last": self.optimized,
+            }))
+        });
         without_nulls(json!({
+            "optimizer": optimizer,
             "online": online, "port": self.settings.port, "locale": self.settings.locale,
             "publication": {
                 "listening": online && self.publication_listening, "addresses": self.private_addresses,
@@ -350,30 +363,35 @@ impl Desktop {
             statuses.clear();
         }
         let input = self.core_input()?;
-        let (child, ready) = Sidecar::launch(&mut command, Some(&input), move |message| {
-            if message["openmesh"] == "status"
-                && let Ok(mut health) = health.lock()
-                && let Some(statuses) = message["credentials"].as_array()
-            {
-                health.clone_from(statuses);
-            }
-            if message["openmesh"] == "status"
-                && let Some(state) = message["license"].as_str()
-                && let Ok(mut license) = license.lock()
-            {
-                state.clone_into(&mut license);
-            }
-            if message["openmesh"] == "request"
-                && let Ok(mut latest) = latest.lock()
-            {
-                let row = &message["record"];
-                *latest = Some(without_nulls(json!({
-                    "id": row["requestId"], "at": row["createdAt"], "model": row["virtualModel"],
-                    "effort": row["effort"], "provider": row["finalProvider"], "realModel": row["finalModel"],
-                    "status": row["status"], "latencyMs": row["latencyMs"],
-                })));
-            }
-        })?;
+        let (child, ready) = Sidecar::launch(
+            &mut command,
+            Some(&input),
+            Stdio::null(),
+            move |message| {
+                if message["openmesh"] == "status"
+                    && let Ok(mut health) = health.lock()
+                    && let Some(statuses) = message["credentials"].as_array()
+                {
+                    health.clone_from(statuses);
+                }
+                if message["openmesh"] == "status"
+                    && let Some(state) = message["license"].as_str()
+                    && let Ok(mut license) = license.lock()
+                {
+                    state.clone_into(&mut license);
+                }
+                if message["openmesh"] == "request"
+                    && let Ok(mut latest) = latest.lock()
+                {
+                    let row = &message["record"];
+                    *latest = Some(without_nulls(json!({
+                        "id": row["requestId"], "at": row["createdAt"], "model": row["virtualModel"],
+                        "effort": row["effort"], "provider": row["finalProvider"], "realModel": row["finalModel"],
+                        "status": row["status"], "latencyMs": row["latencyMs"],
+                    })));
+                }
+            },
+        )?;
         if ready["openmesh"] != "ready" || ready["port"] != self.settings.port {
             return Err("service");
         }
@@ -437,6 +455,42 @@ impl Desktop {
         let mut next = self.settings.clone();
         next.no_training = no_training;
         self.apply_settings(next)
+    }
+
+    /// The ports where other apps reach OpenMesh.
+    pub fn ports(&self) -> [u16; 2] {
+        [self.settings.port, self.settings.publication_port]
+    }
+
+    pub fn set_optimizer(
+        &mut self,
+        enabled: bool,
+        choices: BTreeMap<String, bool>,
+    ) -> AppResult<OptimizerSettings> {
+        if choices.len() > 1000 || choices.keys().any(|id| id.len() > 1000) {
+            return Err("invalid");
+        }
+        let mut next = self.settings.clone();
+        next.optimizer.enabled = enabled;
+        next.optimizer.choices.extend(choices);
+        storage::persist(&self.settings_file(), &next)?;
+        self.settings = next;
+        Ok(self.settings.optimizer.clone())
+    }
+
+    pub fn remember_clients(&mut self, clients: BTreeSet<String>) -> AppResult<()> {
+        if clients.is_subset(&self.settings.optimizer.clients) {
+            return Ok(());
+        }
+        let mut next = self.settings.clone();
+        next.optimizer.clients.extend(clients);
+        storage::persist(&self.settings_file(), &next)?;
+        self.settings = next;
+        Ok(())
+    }
+
+    pub fn shutting_down(&self) -> bool {
+        self.shutting_down
     }
 
     pub fn stop(&mut self) {

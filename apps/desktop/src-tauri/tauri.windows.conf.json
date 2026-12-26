@@ -6,7 +6,14 @@
   },
   "bundle": {
     "externalBin": ["binaries/openmesh-core", "binaries/openmesh-ignis"],
-    "resources": { "binaries/vcrt/": "vcrt/" },
-    "targets": ["nsis"]
+    "resources": { "binaries/vcrt/": "vcrt/", "binaries/motor-polaris/": "motor-polaris/" },
+    "targets": ["nsis"],
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "icons/installer-header.bmp",
+        "sidebarImage": "icons/installer-sidebar.bmp"
+      }
+    }
   }
 }

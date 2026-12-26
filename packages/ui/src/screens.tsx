@@ -1222,7 +1222,7 @@ export function SettingsPage({ data, client, act }: PageProps) {
                 void act(async () => {
                   await client.run("check_update", undefined);
                   setUpdateChecked(true);
-                })
+                }, false)
               }
             >
               {t("ui.update.check")}

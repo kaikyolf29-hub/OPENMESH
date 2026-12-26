@@ -94,7 +94,9 @@ jobs:
           $dir = Join-Path $env:LOCALAPPDATA 'OpenMesh'
           $exe = @(Get-ChildItem $dir -Filter *.exe | Where-Object { $_.Name -notmatch '^(uninstall|openmesh-core|openmesh-ignis)' })
           if ($exe.Count -ne 1) { throw "Expected one app executable in $dir" }
-          foreach ($part in 'openmesh-core.exe', 'openmesh-ignis.exe', 'vcrt\vcruntime140.dll') {
+          $parts = 'openmesh-core.exe', 'openmesh-ignis.exe', 'vcrt\vcruntime140.dll',
+            'motor-polaris\*\ggml-vulkan.dll', 'motor-polaris\*\llama.dll', 'motor-polaris\LICENSE.txt'
+          foreach ($part in $parts) {
             if (!(Test-Path (Join-Path $dir $part))) { throw "Installed app is missing $part" }
           }
           node apps/desktop/scripts/smoke-test.mjs $exe[0].FullName

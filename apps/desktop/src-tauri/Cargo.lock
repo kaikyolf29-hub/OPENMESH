@@ -2745,7 +2745,7 @@ dependencies = [
 
 [[package]]
 name = "openmesh-desktop"
-version = "0.4.2"
+version = "0.4.4"
 dependencies = [
  "getrandom 0.3.4",
  "keyring",
@@ -2759,6 +2759,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

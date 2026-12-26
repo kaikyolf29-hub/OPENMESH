@@ -1,6 +1,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::{fs, io::ErrorKind, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::ErrorKind,
+    path::Path,
+};
 
 use crate::AppResult;
 
@@ -46,6 +51,18 @@ pub struct Publication {
     pub secret_ref: String,
 }
 
+/// "Optimize this PC": apps are kept by the id `optimizer.rs` gives them.
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct OptimizerSettings {
+    /// Close the picked apps again whenever a local model starts loading.
+    pub enabled: bool,
+    /// What the user picked: `true` closes the app, `false` keeps it.
+    pub choices: BTreeMap<String, bool>,
+    /// Apps seen using OpenMesh.
+    pub clients: BTreeSet<String>,
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Settings {
@@ -62,6 +79,7 @@ pub struct Settings {
     pub no_training: bool,
     /// Vault reference of the OpenMesh account session (cloud sign-in), when signed in.
     pub account_token_ref: Option<String>,
+    pub optimizer: OptimizerSettings,
 }
 
 impl Default for Settings {
@@ -89,6 +107,7 @@ impl Default for Settings {
             publications: Vec::new(),
             no_training: false,
             account_token_ref: None,
+            optimizer: OptimizerSettings::default(),
         }
     }
 }

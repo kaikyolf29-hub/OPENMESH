@@ -6,6 +6,7 @@ import { bodyLimit } from "hono/body-limit";
 import { configSchema } from "../config/index.js";
 import type { RouterHooks } from "../contracts/index.js";
 import { IgnisAdapter } from "../providers/ignis/index.js";
+import { CircuitBreaker } from "../resilience/index.js";
 import { Router } from "../router/index.js";
 import { createApp } from "./app.js";
 import { CapacityError } from "./device-queue.js";
@@ -64,11 +65,22 @@ const io = {
   speech: [["text"], ["audio"]],
   transcription: [["audio"], ["text"]],
 };
+/** Ignis opens a model with at most this context when the user chose none (CONTEXTO_AUTO_TETO). */
+const IGNIS_AUTO_CONTEXT = 32_768;
+
+/** The real context of a loaded model. Before that, the most that Ignis will ask for. */
+function contextOf(meta: NonNullable<Parameters<typeof modelEntry>[0]["ignis"]> | undefined): number | null {
+  if (meta?.carregado && meta.contexto_carregado) return meta.contexto_carregado;
+  if (meta?.contexto_possivel) return meta.contexto_possivel;
+  if (!meta?.contexto_max) return null;
+  return Math.min(meta.contexto_max, meta.contexto_pedido || IGNIS_AUTO_CONTEXT);
+}
 export function modelEntry(raw: {
   id?: string;
   ignis?: {
     nome?: string;
     visao?: boolean;
+    video?: boolean;
     tipo?: string;
     embeddings?: boolean;
     carregado?: boolean;
@@ -76,6 +88,7 @@ export function modelEntry(raw: {
     cache_kv?: string;
     contexto_carregado?: number;
     contexto_max?: number;
+    contexto_pedido?: number | null;
     contexto_possivel?: number;
     disponivel?: boolean;
     encaixe?: string;
@@ -123,8 +136,8 @@ export function modelEntry(raw: {
       processing: "local",
       billing: "free",
       price_micros: 0,
-      capabilities: [kind, ...(meta?.visao ? ["vision"] : [])],
-      input_formats: meta?.visao ? ["text", "image"] : io[kind][0],
+      capabilities: [kind, ...(meta?.visao ? ["vision"] : []), ...(meta?.video ? ["video"] : [])],
+      input_formats: meta?.visao ? ["text", "image", ...(meta.video ? ["video"] : [])] : io[kind][0],
       output_formats: io[kind][1],
       endpoints: paths[kind],
       state: meta?.readiness === null ? "pending" : meta?.carregado ? "loaded" : "available",
@@ -137,7 +150,7 @@ export function modelEntry(raw: {
         ],
       }),
       limits: {
-        context: meta?.contexto_possivel ?? meta?.contexto_max ?? null,
+        context: contextOf(meta),
         license: meta?.licenca ?? null,
         commercial_use: meta?.uso_comercial ?? null,
       },
@@ -156,6 +169,7 @@ type Item = {
   existe?: boolean;
   carregado?: boolean;
   visao?: boolean;
+  video?: boolean;
   memoria_placa_mb?: number;
   memoria_ram_mb?: number;
   velocidades?: { variante: string; geracao_tps: number }[];
@@ -252,7 +266,8 @@ export async function publicationInventory(
     if (!id || !visible(id) || id.trim() !== id || ["default", "padrao"].includes(id)) continue;
     const raw = catalog.get(id),
       m = inspected.get(id);
-    const entry = raw && modelEntry(m?.visao ? { ...raw, ignis: { ...raw.ignis, visao: true } } : raw);
+    const entry =
+      raw && modelEntry(m?.visao ? { ...raw, ignis: { ...raw.ignis, visao: true, video: !!m.video } } : raw);
     const memoryMiB = config.memoryMiB?.(id) ?? Math.max(m?.memoria_placa_mb ?? 0, m?.memoria_ram_mb ?? 0);
     const limit = config.jobs?.device("ignis").status.limitMiB;
     const reason =
@@ -345,6 +360,11 @@ export async function publicationInventory(
   return { rows, entries: [...local, ...media] };
 }
 
+/** Even an open time of 0 would let only one request through at a time after a failure. */
+class NeverPaused extends CircuitBreaker {
+  override recordFailure(): void {}
+}
+
 export async function startPublishedServer(
   publication: PublicationConfig,
   origin: string,
@@ -380,6 +400,10 @@ export async function startPublishedServer(
       config,
       credentials: new Map([[credential.id, credential]]),
       adapters: new Map([["ignis", new IgnisAdapter({ fetch: fetchEngine })]]),
+      // The engine of this computer is the only candidate and can take minutes to read a long prompt:
+      // giving up early only starts the same work again, and pausing it leaves no model at all.
+      firstChunkTimeoutMs: 600_000,
+      breaker: new NeverPaused(),
       ...(hooks && { hooks }),
     });
     const app = createApp({ router, boundModel: model });

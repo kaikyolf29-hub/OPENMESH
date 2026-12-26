@@ -6,6 +6,7 @@ import type {
   DesktopClient,
   DesktopCommands,
   MediaJob,
+  OpenApp,
   RouteRecord,
   Snapshot,
   SyncState,
@@ -135,6 +136,8 @@ export function previewClient(): DesktopClient {
       gpu: "AMD Radeon RX 580",
       vramTotalMb: 8192,
       vramFreeMb: 4420,
+      ramTotalMb: 16_304,
+      ramFreeMb: 2350,
       cpuPercent: 17,
       loadedModel: "Qwen3 4B",
       tokensPerSecond: 30.6,
@@ -143,7 +146,31 @@ export function previewClient(): DesktopClient {
     inspector: true,
     license: "active",
     noTraining: false,
+    optimizer: { enabled: false, clientKnown: true },
   };
+  const app = (
+    name: string,
+    kind: OpenApp["kind"],
+    memoryMb: number,
+    rest: Partial<OpenApp> = {},
+  ): OpenApp => ({
+    id: name.toLowerCase(),
+    name,
+    kind,
+    memoryMb,
+    client: false,
+    connected: false,
+    close: kind !== "background",
+    ...rest,
+  });
+  let openApps = [
+    app("Google Chrome", "open", 2140),
+    app("Electron", "open", 820, { title: "Valkode", client: true, connected: true, close: false }),
+    app("ChatGPT", "open", 610),
+    app("Microsoft Edge", "windows", 540),
+    app("Windows Widgets", "windows", 210),
+    app("Radeon Software", "background", 160),
+  ];
   // Sizes and fit follow the Ignis catalog on an 8 GB GPU.
   const text = (
     id: string,
@@ -309,6 +336,22 @@ export function previewClient(): DesktopClient {
         state.engine.phase = "ready";
         state.engine.needsPreparation = false;
       }
+    },
+    list_open_apps: () => structuredClone(openApps),
+    set_optimizer({ enabled, choices = {} }) {
+      const closing = openApps.filter((item) => enabled && choices[item.id] && !item.connected);
+      const freedMb = closing.reduce((total, item) => total + item.memoryMb, 0);
+      openApps = openApps
+        .filter((item) => !closing.includes(item))
+        .map((item) => ({ ...item, close: choices[item.id] ?? item.close }));
+      if (state.engine?.ramFreeMb) state.engine.ramFreeMb += freedMb;
+      state.optimizer = {
+        enabled,
+        clientKnown: true,
+        ...(enabled && {
+          last: { at: Date.now(), freedMb, closed: closing.map(({ name }) => name), waiting: [] },
+        }),
+      };
     },
     list_publishable_models() {
       return catalog

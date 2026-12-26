@@ -28,6 +28,8 @@ export type OpenAIContentPart =
   | { type: "text"; text: string }
   | { type: "image_url"; image_url: { url: string; detail?: "low" | "high" | "auto" } }
   | { type: "input_audio"; input_audio: { data: string; format: "wav" | "mp3" } }
+  /** Local engine only: https://github.com/ggml-org/llama.cpp/blob/b13435/tools/server/README.md */
+  | { type: "input_video"; input_video: { data: string } }
   /** https://developers.openai.com/api/docs/guides/file-inputs (Chat Completions takes PDFs here). */
   | { type: "file"; file: { file_data?: string; file_id?: string; filename?: string } };
 
@@ -123,6 +125,8 @@ export interface WireContentOptions {
    * servers, which get the document's text or a note instead.
    */
   documents?: boolean;
+  /** The server takes `input_video` parts. */
+  video?: boolean;
 }
 
 function partToWire(
@@ -140,6 +144,10 @@ function partToWire(
       };
     case "audio":
       return { type: "input_audio", input_audio: { data: part.data, format: part.format } };
+    case "video":
+      return options.video
+        ? { type: "input_video", input_video: { data: part.data } }
+        : { type: "text", text: omittedContentNote("video") };
     case "document":
       // Only user messages take file parts; tool and system messages take text alone.
       if (options.documents && role === "user" && isPdf(part)) {
@@ -194,6 +202,8 @@ export interface ToWireOptions {
    * true for (PDF input needs a vision model on OpenAI). Others get the text or a note.
    */
   documents?: boolean | ((model: string) => boolean);
+  /** The server takes `input_video` parts. */
+  video?: boolean;
   /** OpenAI's own API wants `max_completion_tokens`; most compatible servers still want `max_tokens`. */
   maxTokensField?: "max_tokens" | "max_completion_tokens";
   /**
@@ -207,7 +217,7 @@ export interface ToWireOptions {
 export function toOpenAIChatBody(req: NormalizedChatRequest, options: ToWireOptions = {}): OpenAIChatBody {
   const documents =
     typeof options.documents === "function" ? options.documents(req.model) : options.documents === true;
-  const content: WireContentOptions = { documents };
+  const content: WireContentOptions = { documents, video: options.video === true };
   const body: OpenAIChatBody = {
     ...(req.extra ?? {}),
     model: req.model,
@@ -264,6 +274,8 @@ function partFromWire(part: OpenAIContentPart): ContentPart {
     }
     case "input_audio":
       return { type: "audio", data: part.input_audio.data, format: part.input_audio.format };
+    case "input_video":
+      return { type: "video", data: part.input_video.data };
     case "file": {
       const match = DATA_URL.exec(part.file.file_data ?? "");
       if (match?.[1] && match[2] !== undefined) {

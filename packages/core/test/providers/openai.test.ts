@@ -32,6 +32,18 @@ describe("OpenAI wire conversion", () => {
     expect(wire.map(messageFromWire)).toEqual(conversation);
   });
 
+  it("sends video only where the server takes it", () => {
+    const body = {
+      model: "m",
+      messages: [{ role: "user", content: [{ type: "input_video", input_video: { data: "AAAA" } }] }],
+    };
+    const routed = toRouteRequest(chatCompletionBodySchema.parse(body));
+    const sent = (video: boolean) => toOpenAIChatBody({ ...routed, model: "m" }, { video }).messages;
+    expect(sent(true)).toEqual(body.messages);
+    expect(JSON.stringify(sent(false))).toContain("left out");
+    expect(JSON.stringify(sent(false))).not.toContain("AAAA");
+  });
+
   it("builds a streaming body with tools, limits and pass-through extras", () => {
     const req: NormalizedChatRequest = {
       model: "gpt-test",

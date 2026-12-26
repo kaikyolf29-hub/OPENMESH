@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PageProps } from "./dashboard.js";
 import type { CatalogModel, EngineMetrics } from "./desktop-client.js";
+import { Optimizer } from "./optimizer.js";
 import { formatBytes, Glyph, Segmented } from "./parts.js";
 
 const fitLabels = {
@@ -270,6 +271,7 @@ export function CatalogPage({
         <button type="submit">{t("ui.catalog.search")}</button>
       </form>
       <Hardware engine={data.engine} />
+      <Optimizer data={data} client={client} act={act} />
       {source === "hf" && results !== undefined && (
         <button
           type="button"

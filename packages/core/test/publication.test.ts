@@ -11,6 +11,7 @@ import {
   verifyBackend,
 } from "../src/index.js";
 import { DeviceQueue } from "../src/server/device-queue.js";
+import { modelEntry } from "../src/server/published.js";
 
 const close: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -193,6 +194,7 @@ it("shares inventory across clients, excludes unavailable models and omits paths
         id: "local/q",
         arquivo: "private/q.gguf",
         visao: true,
+        video: true,
         velocidades: [{ variante: "cpu", geracao_tps: 10 }],
       },
       { id: "missing", existe: false },
@@ -228,7 +230,8 @@ it("shares inventory across clients, excludes unavailable models and omits paths
   expect(entries.map((m) => m.id)).toEqual(["local/q", "voice"]);
   expect(entries[0]?.openmesh).toMatchObject({
     backend: "cpu",
-    capabilities: ["chat", "vision"],
+    capabilities: ["chat", "vision", "video"],
+    input_formats: ["text", "image", "video"],
     profiles: [{ backend: "cpu", generation_tps: 10 }],
     quality: { kv_cache: "q8" },
   });
@@ -307,6 +310,83 @@ it("asks media workers only when they are listed or used, and all at once", asyn
   );
   await vi.waitFor(() => expect(started).toBe(4));
   void list.catch(() => {});
+});
+it("announces the context that a model opens with, not the one it was trained for", () => {
+  const context = (ignis: NonNullable<Parameters<typeof modelEntry>[0]["ignis"]>) =>
+    modelEntry({ id: "m", ignis })?.openmesh.limits.context;
+  const max = { contexto_max: 262_144 };
+  expect(context({ ...max, contexto_pedido: null })).toBe(32_768);
+  expect(context({ ...max, contexto_pedido: 65_536 })).toBe(65_536);
+  expect(context({ contexto_max: 8192, contexto_pedido: null })).toBe(8192);
+  expect(context({ ...max, contexto_possivel: 98_304 })).toBe(98_304);
+  expect(context({ ...max, contexto_possivel: 98_304, contexto_carregado: 12_288, carregado: true })).toBe(
+    12_288,
+  );
+  expect(context({})).toBeNull();
+});
+it("waits minutes for the local engine and never pauses it after failures", async () => {
+  const id = "hf/slow-MoE";
+  const readiness = { tools: true, reasoning_off: true, reasoning_on: true, fingerprint: "x" };
+  let reply = async () => new Response("{}", { status: 503 });
+  let calls = 0;
+  let sent: Record<string, unknown> = {};
+  const key = randomUUID();
+  const server = await startPublishedServer(
+    {
+      host: "127.0.0.1",
+      port: 0,
+      grants: [{ digest: keyDigest(key), models: [id] }],
+      jobs: new PublicationJobs({ ignis: { slots: 2 } }),
+    },
+    "http://127.0.0.1:11470",
+    async (url, init) => {
+      if (String(url).endsWith("/models"))
+        return Response.json({ data: [{ id, ignis: { carregado: true, readiness } }] });
+      sent = JSON.parse(String(init?.body));
+      calls++;
+      return reply();
+    },
+  );
+  close.push(server.close);
+  const ask = () =>
+    fetch(`${server.url}/v1/chat/completions`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: id, messages: [{ role: "user", content: "x" }], top_k: 20, min_p: 0.05 }),
+    });
+  for (let i = 0; i < 4; i++) {
+    const res = await ask();
+    expect(res.status).toBe(503);
+    // The error names the model that the client asked for, not the internal one.
+    const text = await res.text();
+    expect(text).toContain(id);
+    expect(text).not.toContain("mesh-go");
+  }
+  // Settings that only the local engine knows reach it.
+  expect(sent).toMatchObject({ top_k: 20, min_p: 0.05 });
+
+  // One real millisecond stands for one second, so this prompt takes over 3 minutes to read.
+  const sleep = globalThis.setTimeout;
+  const clock = vi
+    .spyOn(globalThis, "setTimeout")
+    .mockImplementation(((fn: (...args: unknown[]) => void, ms = 0, ...args: unknown[]) =>
+      sleep(fn, ms / 1000, ...args)) as typeof setTimeout);
+  calls = 0;
+  reply = async () => {
+    await new Promise((done) => sleep(done, 200));
+    return new Response(
+      'data: {"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  };
+  try {
+    // With two slots, the title request that apps send next to the chat is not refused while the chat waits.
+    const answers = await Promise.all([ask(), ask()]);
+    expect([...answers.map((a) => a.status), calls]).toEqual([200, 200, 2]);
+    for (const answer of answers) expect(await answer.text()).toContain("ok");
+  } finally {
+    clock.mockRestore();
+  }
 });
 it("rejects an over-budget or full device before returning a job id", async () => {
   const jobs = new PublicationJobs({ gpu: { slots: 1, depth: 0, memoryMiB: 10 } });

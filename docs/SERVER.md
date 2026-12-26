@@ -1,4 +1,4 @@
-# OpenMesh Server 0.4.2
+# OpenMesh Server 0.4.4
 
 O computador que hospeda o OpenMesh mantém os modelos, o Ignis e as credenciais dos executores. O cliente guarda a URL e uma chave por conexão. Comece com um perfil local vazio. Desktop e servidor compartilham a API de publicação, com perfis independentes. Para executar os dois na mesma máquina escolha portas diferentes.
 
@@ -127,6 +127,12 @@ O OpenMesh compila o Ignis fixado com o patch de prontidão em `apps/desktop/scr
 
 `server publish` define a autorização. No catálogo publicado, um GGUF ainda sem teste na instância atual tem `state=pending` e `ready=false`. Use `server load ID 4096` para pré-aquecer. O primeiro pedido de inferência também passa pelo teste. O inventário não inicia todos os modelos só porque uma chave permite usá-los.
 
+Desde a 0.4.4, `POST /v1/chat/completions` da API publicada entrega ao motor local os ajustes `chat_template_kwargs`, `dry_*`, `logit_bias`, `min_p`, `repeat_last_n`, `repeat_penalty`, `top_k`, `typical_p` e `xtc_*`. Uma resposta que chega a `max_tokens` no meio de uma chamada de ferramenta termina com `finish_reason: "length"` e sem a chamada. Aumente `max_tokens` e peça de novo.
+
+Um modelo com visão precisa do arquivo mmproj. O download do Hugging Face pelo Desktop traz o arquivo junto. Num GGUF importado, o Ignis usa o mmproj da mesma pasta quando só um serve no modelo. No Modo dividido, a visão roda no processador.
+
+Um modelo com visão também recebe vídeo quando há ffmpeg: a lista mostra `video` em `input_formats`. Envie `{"type":"input_video","input_video":{"data":"<base64>"}}` numa parte da mensagem. No Windows, o Ignis baixa o ffmpeg (83 MB) na primeira vez que abre um modelo com visão; no Linux, usa o do sistema. O pedido inteiro pode ter até 64 MB. Provedores de nuvem recebem uma nota no lugar do vídeo.
+
 1. Comece com um cliente, contexto 2048 ou 4096 e o perfil automático. Observe memória e contexto efetivo em `server status`. Só suba para 8192 ou 16384 depois de medir a folga do sistema. O plano estima o custo e rejeita modelos que não cabem. O tamanho em disco, a memória residente, o cache e os buffers da placa são medidas diferentes.
 2. O administrador local recebe `readiness` em `load`. A impressão inclui hashes do executável, pesos e bibliotecas observadas no processo, dispositivos, driver quando conhecido, contexto, paralelismo, KV, camadas e opções de especialistas. A cada recarga há uma geração real nova, em fluxo, que prova o contexto e as camadas daquela carga. Os hashes e as capacidades (ferramentas, raciocínio ligado e desligado) ficam em `ignis/dados/prontidao.json` e são refeitos quando muda o motor, uma biblioteca, o peso, a placa, o driver, o cache KV ou as opções de especialistas. Apague esse arquivo para repetir a verificação completa. A leitura de catálogo não reprocessa o GGUF inteiro. Alterações de data e tamanho invalidam os arquivos em uso. Descarregue o motor antes de substituir arquivos. No Windows e Linux use o pacote completo. Verifique `llama-server --list-devices` diretamente nessa pasta quando uma placa desaparecer.
 3. Uma chamada limitada a 48 tokens, outra com SSE e uma função local simulada verificam um modelo de conversa. O teste não executa ações. `openmesh.tools` só fica verdadeiro se a função retornou argumentos válidos. Modelos de embeddings passam por um vetor real. Confira `openmesh.reasoning_modes` por modelo carregado. Peça `off` ou `on` apenas quando anunciado. Uma incompatibilidade retorna 400 com os modos aceitos. Confira o cabeçalho `x-openmesh-reasoning`. O esforço baixo não substitui silenciosamente o modo desligado.
@@ -141,10 +147,10 @@ No Desktop, abra Catálogo > Neste computador e ligue **Modo dividido** no model
 
 - As camadas e a conversa ficam na placa, com os especialistas mais usados num cache que o llama.cpp dimensiona pela memória livre (`--moe-cache-fit`). Os outros especialistas ficam na RAM, e o que não couber é lido do SSD, mais devagar. O arquivo do modelo é o mesmo, então a compressão não muda. A conversa guardada usa 8 bits (KV q8_0).
 - Vale para qualquer placa com Vulkan, CUDA ou ROCm. Se o modelo inteiro couber na placa, o modo não muda nada.
-- O motor recusa quando os especialistas passam de três vezes a RAM livre e avisa quando passam da RAM livre.
+- O motor recusa quando os especialistas passam de seis vezes a RAM livre e avisa quando passam da RAM livre. Cada conversa guarda de 4 a 16 pontos de retorno, conforme a RAM livre, para uma conversa nova não reler o sistema e as ferramentas.
 - Pela API do Ignis: `POST /motor/modelos/opcoes` com `{"id":"ID","dividir":true,"contexto":98304}`. Guarda sem carregar e vale na próxima carga.
-- Publicar não muda: mesmo ID, mesma chave, mesmas rotas. `openmesh.limits.context` informa o contexto que o modelo abre. O primeiro pedido carrega o modelo e pode levar minutos (limite de 10).
-- Ainda sem medida de velocidade na RX 580 e na RX 6600.
+- Publicar não muda: mesmo ID, mesma chave, mesmas rotas. `openmesh.limits.context` informa o contexto que o modelo abre. O primeiro pedido carrega o modelo, e um texto longo leva minutos para ser lido: o servidor espera o começo da resposta por até 10 minutos.
+- Medido na RX 580 8 GB com 16 GB de RAM no Windows, Qwen4 35B-A3B em 4 bits (UD-IQ4_XS), contexto de 98304 e pedido de 7 mil tokens: entrada de 114 tokens/s, saída de 9,9 em código e 11 em texto. Na 0.4.2 eram 85, 4,5 e 5. Sem medida na RX 6600.
 
 ### Histórico de ferramentas e resposta
 

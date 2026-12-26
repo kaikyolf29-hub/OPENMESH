@@ -1,0 +1,139 @@
+Speed fixes for AMD Polaris cards (RX 400 and RX 500) on Windows, for llama.cpp b13435 (MIT).
+They change when and where the work runs, not what is computed.
+
+1. Lightning indexer: without fp16 its shared memory passed the 32 KiB limit of these cards, so 10 of
+   the 40 layers of Qwen4 35B-A3B went to the processor and back for every token.
+2. Small uploads go inside the command buffer, the fence goes with the last submission, and small
+   graphs are not split near their end: every submission and every wait is slow on Windows.
+3. MoE cache: with experts larger than the RAM, small batches read them through the page cache in whole
+   pieces. Large batches keep reading with direct I/O.
+
+Item 2 follows https://github.com/hp6590728-beep/polaris-8gb-moe (MIT, Copyright (c) 2026
+Ember contributors, formerly polaris-8gb-moe).
+
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index 494a125..76bd2b7 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -161,7 +161,7 @@ bool ggml_vk_lightning_indexer_k_type_supported(ggml_type type) {
+ // needs to stay aligned with the shared arrays in lightning_indexer.comp
+ static bool ggml_vk_lightning_indexer_shmem_support(const vk_device& device) {
+     const uint32_t head_size = 128;
+-    const uint32_t BK = 64;
++    const uint32_t BK = device->fp16 ? 64 : 32;
+     const uint32_t BT = 8;
+     // FLOAT_TYPE is float16_t in the FLOAT16 variant and float otherwise
+     const uint32_t float_type_size = device->fp16 ? sizeof(ggml_fp16_t) : sizeof(float);
+@@ -13050,8 +13050,8 @@ void ggml_vk_lightning_indexer(ggml_backend_vk_context * ctx, vk_context& subctx
+     const uint32_t n_streams = q->ne[3];
+     const uint32_t n_masks   = m->ne[3];
+ 
+-    // one workgroup per tile of 64 keys and 8 tokens, see lightning_indexer.comp
+-    const uint32_t n_tiles_kv = CEIL_DIV(n_kv, 64);
++    // one workgroup per tile of 64 keys (32 without fp16) and 8 tokens, see lightning_indexer.comp
++    const uint32_t n_tiles_kv = CEIL_DIV(n_kv, ctx->device->fp16 ? 64 : 32);
+     const uint32_t n_tiles_t  = CEIL_DIV(n_tokens, 8);
+ 
+     // q, w and dst are f32 and m is f16, so their strides are passed in elements;
+@@ -16309,6 +16309,14 @@ static void ggml_backend_vk_set_tensor_2d_async(ggml_backend_t backend, ggml_ten
+ 
+     bool ret = ggml_vk_buffer_write_2d_async(cpy_ctx, buf, dst_offset, data, stride_data, stride_tensor, size, n_copies);
+ 
++    if (!ret && n_copies == 1 && size <= 65536 && size % 4 == 0 && dst_offset % 4 == 0) {
++        // small uploads (e.g. the slot maps of the MoE cache, one per layer) go into the command buffer: no staging copy to wait for
++        ggml_vk_sync_buffers(nullptr, cpy_ctx);
++        cpy_ctx->s->buffer->buf.updateBuffer(buf->buffer, dst_offset, size, data);
++        ggml_vk_sync_buffers(nullptr, cpy_ctx);
++        return;
++    }
++
+     if (!ret) {
+         const size_t staging_size = size * n_copies;
+         ggml_vk_ensure_sync_staging_buffer(ctx, staging_size);
+@@ -16489,6 +16497,7 @@ void ggml_vk_synchronize(ggml_backend_vk_context * ctx) {
+ 
+     vk_context compute_ctx;
+     vk_command_buffer* cmd_buf = nullptr;
++    bool fence_submitted = false;
+     if (do_transfer) {
+         compute_ctx = ctx->compute_ctx.lock();
+         if (compute_ctx->s) {
+@@ -16506,7 +16515,9 @@ void ggml_vk_synchronize(ggml_backend_vk_context * ctx) {
+             VK_CHECK(ctx->device->device.waitForFences({ ctx->fence }, true, UINT64_MAX), "synchronize waitForFences", ctx->device);
+             ctx->device->device.resetFences({ ctx->fence });
+         } else {
+-            ggml_vk_submit(compute_ctx, {});
++            // the fence goes with the last submission, unless a transfer has to be waited for below: each submission is slow on Windows
++            fence_submitted = !(ctx->device->async_use_transfer_queue && ctx->transfer_semaphore_last_submitted < ctx->transfer_semaphore.value);
++            ggml_vk_submit(compute_ctx, fence_submitted ? ctx->fence : vk::Fence{});
+         }
+         ctx->submit_pending = true;
+     }
+@@ -16514,6 +16525,8 @@ void ggml_vk_synchronize(ggml_backend_vk_context * ctx) {
+     if (ctx->submit_pending) {
+         if (ctx->device->serialize_submissions) {
+             ctx->submit_pending = false;
++        } else if (fence_submitted) {
++            // nothing more to submit
+         } else if (ctx->device->async_use_transfer_queue && ctx->transfer_semaphore_last_submitted < ctx->transfer_semaphore.value) {
+             vk::TimelineSemaphoreSubmitInfo tl_info{
+                 1, &ctx->transfer_semaphore.value,
+@@ -17837,7 +17850,7 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
+         bool submit = (submitted_nodes >= ctx->device->max_nodes_per_submit) ||
+                       (flops_per_submit != 0 && batch_flops >= flops_per_submit) ||
+                       (i + ctx->num_additional_fused_ops >= last_node) ||
+-                      (almost_ready && !ctx->almost_ready_fence_pending);
++                      (flops_per_submit != 0 && almost_ready && !ctx->almost_ready_fence_pending);
+ 
+         bool enqueued = ggml_vk_build_graph(ctx, cgraph, i, cgraph->nodes[submit_node_idx], submit_node_idx, i + ctx->num_additional_fused_ops >= last_node, almost_ready, submit);
+ 
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/lightning_indexer.comp b/ggml/src/ggml-vulkan/vulkan-shaders/lightning_indexer.comp
+index df9536e..f780323 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/lightning_indexer.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/lightning_indexer.comp
+@@ -21,7 +21,11 @@ layout(constant_id = 1) const uint FaBlockBytesK = 4;
+ // the queries one head at a time, and each invocation owns one key for TPI tokens
+ #define HEAD_SIZE 128
+ #define WG_SIZE   256
++#ifdef FLOAT16
+ #define BK        64
++#else
++#define BK        32 // the fp32 tile of 64 keys needs more than 32 KiB of shared memory, the limit on AMD GCN
++#endif
+ #define BT        8
+ #define TS        (WG_SIZE / BK)
+ #define TPI       (BT / TS)
+diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
+index dfa0504..1899ffb 100644
+--- a/src/llama-moe-cache.cpp
++++ b/src/llama-moe-cache.cpp
+@@ -2516,13 +2516,28 @@ struct llama_moe_cache::impl {
+             }
+         }
+ 
++        // small batches read the missing experts through the page cache, so the RAM keeps the ones used most, and
++        // ask for them in whole pieces: page faults alone read a few pages at a time
++        const bool through_ram = reader && g.host;
++        if (through_ram) {
++            llama_memory_ranges mr;
++            for (const ggml_tensor * w : l.experts) {
++                for (const auto * list : { &cpu, &fills }) {
++                    for (const auto & f : *list) {
++                        mr.push_back({ (const char *) w->data + f.expert*w->nb[2], w->nb[2] });
++                    }
++                }
++            }
++            llama_prefetch(std::move(mr));
++        }
++
+         // upload the missing experts, consecutive experts going to consecutive slots are uploaded together
+         size_t bytes = 0;
+         for (size_t ip = 0; ip < l.experts.size(); ++ip) {
+             const ggml_tensor * w    = l.experts[ip];
+             ggml_tensor       * bank = g.banks[ip];
+             const size_t expert_size = w->nb[2];
+-            const bool use_reader    = reader && !pins.has(w);
++            const bool use_reader    = reader && !pins.has(w) && !through_ram;
+             for (size_t i = 0; i < fills.size();) {
+                 size_t n = 1;
+                 while (i + n < fills.size() && fills[i + n].expert == fills[i].expert + (int32_t) n && fills[i + n].slot == fills[i].slot + (int32_t) n) {

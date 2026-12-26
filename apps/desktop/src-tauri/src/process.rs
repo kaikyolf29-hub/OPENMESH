@@ -15,6 +15,7 @@ impl Sidecar {
     pub fn launch(
         command: &mut Command,
         input: Option<&Value>,
+        log: Stdio,
         on_message: impl Fn(Value) + Send + 'static,
     ) -> AppResult<(Self, Value)> {
         #[cfg(target_os = "windows")]
@@ -25,7 +26,7 @@ impl Sidecar {
         let child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(log)
             .spawn()
             .map_err(|_| "service")?;
         let (reply_tx, reply_rx) = mpsc::channel::<Value>();
