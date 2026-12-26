@@ -147,7 +147,7 @@ No Desktop, abra Catálogo > Neste computador e ligue **Modo dividido** no model
 
 - As camadas e a conversa ficam na placa, com os especialistas mais usados num cache que o llama.cpp dimensiona pela memória livre (`--moe-cache-fit`). Os outros especialistas ficam na RAM, e o que não couber é lido do SSD, mais devagar. O arquivo do modelo é o mesmo, então a compressão não muda. A conversa guardada usa 8 bits (KV q8_0).
 - Vale para qualquer placa com Vulkan, CUDA ou ROCm. Se o modelo inteiro couber na placa, o modo não muda nada.
-- O motor recusa quando os especialistas passam de três vezes a RAM livre e avisa quando passam da RAM livre.
+- O motor recusa quando os especialistas passam de seis vezes a RAM livre e avisa quando passam da RAM livre. Cada conversa guarda de 4 a 16 pontos de retorno, conforme a RAM livre, para uma conversa nova não reler o sistema e as ferramentas.
 - Pela API do Ignis: `POST /motor/modelos/opcoes` com `{"id":"ID","dividir":true,"contexto":98304}`. Guarda sem carregar e vale na próxima carga.
 - Publicar não muda: mesmo ID, mesma chave, mesmas rotas. `openmesh.limits.context` informa o contexto que o modelo abre. O primeiro pedido carrega o modelo, e um texto longo leva minutos para ser lido: o servidor espera o começo da resposta por até 10 minutos.
 - Medido na RX 580 8 GB com 16 GB de RAM no Windows, Qwen4 35B-A3B em 4 bits (UD-IQ4_XS), contexto de 98304 e pedido de 7 mil tokens: entrada de 114 tokens/s, saída de 9,9 em código e 11 em texto. Na 0.4.2 eram 85, 4,5 e 5. Sem medida na RX 6600.
