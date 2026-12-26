@@ -3,7 +3,12 @@ use reqwest::{
     blocking::{Client, Response},
 };
 use serde_json::{Value, json};
-use std::{path::Path, process::Command, time::Duration};
+use std::{
+    fs::{self, File},
+    path::Path,
+    process::{Command, Stdio},
+    time::Duration,
+};
 
 use crate::{AppResult, process::Sidecar, storage::random_id};
 
@@ -81,9 +86,16 @@ impl EngineTarget {
     }
 }
 
+/// Where Ignis writes why an engine or a model failed to open. Keeps the previous run too.
+fn log_file(data: &Path) -> Stdio {
+    let path = data.join("ignis.log");
+    let _ = fs::rename(&path, data.join("ignis.old.log"));
+    File::create(path).map_or_else(|_| Stdio::null(), Stdio::from)
+}
+
 impl Engine {
     pub fn start(binary: &Path, data: &Path) -> AppResult<Self> {
-        std::fs::create_dir_all(data).map_err(|_| "engine")?;
+        fs::create_dir_all(data).map_err(|_| "engine")?;
         let token = random_id("ignis-")?;
         let mut command = Command::new(binary);
         for (key, _) in std::env::vars_os() {
@@ -99,7 +111,8 @@ impl Engine {
             .args(["servir", "--embutido", "--pasta"])
             .arg(data)
             .args(["--porta", "0", "--pai", &std::process::id().to_string()])
-            .env("IGNIS_TOKEN", &token);
+            .env("IGNIS_TOKEN", &token)
+            .env("NO_COLOR", "1");
         #[cfg(target_os = "windows")]
         if let Some(directory) = binary.parent() {
             let existing = std::env::var_os("PATH").unwrap_or_default();
@@ -108,7 +121,8 @@ impl Engine {
             command.env("PATH", std::env::join_paths(paths).map_err(|_| "engine")?);
         }
         // https://github.com/kaikydev1-jpg/Ignis/blob/v0.5.0/CONTRATO_VALKODE.md#7-modo-embutido-sem-janela-desde-a-050
-        let (child, ready) = Sidecar::launch(&mut command, None, |_| {}).map_err(|_| "engine")?;
+        let (child, ready) =
+            Sidecar::launch(&mut command, None, log_file(data), |_| {}).map_err(|_| "engine")?;
         let port = ready["porta"]
             .as_u64()
             .filter(|port| (1..=65535).contains(port))
@@ -195,4 +209,31 @@ pub fn without_nulls(mut data: Value) -> Value {
         fields.retain(|_, value| !value.is_null());
     }
     data
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn engine_messages_stay_in_a_file_for_this_run_and_the_previous_one() {
+        let data = std::env::temp_dir().join(random_id("log-").expect("id"));
+        fs::create_dir_all(&data).expect("folder");
+        for text in ["first", "second", "third"] {
+            let (shell, flag) = if cfg!(windows) {
+                ("cmd", "/C")
+            } else {
+                ("sh", "-c")
+            };
+            Command::new(shell)
+                .args([flag, &format!("echo {text} 1>&2")])
+                .stderr(log_file(&data))
+                .status()
+                .expect("shell");
+        }
+        let read = |name| fs::read_to_string(data.join(name)).expect("log");
+        assert_eq!(read("ignis.log").trim(), "third");
+        assert_eq!(read("ignis.old.log").trim(), "second");
+        fs::remove_dir_all(data).expect("cleanup");
+    }
 }

@@ -209,7 +209,7 @@ pub fn install(desktop: &Desktop, input: CatalogInstall) -> AppResult<()> {
             let file = input.detail.as_deref().ok_or("invalid")?;
             let payload =
                 desktop.ignis_request(Method::GET, "/motor/hf/repo", &[("repo", &repo)], None)?;
-            let model = array(&payload, &["arquivos", "modelos", "variantes", "versoes"])
+            array(&payload, &["arquivos", "modelos", "variantes", "versoes"])
                 .find(|record| named(record, &["arquivo", "nome", "file"]) == Some(file))
                 .ok_or("invalid")?;
             let body =

@@ -41,7 +41,7 @@ No Windows, **Otimizar o PC**, no Catálogo, fecha outros apps para sobrar RAM p
   continua aberto, e o que foi para a bandeja é encerrado.
 
 O arquivo `settings.json` na pasta local do OpenMesh guarda referências para o cofre do sistema.
-O último evento de recuperação de sidecar fica em `sidecar-recovery.log`, com hora, componente e resultado.
+O último evento de recuperação de sidecar fica em `sidecar-recovery.log`, com hora, componente e resultado. Os erros do Ignis, inclusive o motivo de um modelo não abrir, ficam em `ignis/ignis.log`. A execução anterior fica em `ignis/ignis.old.log`. No Windows a pasta é `%LOCALAPPDATA%\io.openmesh.desktop`.
 
 ## Distribuição
 

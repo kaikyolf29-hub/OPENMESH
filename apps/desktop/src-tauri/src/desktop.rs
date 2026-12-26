@@ -4,7 +4,7 @@ use serde_json::{Map, Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
-    process::Command,
+    process::{Command, Stdio},
     sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -363,30 +363,35 @@ impl Desktop {
             statuses.clear();
         }
         let input = self.core_input()?;
-        let (child, ready) = Sidecar::launch(&mut command, Some(&input), move |message| {
-            if message["openmesh"] == "status"
-                && let Ok(mut health) = health.lock()
-                && let Some(statuses) = message["credentials"].as_array()
-            {
-                health.clone_from(statuses);
-            }
-            if message["openmesh"] == "status"
-                && let Some(state) = message["license"].as_str()
-                && let Ok(mut license) = license.lock()
-            {
-                state.clone_into(&mut license);
-            }
-            if message["openmesh"] == "request"
-                && let Ok(mut latest) = latest.lock()
-            {
-                let row = &message["record"];
-                *latest = Some(without_nulls(json!({
-                    "id": row["requestId"], "at": row["createdAt"], "model": row["virtualModel"],
-                    "effort": row["effort"], "provider": row["finalProvider"], "realModel": row["finalModel"],
-                    "status": row["status"], "latencyMs": row["latencyMs"],
-                })));
-            }
-        })?;
+        let (child, ready) = Sidecar::launch(
+            &mut command,
+            Some(&input),
+            Stdio::null(),
+            move |message| {
+                if message["openmesh"] == "status"
+                    && let Ok(mut health) = health.lock()
+                    && let Some(statuses) = message["credentials"].as_array()
+                {
+                    health.clone_from(statuses);
+                }
+                if message["openmesh"] == "status"
+                    && let Some(state) = message["license"].as_str()
+                    && let Ok(mut license) = license.lock()
+                {
+                    state.clone_into(&mut license);
+                }
+                if message["openmesh"] == "request"
+                    && let Ok(mut latest) = latest.lock()
+                {
+                    let row = &message["record"];
+                    *latest = Some(without_nulls(json!({
+                        "id": row["requestId"], "at": row["createdAt"], "model": row["virtualModel"],
+                        "effort": row["effort"], "provider": row["finalProvider"], "realModel": row["finalModel"],
+                        "status": row["status"], "latencyMs": row["latencyMs"],
+                    })));
+                }
+            },
+        )?;
         if ready["openmesh"] != "ready" || ready["port"] != self.settings.port {
             return Err("service");
         }
