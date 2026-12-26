@@ -19,7 +19,7 @@ export function Optimizer({ data, client, act }: PageProps) {
     new Intl.ListFormat(i18n.language === "pt" ? "pt-BR" : "en-US").format(list);
   const { ramFreeMb, ramTotalMb } = data.engine ?? {};
 
-  const review = () => act(async () => setApps(await client.run("list_open_apps", undefined)));
+  const review = () => act(async () => setApps(await client.run("list_open_apps", undefined)), false);
   async function optimize(picked: OpenApp[]) {
     setClosing(true);
     const choices = Object.fromEntries(

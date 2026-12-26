@@ -67,6 +67,8 @@ test("the optimizer shows what it will close and never offers the app that uses 
 
   await toggle.click();
   await expect(app("Google Chrome")).toBeChecked();
+  // Opening the list saves nothing.
+  await expect(page.getByText("Changes saved")).toHaveCount(0);
   await expect(app("Radeon Software")).not.toBeChecked();
   // Named by its window: the program itself only says Electron.
   await expect(app("Valkode")).toBeDisabled();
@@ -74,6 +76,7 @@ test("the optimizer shows what it will close and never offers the app that uses 
   await app("ChatGPT").uncheck();
   await expect(optimizer.getByText("The ticked apps use 2.8 GB of RAM.")).toBeVisible();
   await optimizer.getByRole("button", { name: "Close the ticked apps" }).click();
+  await expect(page.getByText("Changes saved")).toBeVisible();
   await expect(
     optimizer.getByText("Closed Google Chrome, Microsoft Edge, and Windows Widgets and freed about 2.8 GB."),
   ).toBeVisible();

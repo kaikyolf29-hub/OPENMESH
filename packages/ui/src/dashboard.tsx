@@ -133,14 +133,14 @@ export function Dashboard({
     return () => clearTimeout(timer);
   }, [notice]);
 
-  const act = async (work: () => Promise<unknown>) => {
+  const act: Act = async (work, saves = true) => {
     setBusy(true);
     setError(undefined);
     setNotice(false);
     try {
       await work();
       await refresh();
-      setNotice(true);
+      setNotice(saves);
       return true;
     } catch (reason) {
       setError(
@@ -376,7 +376,8 @@ function MeshMark() {
   );
 }
 
-export type Act = (work: () => Promise<unknown>) => Promise<boolean>;
+/** `saves`: false for work that only reads, so no "saved" notice appears. */
+export type Act = (work: () => Promise<unknown>, saves?: boolean) => Promise<boolean>;
 export type PageProps = { data: Snapshot; client: DesktopClient; act: Act };
 
 function Overview({ data, client, act, open }: PageProps & { open: (view: View) => void }) {
