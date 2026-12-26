@@ -3,8 +3,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { REPO } from "./parts.js";
 
-// Version of the test evidence. Installer metadata comes independently from the live manifest.
-export const testedVersion = "0.3.3";
+// Version the release notes describe. Installer metadata comes independently from the live manifest.
+export const testedVersion = "0.4.4";
 const metrics = ["tg128", "pp512", "pp2048"] as const;
 const measurements = [
   { model: "Qwen3 4B Instruct Q4_K_M", device: "RX 580", pp512: 187.78, pp2048: 164.96, tg128: 21.49 },
@@ -103,7 +103,7 @@ export function Benchmarks() {
         <h2 className="site-h2">{t("site:results.title", { version: testedVersion })}</h2>
         <p className="site-sub">{t("site:results.suite")}</p>
         <div className="test-coverage">
-          {(["chat", "server", "audio", "media"] as const).map((key) => (
+          {(["large", "media", "memory", "settings"] as const).map((key) => (
             <article key={key}>
               <h3>{t(`site:results.${key}.title`)}</h3>
               <p className="mesh-muted">{t(`site:results.${key}.body`)}</p>
@@ -114,8 +114,8 @@ export function Benchmarks() {
           <h3>{t("site:results.limits")}</h3>
           <p className="mesh-muted">{t("site:results.pending")}</p>
         </div>
-        <a className="site-link" href={`${REPO}/pull/100/checks`}>
-          {t("site:results.checks")}
+        <a className="site-link" href={`${REPO}/pull/106/checks`}>
+          {t("site:results.checks", { version: testedVersion })}
         </a>
       </div>
     </section>

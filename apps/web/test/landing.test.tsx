@@ -39,10 +39,10 @@ describe("landing page", () => {
       expect(html).toContain("RX 580 2048SP");
       expect(html).toContain("Ryzen 5 5500");
       expect(html).toContain(locale === "pt" ? "21,49" : "21.49");
-      expect(html).toContain("0.3.3");
+      expect(html).toContain("0.4.4");
       expect(html).toContain("11473/v1");
       expect(html).toContain("11471/v1");
-      expect(html).toContain("Whisper Small");
+      expect(html).toContain("Qwen4 35B-A3B");
     },
   );
 

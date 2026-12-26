@@ -71,30 +71,30 @@
     "quality": "Answer quality",
     "finding": "Qwen3 4B answered the question about Brazil’s capital correctly in all four attempts. The faster 0.6B variants missed all four. All five configurations returned the correct arguments for the simulated function in all four attempts.",
     "method": "How we measured",
-    "methodBody": "Three runs per configuration with llama-bench, four threads and a batch size of 512 tokens. OpenMesh 0.3.2 used the same Ignis 0.5.1 and b12271 engine as 0.3.3. The 4B model was Qwen3 4B Instruct 2507, with all 37 layers on the GPU. The computer was in use. These results apply to this setup."
+    "methodBody": "Three runs per configuration with llama-bench, four threads and a batch size of 512 tokens. We used OpenMesh 0.3.2 with Ignis 0.5.1 and the b12271 engine. The 4B model was Qwen3 4B Instruct 2507, with all 37 layers on the GPU. The computer was in use. These results apply to this setup."
   },
   "results": {
-    "title": "What we verified in {version}",
-    "chat": {
-      "title": "Chat and token counts",
-      "body": "CPU and Vulkan generated text before and after profile restoration. With usage requested, the last streaming event reported 17 input and 7 output tokens, matching the regular response total of 24."
-    },
-    "server": {
-      "title": "Server and access",
-      "body": "We tested the server on Windows x64, Linux x64 and CPU-only Linux ARM64. An isolated client connected over HTTPS. The catalog respected each key’s permissions. Readiness distinguishes authorized models from those that have passed the load test."
-    },
-    "audio": {
-      "title": "Speech and translation",
-      "body": "Chatterbox and OmniVoice generated speech. Whisper Small translated our Portuguese sample into English. Whisper large-v3 Turbo transcribed it but failed to translate it."
+    "title": "What’s new in {version}",
+    "large": {
+      "title": "Models larger than the card",
+      "body": "In split mode, the 4-bit Qwen4 35B-A3B opened on an 8 GB RX 580 with 16 GB of RAM and a 98,304-token context. It wrote 9.9 tokens per second in code and 11 in text. In 0.4.2 it was 4.5 and 5."
     },
     "media": {
-      "title": "Images, video and 3D",
-      "body": "In 0.3.2, TripoSR produced a 23,636-triangle GLB while the server handled chat. In 0.3.3, the 3D job recovery test used a simulator. Earlier tests of images and video transport with repeated frames were not repeated."
+      "title": "Photos and videos",
+      "body": "Hugging Face downloads now include the vision file. Models with vision take photos and videos through the published API."
     },
-    "limits": "Still awaiting hardware validation",
-    "pending": "NVIDIA CUDA, AMD ROCm, Intel Arc, DGX Spark and connections between two physical computers. Paid calls were simulated.",
-    "checks": "View automated checks for 0.3.3",
-    "suite": "Release validation passed 395 local Vitest tests, 20 Desktop interface tests and 105 Ignis tests. On GitHub, 14 checks passed and one was skipped."
+    "memory": {
+      "title": "Optimize the PC",
+      "body": "An option in the Windows app lists the open programs and closes the ones you choose, to free memory for the model. The program that uses OpenMesh is protected."
+    },
+    "settings": {
+      "title": "Settings through the API",
+      "body": "The published API takes the local engine’s settings, such as top_k, min_p and repeat_penalty, and reports the context the model opened with."
+    },
+    "limits": "Still awaiting hardware validation in this version",
+    "pending": "NVIDIA CUDA, AMD ROCm, Intel Arc and cards other than the RX 580. Speech, translation and 3D were not tested again in this version.",
+    "checks": "View automated checks for {version}",
+    "suite": "We measured on a Windows 11 PC. The automated tests run on Windows, Linux and macOS."
   },
   "models": {
     "title": "Three model names for your apps",
