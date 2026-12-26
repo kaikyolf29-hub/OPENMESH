@@ -271,7 +271,7 @@ export class HeuristicIntentClassifier implements IntentClassifier {
     if (media) return media;
 
     if (parts.some((p) => p.type === "audio")) return "audio";
-    if (parts.some((p) => p.type === "image")) return "vision";
+    if (parts.some((p) => p.type === "image" || p.type === "video")) return "vision";
 
     const totalChars = messages.reduce((sum, m) => sum + textOf(m).length, 0);
     if (totalChars > this.longContextChars) return "long_context";

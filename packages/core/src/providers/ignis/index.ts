@@ -218,18 +218,21 @@ export class IgnisAdapter extends OpenAICompatibleAdapter {
   }
 
   protected override requestBody(req: NormalizedChatRequest) {
-    const payload = super.requestBody({
-      ...req,
-      ...(req.tools && {
-        tools: req.tools.map((t) => ({
-          ...t,
-          parameters: ignisSchema(t.parameters) as Record<string, unknown>,
-        })),
-      }),
-      ...(req.responseFormat?.type === "json_schema" && {
-        responseFormat: { ...req.responseFormat, schema: ignisSchema(req.responseFormat.schema) },
-      }),
-    });
+    const payload = super.requestBody(
+      {
+        ...req,
+        ...(req.tools && {
+          tools: req.tools.map((t) => ({
+            ...t,
+            parameters: ignisSchema(t.parameters) as Record<string, unknown>,
+          })),
+        }),
+        ...(req.responseFormat?.type === "json_schema" && {
+          responseFormat: { ...req.responseFormat, schema: ignisSchema(req.responseFormat.schema) },
+        }),
+      },
+      { video: true },
+    );
     const messages = payload.messages as Record<string, unknown>[];
     for (const [index, message] of req.messages.entries()) {
       const encoded = messages[index];

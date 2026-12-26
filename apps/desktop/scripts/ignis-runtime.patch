@@ -36,7 +36,7 @@ index 34aa09a..51f19bb 100644
 @@ -45,0 +46 @@ windows = { version = "0.61", features = [
 +    "Win32_System_Diagnostics_ToolHelp",
 diff --git a/crates/ignis-core/src/api.rs b/crates/ignis-core/src/api.rs
-index d1c0351..b11cd43 100644
+index d1c0351..9f4d3f1 100644
 --- a/crates/ignis-core/src/api.rs
 +++ b/crates/ignis-core/src/api.rs
 @@ -170,0 +171 @@ pub fn router(motor: Arc<Motor>) -> Router {
@@ -51,16 +51,18 @@ index d1c0351..b11cd43 100644
 -        auto[c.nome()] = json!(budget::plan_com(&shape, &rec_livre, &budget::PedidoContexto { contexto: None, cache: c }).contexto);
 +        auto[c.nome()] =
 +            json!(budget::plan_com(&shape, &rec_livre, &budget::PedidoContexto { contexto: None, cache: c, dividir: false }).contexto);
-@@ -859 +863,3 @@ async fn modelos(State(m): M) -> Response {
+@@ -854,0 +859 @@ async fn modelos(State(m): M) -> Response {
++    let ve_video = m.ve_video();
+@@ -859 +864,3 @@ async fn modelos(State(m): M) -> Response {
 -            let plano = budget::plan(&x.shape(), &rec, ctx);
 +            let opcoes = m.opcoes_modelo(&x.id);
 +            let shape = x.shape();
 +            let plano = if opcoes.dividir { budget::plan_com(&shape, &rec, &m.pedido_para(&x)) } else { budget::plan(&shape, &rec, ctx) };
-@@ -868 +874,2 @@ async fn modelos(State(m): M) -> Response {
+@@ -868 +875,2 @@ async fn modelos(State(m): M) -> Response {
 -                "visao": x.mmproj.is_some(),
-+                "visao": x.mmproj.is_some(), "especialistas_mb": shape.especialistas.div_ceil(1024 * 1024), "opcoes": opcoes,
++                "visao": x.mmproj.is_some(), "video": x.mmproj.is_some() && ve_video, "especialistas_mb": shape.especialistas.div_ceil(1024 * 1024), "opcoes": opcoes,
 +                "contexto_max": shape.contexto_max,
-@@ -970,11 +977,4 @@ async fn importar(State(m): M, Json(b): Json<ImportBody>) -> Response {
+@@ -970,11 +978,4 @@ async fn importar(State(m): M, Json(b): Json<ImportBody>) -> Response {
 -/// `{"id" (ou "modelo"), "contexto"?, "cache_kv"?}`. O contexto e o cache ficam guardados para o
 -/// modelo (valem quando ele recarrega). `"contexto": 0` ou `null` = automático/geral; `"cache_kv":
 -/// "padrao"` = o geral. Pedido maior do que cabe não falha: carrega o maior que cabe e informa.
@@ -76,19 +78,19 @@ index d1c0351..b11cd43 100644
 +#[allow(clippy::result_large_err)]
 +fn aplicar_opcoes(m: &Motor, id: &str, b: &Value) -> Result<(), Response> {
 +    let mut opcoes = m.opcoes_modelo(id);
-@@ -988 +988 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
+@@ -988 +989 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
 -                    return err_response(
 +                    return Err(err_response(
-@@ -992 +992 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
+@@ -992 +993 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
 -                    )
 +                    ))
-@@ -1003 +1003 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
+@@ -1003 +1004 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
 -                None => return err_response(400, "invalid_request_error", "\"cache_kv\" precisa ser \"f16\" ou \"q8_0\"."),
 +                None => return Err(err_response(400, "invalid_request_error", "\"cache_kv\" precisa ser \"f16\" ou \"q8_0\".")),
-@@ -1005 +1005 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
+@@ -1005 +1006 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
 -            None => return err_response(400, "invalid_request_error", "\"cache_kv\" precisa ser \"f16\" ou \"q8_0\"."),
 +            None => return Err(err_response(400, "invalid_request_error", "\"cache_kv\" precisa ser \"f16\" ou \"q8_0\".")),
-@@ -1008,2 +1008,52 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
+@@ -1008,2 +1009,52 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
 -    if b.get("contexto").is_some() || b.get("cache_kv").is_some() {
 -        m.definir_opcoes_modelo(&id, opcoes);
 +    match b.get("dividir") {
@@ -143,10 +145,10 @@ index d1c0351..b11cd43 100644
 +    }
 +    if let Err(r) = aplicar_opcoes(&m, &id, &b) {
 +        return r;
-@@ -1016 +1066 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
+@@ -1016 +1067 @@ async fn carregar(State(m): M, Json(b): Json<Value>) -> Response {
 -            "memoria_cache_bytes": i.memoria_cache_bytes, "pedido": i.pedido,
 +            "memoria_cache_bytes": i.memoria_cache_bytes, "pedido": i.pedido, "readiness":i.readiness,
-@@ -1218,0 +1269,10 @@ async fn hf_buscar(State(m): M, q: Q) -> Response {
+@@ -1218,0 +1270,10 @@ async fn hf_buscar(State(m): M, q: Q) -> Response {
 +/// Nomes de modelos MoE trazem os parâmetros ativos ("35B-A3B").
 +fn nome_de_moe(repo: &str) -> bool {
 +    let nome = repo.to_ascii_lowercase();
@@ -157,16 +159,16 @@ index d1c0351..b11cd43 100644
 +            .any(|p| p.strip_prefix('a').and_then(|p| p.strip_suffix('b')).is_some_and(|n| n.parse::<f32>().is_ok_and(|n| n > 0.0)))
 +}
 +
-@@ -1237,0 +1298 @@ async fn hf_repo(State(m): M, q: Q) -> Response {
+@@ -1237,0 +1299 @@ async fn hf_repo(State(m): M, q: Q) -> Response {
 +                ..Default::default()
-@@ -1239,0 +1301,4 @@ async fn hf_repo(State(m): M, q: Q) -> Response {
+@@ -1239,0 +1302,4 @@ async fn hf_repo(State(m): M, q: Q) -> Response {
 +            // o cabeçalho só vem no download: aqui o nome diz se dá para dividir os especialistas
 +            let dividir = plano.encaixe != budget::Encaixe::Placa
 +                && nome_de_moe(&r.repo)
 +                && f.tamanho.div_ceil(1024 * 1024) < rec.vram_livre_mb.filter(|_| rec.usa_placa).unwrap_or(0) + 2 * rec.ram_livre_mb;
-@@ -1244,0 +1310 @@ async fn hf_repo(State(m): M, q: Q) -> Response {
+@@ -1244,0 +1311 @@ async fn hf_repo(State(m): M, q: Q) -> Response {
 +                o.insert("pede_dividir".into(), json!(dividir));
-@@ -1376,0 +1443,10 @@ mod tests {
+@@ -1376,0 +1444,10 @@ mod tests {
 +    #[test]
 +    fn reconhece_moe_pelo_nome() {
 +        for sim in ["unsloth/Qwen4-35B-A3B-GGUF", "ggml-org/gpt-oss-20b-GGUF", "x/modelo-7b-a0.4b"] {
@@ -360,10 +362,16 @@ index 71b03a2..651b8a8 100644
 @@ -83,0 +84 @@ impl CatalogModel {
 +            ..Default::default()
 diff --git a/crates/ignis-core/src/engine/install.rs b/crates/ignis-core/src/engine/install.rs
-index 524d7c7..f21a2b2 100644
+index 524d7c7..77b1cdc 100644
 --- a/crates/ignis-core/src/engine/install.rs
 +++ b/crates/ignis-core/src/engine/install.rs
-@@ -83,0 +84,16 @@ impl EngineStore {
+@@ -13,0 +14,5 @@ pub const MARKER: &str = ".instalado.json";
++/// ffmpeg para Windows (LGPL 3, sem mudanças). As compilações de fim de mês do projeto ficam no ar por dois anos.
++pub const FFMPEG_TAMANHO: u64 = 82_792_900;
++const FFMPEG_SHA256: &str = "6a8af335105d39a89a4314b03d913e5e2d37a54301ba3c88e9d4a02b04fdced7";
++const FFMPEG_URL: &str = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-shared-9.1.zip";
++
+@@ -83,0 +89,52 @@ impl EngineStore {
 +    /// Troca os arquivos do motor pelos que vêm com o app para placas Polaris, na pasta
 +    /// `motor-polaris/<versão do llama.cpp>` ao lado dos extras. Devolve se todos estão em uso.
 +    pub fn aplicar_polaris(&self, versao: &str, dir: &Path) -> bool {
@@ -380,13 +388,60 @@ index 524d7c7..f21a2b2 100644
 +        !trocas.is_empty() && trocas.iter().all(|ok| *ok)
 +    }
 +
-@@ -219,0 +236,5 @@ impl EngineStore {
++    fn dir_ffmpeg(&self) -> PathBuf {
++        self.root.with_file_name("ffmpeg")
++    }
++
++    /// Onde está o ffmpeg, que o motor usa para separar o vídeo em imagens: o que o Ignis baixou ou o do PATH.
++    pub fn pasta_ffmpeg(&self) -> Option<PathBuf> {
++        let nome = if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" };
++        let path = std::env::var_os("PATH").unwrap_or_default();
++        std::iter::once(self.dir_ffmpeg().join("bin")).chain(std::env::split_paths(&path)).find(|d| d.join(nome).is_file())
++    }
++
++    pub async fn instalar_ffmpeg(
++        &self,
++        client: &reqwest::Client,
++        cancel: &CancellationToken,
++        progress: &(dyn Fn(Progress) + Send + Sync),
++    ) -> Result<(), InstallError> {
++        std::fs::create_dir_all(&self.downloads)?;
++        let zip = self.downloads.join("ffmpeg.zip");
++        download::download_file(client, FFMPEG_URL, &zip, Some(FFMPEG_SHA256), Some(FFMPEG_TAMANHO), cancel, progress, None).await?;
++        let dir = self.dir_ffmpeg();
++        let staging = dir.with_file_name(".ffmpeg.instalando");
++        let _ = std::fs::remove_dir_all(&staging);
++        std::fs::create_dir_all(&staging)?;
++        let (z, s) = (zip.clone(), staging.clone());
++        tokio::task::spawn_blocking(move || extract(&z, &s)).await.map_err(|e| InstallError::Io(std::io::Error::other(e)))??;
++        // o zip traz tudo dentro de uma pasta com o nome da versão
++        let dentro = std::fs::read_dir(&staging)?.flatten().map(|e| e.path()).find(|p| p.join("bin").is_dir());
++        let dentro = dentro.ok_or_else(|| InstallError::Archive("o pacote do ffmpeg não tem a pasta bin".into()))?;
++        let _ = std::fs::remove_dir_all(&dir);
++        std::fs::rename(dentro, &dir)?;
++        let _ = std::fs::remove_dir_all(&staging);
++        let _ = std::fs::remove_file(&zip);
++        Ok(())
++    }
++
+@@ -219,0 +277,5 @@ impl EngineStore {
 +    /// Há motores instalados, mas nenhum desta versão?
 +    pub fn tem_so_outra_versao(&self, versao: &str) -> bool {
 +        !self.root.join(versao).is_dir() && std::fs::read_dir(&self.root).is_ok_and(|rd| rd.flatten().any(|e| e.path().is_dir()))
 +    }
 +
-@@ -375,0 +397,17 @@ mod tests {
+@@ -375,0 +438,28 @@ mod tests {
++    #[test]
++    fn ffmpeg_baixado_vem_antes_do_path() {
++        let tmp = tempfile::tempdir().unwrap();
++        let ffmpeg = tmp.path().join("ffmpeg").join("bin");
++        std::fs::create_dir_all(&ffmpeg).unwrap();
++        let store = EngineStore::new(tmp.path().join("m"), tmp.path().join("d"));
++        assert_ne!(store.pasta_ffmpeg(), Some(ffmpeg.clone()));
++        std::fs::write(ffmpeg.join(if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" }), b"x").unwrap();
++        assert_eq!(store.pasta_ffmpeg(), Some(ffmpeg));
++    }
++
 +    #[test]
 +    fn motor_polaris_troca_so_a_versao_certa() {
 +        let tmp = tempfile::tempdir().unwrap();
@@ -1182,7 +1237,7 @@ index 0000000..b708b71
 +    }
 +}
 diff --git a/crates/ignis-core/src/service.rs b/crates/ignis-core/src/service.rs
-index 81d6a21..0484e4b 100644
+index 81d6a21..c9c34ee 100644
 --- a/crates/ignis-core/src/service.rs
 +++ b/crates/ignis-core/src/service.rs
 @@ -114,0 +115,2 @@ pub struct OpcoesModelo {
@@ -1243,7 +1298,18 @@ index 81d6a21..0484e4b 100644
 +        if let Some(forced) = self.settings().motor_forcado {
 +            order.retain(|(c, _)| c.variante == forced);
 +        }
-@@ -1082,2 +1104,7 @@ impl Motor {
+@@ -1046,0 +1069,10 @@ impl Motor {
++        // sem o ffmpeg o modelo abre do mesmo jeito e só não vê vídeo; tenta de novo na próxima vez
++        if model.mmproj.is_some() && cfg!(all(windows, target_arch = "x86_64")) && !self.ve_video() {
++            if let Ok(cancel) = self.task_begin("ffmpeg", "motor", "ffmpeg", Some(crate::engine::install::FFMPEG_TAMANHO)) {
++                self.set_fase(Fase::Preparando, "Baixando o ffmpeg, que abre os vídeos…");
++                match self.store.instalar_ffmpeg(&self.http, &cancel, &|p| self.task_progress("ffmpeg", p)).await {
++                    Ok(()) => self.task_finish("ffmpeg", "concluida", None),
++                    Err(e) => self.task_finish("ffmpeg", "erro", Some(e.to_string())),
++                }
++            }
++        }
+@@ -1082,2 +1114,7 @@ impl Motor {
 -            let mut cache = if self.q8_falhou.lock().unwrap().contains(&cand.variante) { budget::CacheKv::F16 } else { pedido.cache };
 -            let mut atencao: Option<bool> = self.fa_falhou.lock().unwrap().contains(&cand.variante).then_some(false);
 +            let mut cache = if self.q8_falhou.lock().unwrap().contains(&format!("{}:{}:{pedido:?}", model.id, cand.variante)) {
@@ -1253,17 +1319,17 @@ index 81d6a21..0484e4b 100644
 +            };
 +            let mut atencao: Option<bool> =
 +                self.fa_falhou.lock().unwrap().contains(&format!("{}:{}:{pedido:?}", model.id, cand.variante)).then_some(false);
-@@ -1085 +1112 @@ impl Motor {
+@@ -1085 +1122 @@ impl Motor {
 -                let mut p = budget::plan_com(&shape, &rec, &budget::PedidoContexto { contexto: pedido.contexto, cache });
 +                let mut p = budget::plan_com(&shape, &rec, &budget::PedidoContexto { cache, ..pedido });
-@@ -1093,0 +1121 @@ impl Motor {
+@@ -1093,0 +1131 @@ impl Motor {
 +            let mut folga = budget::FOLGA_DIVIDIDO_MB;
-@@ -1096 +1124 @@ impl Motor {
+@@ -1096 +1134 @@ impl Motor {
 -                let spec = supervisor::LaunchSpec {
 +                let mut spec = supervisor::LaunchSpec {
-@@ -1105,0 +1134 @@ impl Motor {
+@@ -1105,0 +1144 @@ impl Motor {
 +                    ambiente: vec![],
-@@ -1111,0 +1141,42 @@ impl Motor {
+@@ -1111,0 +1151,47 @@ impl Motor {
 +                let polaris = cfg!(windows) && cand.backend == Backend::Vulkan && principal.as_ref().is_some_and(|g| g.polaris());
 +                if polaris {
 +                    // no Windows, a fila só de cálculo destas placas gasta o dobro do tempo em cada conta
@@ -1292,6 +1358,11 @@ index 81d6a21..0484e4b 100644
 +                    let mb = budget::cache_conversas_mb(det.ram_livre_mb, plano.memoria_ram_mb, plano.especialistas_fora);
 +                    spec.args_extras.extend(["--cache-ram".into(), mb.to_string()]);
 +                }
++                if spec.mmproj.is_some() {
++                    if let Some(dir) = self.store.pasta_ffmpeg() {
++                        spec.args_extras.extend(["--video-ffmpeg-dir".into(), dir.to_string_lossy().into_owned()]);
++                    }
++                }
 +                if plano.especialistas_fora {
 +                    spec.args_extras.extend(["--fit-target".into(), folga.to_string()]);
 +                    // nos modelos híbridos cada ponto de retorno pesa (63 MB no Qwen4): com os 32 do llama.cpp, uma
@@ -1306,10 +1377,10 @@ index 81d6a21..0484e4b 100644
 +                        spec.args_extras.extend(["-ub", "4096", "-b", "4096"].map(String::from));
 +                    }
 +                }
-@@ -1122 +1193 @@ impl Motor {
+@@ -1122 +1208 @@ impl Motor {
 -                    Ok(server) => {
 +                    Ok(mut server) => {
-@@ -1125,0 +1197,23 @@ impl Motor {
+@@ -1125,0 +1212,23 @@ impl Motor {
 +                        let key = profile.key.clone();
 +                        let readiness =
 +                            match crate::prontidao::prove(&mut server, &self.local, profile, contexto_carregado, &self.prontidao).await {
@@ -1333,16 +1404,16 @@ index 81d6a21..0484e4b 100644
 +                                options,
 +                            ),
 +                        );
-@@ -1126,0 +1221 @@ impl Motor {
+@@ -1126,0 +1236 @@ impl Motor {
 +                            readiness,
-@@ -1139 +1234,5 @@ impl Motor {
+@@ -1139 +1249,5 @@ impl Motor {
 -                            contexto_possivel: budget::contexto_possivel(&shape, &rec, cache),
 +                            contexto_possivel: if plano.especialistas_fora {
 +                                Some(contexto_carregado)
 +                            } else {
 +                                budget::contexto_possivel(&shape, &rec, cache)
 +                            },
-@@ -1178,0 +1278,15 @@ impl Motor {
+@@ -1178,0 +1293,15 @@ impl Motor {
 +                        // o motor não vê a placa que os outros programas usam: deixa mais espaço para eles, o que só custa
 +                        // um pouco de velocidade, antes de diminuir o contexto
 +                        if motivo.contains("sem memória") && plano.especialistas_fora && folga < 2048 {
@@ -1358,23 +1429,23 @@ index 81d6a21..0484e4b 100644
 +                            self.aviso("aviso", format!("A placa ficou sem memória; tentando com contexto de {}.", plano.contexto));
 +                            continue;
 +                        }
-@@ -1179,0 +1294 @@ impl Motor {
+@@ -1179,0 +1309 @@ impl Motor {
 +                            plano.especialistas_fora = false;
-@@ -1197 +1312 @@ impl Motor {
+@@ -1197 +1327 @@ impl Motor {
 -                            self.q8_falhou.lock().unwrap().insert(cand.variante.clone());
 +                            self.q8_falhou.lock().unwrap().insert(format!("{}:{}:{pedido:?}", model.id, cand.variante));
-@@ -1212 +1327 @@ impl Motor {
+@@ -1212 +1342 @@ impl Motor {
 -                            self.fa_falhou.lock().unwrap().insert(cand.variante.clone());
 +                            self.fa_falhou.lock().unwrap().insert(format!("{}:{}:{pedido:?}", model.id, cand.variante));
-@@ -1217 +1332 @@ impl Motor {
+@@ -1217 +1347 @@ impl Motor {
 -                        self.mark_failed(&cand.variante);
 +                        self.bad_profiles.lock().unwrap().insert(profile.key);
-@@ -1228,0 +1344,4 @@ impl Motor {
+@@ -1228,0 +1359,4 @@ impl Motor {
 +        // Restore a previous selection without replaying the caller's request.
 +        if self.settings().motor_forcado.is_some() && self.restore_profile(model_id).is_ok() {
 +            self.aviso("aviso", "Perfil anterior selecionado. Gere novamente após conferir o motor.");
 +        }
-@@ -1231,0 +1351,27 @@ impl Motor {
+@@ -1231,0 +1366,27 @@ impl Motor {
 +    /// Perfil escolhido à mão para este motor; senão, o do modo dividido quando o plano usa.
 +    fn especialistas(&self, id: &str, variante: &str, plano: &Plano) -> crate::prontidao::Experts {
 +        let manual = self.experts.lock().unwrap().get(&(id.to_string(), variante.to_string())).cloned().unwrap_or_default();
@@ -1402,15 +1473,15 @@ index 81d6a21..0484e4b 100644
 +        Ok(())
 +    }
 +
-@@ -1237 +1383 @@ impl Motor {
+@@ -1237 +1398 @@ impl Motor {
 -            return budget::PedidoContexto { contexto: Some(s.contexto_preferido.min(8192)), cache: budget::CacheKv::F16 };
 +            return budget::PedidoContexto { contexto: Some(s.contexto_preferido.min(8192)), cache: budget::CacheKv::F16, dividir: false };
-@@ -1242 +1388,3 @@ impl Motor {
+@@ -1242 +1403,3 @@ impl Motor {
 -            cache: o.cache_kv.unwrap_or(s.cache_kv),
 +            // dividido, cada MB da conversa sai do cache de especialistas: 8 bits por padrão
 +            cache: o.cache_kv.unwrap_or(if o.dividir { budget::CacheKv::Q8_0 } else { s.cache_kv }),
 +            dividir: o.dividir,
-@@ -1245,0 +1394,7 @@ impl Motor {
+@@ -1245,0 +1409,7 @@ impl Motor {
 +    /// Contexto que o modo dividido vai pedir para este modelo (None = modo desligado).
 +    pub fn contexto_dividido(&self, model: &InstalledModel) -> Option<u32> {
 +        let p = self.pedido_para(model);
@@ -1418,7 +1489,7 @@ index 81d6a21..0484e4b 100644
 +        p.dividir.then(|| p.contexto.unwrap_or(budget::CONTEXTO_AUTO_TETO).min(treino))
 +    }
 +
-@@ -1308,0 +1464,7 @@ impl Motor {
+@@ -1308,0 +1479,7 @@ impl Motor {
 +        let deadline = std::time::Instant::now();
 +        while self.ativos_slot[sl].load(Ordering::SeqCst) > 0 {
 +            if deadline.elapsed() > Duration::from_secs(120) {
@@ -1426,17 +1497,23 @@ index 81d6a21..0484e4b 100644
 +            }
 +            tokio::time::sleep(Duration::from_millis(50)).await;
 +        }
-@@ -1315 +1476,0 @@ impl Motor {
+@@ -1315 +1491,0 @@ impl Motor {
 -        drop(g);
-@@ -1316,0 +1478 @@ impl Motor {
+@@ -1316,0 +1493 @@ impl Motor {
 +        drop(g);
-@@ -1897,0 +2060 @@ impl Motor {
+@@ -1897,0 +2075 @@ impl Motor {
 +            ..Default::default()
-@@ -1999 +2162,2 @@ impl Motor {
+@@ -1902,0 +2081,5 @@ impl Motor {
++    /// Há um ffmpeg para o motor abrir vídeos?
++    pub fn ve_video(&self) -> bool {
++        self.store.pasta_ffmpeg().is_some()
++    }
++
+@@ -1999 +2182,2 @@ impl Motor {
 -        im.tamanho = total;
 +        // a visão é contada à parte, pelo próprio arquivo
 +        im.tamanho = f.tamanho;
-@@ -2219,0 +2384,3 @@ impl Motor {
+@@ -2219,0 +2404,3 @@ impl Motor {
 +            if me.candidates().iter().any(|c| c.disponivel && c.variante != VARIANTE_PROPRIA && me.engine_exe(&c.variante).is_some()) {
 +                me.store.remove_other_versions(&m.llama_cpp.versao);
 +            }

@@ -80,6 +80,7 @@ export function modelEntry(raw: {
   ignis?: {
     nome?: string;
     visao?: boolean;
+    video?: boolean;
     tipo?: string;
     embeddings?: boolean;
     carregado?: boolean;
@@ -135,8 +136,8 @@ export function modelEntry(raw: {
       processing: "local",
       billing: "free",
       price_micros: 0,
-      capabilities: [kind, ...(meta?.visao ? ["vision"] : [])],
-      input_formats: meta?.visao ? ["text", "image"] : io[kind][0],
+      capabilities: [kind, ...(meta?.visao ? ["vision"] : []), ...(meta?.video ? ["video"] : [])],
+      input_formats: meta?.visao ? ["text", "image", ...(meta.video ? ["video"] : [])] : io[kind][0],
       output_formats: io[kind][1],
       endpoints: paths[kind],
       state: meta?.readiness === null ? "pending" : meta?.carregado ? "loaded" : "available",
@@ -168,6 +169,7 @@ type Item = {
   existe?: boolean;
   carregado?: boolean;
   visao?: boolean;
+  video?: boolean;
   memoria_placa_mb?: number;
   memoria_ram_mb?: number;
   velocidades?: { variante: string; geracao_tps: number }[];
@@ -264,7 +266,8 @@ export async function publicationInventory(
     if (!id || !visible(id) || id.trim() !== id || ["default", "padrao"].includes(id)) continue;
     const raw = catalog.get(id),
       m = inspected.get(id);
-    const entry = raw && modelEntry(m?.visao ? { ...raw, ignis: { ...raw.ignis, visao: true } } : raw);
+    const entry =
+      raw && modelEntry(m?.visao ? { ...raw, ignis: { ...raw.ignis, visao: true, video: !!m.video } } : raw);
     const memoryMiB = config.memoryMiB?.(id) ?? Math.max(m?.memoria_placa_mb ?? 0, m?.memoria_ram_mb ?? 0);
     const limit = config.jobs?.device("ignis").status.limitMiB;
     const reason =

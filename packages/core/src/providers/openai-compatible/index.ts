@@ -9,7 +9,7 @@ import type {
   RealModel,
 } from "../../contracts/index.js";
 import type { FetchLike } from "../shared/http.js";
-import { toOpenAIChatBody } from "../shared/openai-wire.js";
+import { type ToWireOptions, toOpenAIChatBody } from "../shared/openai-wire.js";
 import type { ResponseObserver } from "../shared/openai-wire-adapter.js";
 import { parseSse } from "../shared/sse.js";
 import { readOpenAIQuota, readRetryAfter } from "./quota.js";
@@ -162,9 +162,9 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     }
   }
 
-  protected requestBody(req: NormalizedChatRequest): Record<string, unknown> {
+  protected requestBody(req: NormalizedChatRequest, options?: ToWireOptions): Record<string, unknown> {
     // Some compatible providers reject stream_options (including include_usage).
-    return { ...toOpenAIChatBody(req), stream: true };
+    return { ...toOpenAIChatBody(req, options), stream: true };
   }
 
   async *chat(

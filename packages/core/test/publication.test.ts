@@ -194,6 +194,7 @@ it("shares inventory across clients, excludes unavailable models and omits paths
         id: "local/q",
         arquivo: "private/q.gguf",
         visao: true,
+        video: true,
         velocidades: [{ variante: "cpu", geracao_tps: 10 }],
       },
       { id: "missing", existe: false },
@@ -229,7 +230,8 @@ it("shares inventory across clients, excludes unavailable models and omits paths
   expect(entries.map((m) => m.id)).toEqual(["local/q", "voice"]);
   expect(entries[0]?.openmesh).toMatchObject({
     backend: "cpu",
-    capabilities: ["chat", "vision"],
+    capabilities: ["chat", "vision", "video"],
+    input_formats: ["text", "image", "video"],
     profiles: [{ backend: "cpu", generation_tps: 10 }],
     quality: { kv_cache: "q8" },
   });

@@ -964,7 +964,7 @@
       },
       "ChatRequest": {
         "type": "object",
-        "description": "Models of this computer also accept chat_template_kwargs, dry_allowed_length, dry_base, dry_multiplier, dry_penalty_last_n, logit_bias, min_p, repeat_last_n, repeat_penalty, top_k, typical_p, xtc_probability and xtc_threshold. Mesh models ignore them. An answer that reaches max_tokens in the middle of a tool call ends with finish_reason length and carries no tool call: ask again with a higher max_tokens.",
+        "description": "Models of this computer also accept chat_template_kwargs, dry_allowed_length, dry_base, dry_multiplier, dry_penalty_last_n, logit_bias, min_p, repeat_last_n, repeat_penalty, top_k, typical_p, xtc_probability and xtc_threshold. Mesh models ignore them. An answer that reaches max_tokens in the middle of a tool call ends with finish_reason length and carries no tool call: ask again with a higher max_tokens. Local models whose input_formats include video take {type: input_video, input_video: {data: base64}} parts.",
         "properties": {
           "model": {
             "type": "string",

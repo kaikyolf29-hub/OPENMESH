@@ -16,6 +16,7 @@ const contentPart = z.union([
     type: z.literal("input_audio"),
     input_audio: z.object({ data: z.string(), format: z.enum(["wav", "mp3"]) }),
   }),
+  z.object({ type: z.literal("input_video"), input_video: z.object({ data: z.string() }) }),
   // https://developers.openai.com/api/docs/guides/file-inputs
   z.object({
     type: z.literal("file"),
