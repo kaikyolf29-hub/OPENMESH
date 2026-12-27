@@ -87,3 +87,41 @@ export function paidSession(event: StripeEvent): { id: string; userId: string } 
   if (!paid || typeof session.id !== "string" || typeof session.client_reference_id !== "string") return;
   return { id: session.id, userId: session.client_reference_id };
 }
+
+/**
+ * The PaymentIntent whose Pro license should be taken back: a full refund, or a dispute the
+ * seller lost. A partial refund (a discount after the fact) keeps the license, and an open
+ * dispute waits for its outcome, since the seller can still win it.
+ * Events: https://docs.stripe.com/api/events/types (checked 2026-12-12)
+ */
+export function reversedPayment(event: StripeEvent): string | undefined {
+  const object = event.data.object;
+  const reversed =
+    (event.type === "charge.refunded" && object.refunded === true) ||
+    (event.type === "charge.dispute.closed" && object.status === "lost");
+  const paymentIntent = object.payment_intent;
+  if (!reversed || typeof paymentIntent !== "string" || !paymentIntent.startsWith("pi_")) return;
+  return paymentIntent;
+}
+
+/**
+ * The Checkout Session that a PaymentIntent paid, or undefined when no session did (a sale of
+ * another product on the same Stripe account). Throws when Stripe can't answer, so the webhook
+ * fails and Stripe delivers the event again later.
+ * https://docs.stripe.com/api/checkout/sessions/list (checked 2026-12-12)
+ */
+export async function checkoutSessionFor(input: {
+  secretKey: string;
+  paymentIntent: string;
+  fetch?: typeof fetch;
+}): Promise<string | undefined> {
+  const query = new URLSearchParams({ payment_intent: input.paymentIntent, limit: "1" });
+  const response = await (input.fetch ?? fetch)(`https://api.stripe.com/v1/checkout/sessions?${query}`, {
+    headers: { authorization: `Bearer ${input.secretKey}` },
+  });
+  const data = (await response.json().catch(() => ({}))) as { data?: { id?: unknown }[] };
+  if (!response.ok || !Array.isArray(data.data))
+    throw new Error(`Stripe session lookup failed: ${response.status}`);
+  const id = data.data[0]?.id;
+  return typeof id === "string" ? id : undefined;
+}

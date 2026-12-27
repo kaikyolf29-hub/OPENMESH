@@ -7,7 +7,13 @@ import { D1LicenseService } from "./cloud-licenses.js";
 import type { D1Database } from "./d1.js";
 import { localeOf, resetEmail, sendEmail, unseal } from "./email.js";
 import { licenseRoutes } from "./license-routes.js";
-import { createCheckout, paidSession, verifyStripeEvent } from "./stripe.js";
+import {
+  checkoutSessionFor,
+  createCheckout,
+  paidSession,
+  reversedPayment,
+  verifyStripeEvent,
+} from "./stripe.js";
 
 /** Bindings and secrets of the Cloudflare Worker (apps/server/wrangler.jsonc). */
 export interface CloudEnv {
@@ -206,6 +212,17 @@ export function createCloudApp(options: { fetch?: typeof fetch; now?: () => numb
         plan: "pro",
         source: "stripe",
       });
+    }
+    const paymentIntent = reversedPayment(event);
+    if (paymentIntent && c.env.STRIPE_SECRET_KEY) {
+      const sessionId = await checkoutSessionFor({
+        secretKey: c.env.STRIPE_SECRET_KEY,
+        paymentIntent,
+        ...(options.fetch && { fetch: options.fetch }),
+      });
+      // Only OpenMesh's own Checkout Sessions have a license: a refund of another product on the
+      // same Stripe account finds none and changes nothing.
+      if (sessionId) await licensesFor(c.env).revoke(`lic_${sessionId}`);
     }
     return c.json({ received: true });
   });
