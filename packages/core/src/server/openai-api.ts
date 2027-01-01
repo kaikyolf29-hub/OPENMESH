@@ -59,7 +59,7 @@ const PASS_THROUGH = [
 /**
  * Extra settings of the local engine. Cloud providers answer 400 to fields they do not know, so
  * these only go to a model of this computer.
- * https://github.com/ggml-org/llama.cpp/blob/b13435/tools/server/README.md
+ * https://github.com/ggml-org/llama.cpp/blob/b13895/tools/server/README.md
  */
 const LOCAL_PASS_THROUGH = [
   "chat_template_kwargs",

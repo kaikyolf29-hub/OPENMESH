@@ -1,21 +1,25 @@
-Speed fixes for AMD Polaris cards (RX 400 and RX 500) on Windows, for llama.cpp b13435 (MIT).
+Speed fixes for AMD Polaris cards (RX 400 and RX 500) on Windows, for llama.cpp b13895 (MIT).
 They change when and where the work runs, not what is computed.
 
 1. Lightning indexer: without fp16 its shared memory passed the 32 KiB limit of these cards, so 10 of
    the 40 layers of Qwen4 35B-A3B went to the processor and back for every token.
 2. Small uploads go inside the command buffer, the fence goes with the last submission, and small
    graphs are not split near their end: every submission and every wait is slow on Windows.
-3. MoE cache: with experts larger than the RAM, small batches read them through the page cache in whole
-   pieces. Large batches keep reading with direct I/O.
+3. MoE cache: with experts larger than the RAM and no copy of them in RAM, small batches read them through
+   the page cache in whole pieces. Large batches keep reading with direct I/O.
+4. Experts are multiplied 4 rows at a time on GCN, like https://github.com/ggml-org/llama.cpp/pull/35952.
+5. The matrix loops go up to the real number of rows again: since
+   https://github.com/ggml-org/llama.cpp/pull/35859 they always unroll to the maximum, which takes registers
+   that GCN needs to run more work at once.
 
 Item 2 follows https://github.com/hp6590728-beep/polaris-8gb-moe (MIT, Copyright (c) 2026
 Ember contributors, formerly polaris-8gb-moe).
 
 diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
-index 494a125..76bd2b7 100644
+index f7e4de61f..e2b8453d0 100644
 --- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
 +++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
-@@ -161,7 +161,7 @@ bool ggml_vk_lightning_indexer_k_type_supported(ggml_type type) {
+@@ -187,7 +187,7 @@ bool ggml_vk_lightning_indexer_k_type_supported(ggml_type type) {
  // needs to stay aligned with the shared arrays in lightning_indexer.comp
  static bool ggml_vk_lightning_indexer_shmem_support(const vk_device& device) {
      const uint32_t head_size = 128;
@@ -24,7 +28,60 @@ index 494a125..76bd2b7 100644
      const uint32_t BT = 8;
      // FLOAT_TYPE is float16_t in the FLOAT16 variant and float otherwise
      const uint32_t float_type_size = device->fp16 ? sizeof(ggml_fp16_t) : sizeof(float);
-@@ -13050,8 +13050,8 @@ void ggml_vk_lightning_indexer(ggml_backend_vk_context * ctx, vk_context& subctx
+@@ -2428,11 +2428,13 @@ struct vk_moe_vec_config {
+     uint32_t rows, nsg;
+ };
+ 
+-static vk_moe_vec_config ggml_vk_moe_vec_config(uint32_t sum_slots) {
++static vk_moe_vec_config ggml_vk_moe_vec_config(const vk_device & device, uint32_t sum_slots) {
++    // GCN is faster with more rows per subgroup, which share the loads of the input row.
++    const bool gcn = device->architecture == vk_device_architecture::AMD_GCN;
+     if (sum_slots > 0) {
+-        return { 2, sum_slots };
++        return { gcn ? 4u : 2u, sum_slots };
+     }
+-    return { 1, 8 };
++    return { gcn ? 4u : 1u, 8 };
+ }
+ 
+ // gate+up for a dense FFN (the shared expert) has too few rows to fill the GPU with one subgroup per row, so 4 subgroups split K, like the regular mat-vec's workgroup.
+@@ -5417,7 +5419,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+         const char * data = nullptr;
+         GGML_ASSERT(ggml_vk_moe_vec_shader(device, type, key.b_type, key.d_type, len, data));
+         const uint32_t sg = device->subgroup_size;
+-        const vk_moe_vec_config c = ggml_vk_moe_vec_config(key.sum_slots);
++        const vk_moe_vec_config c = ggml_vk_moe_vec_config(device, key.sum_slots);
+         const std::string name = std::string("mul_mat_vec_moe_") + ggml_type_name(type) +
+                                  (key.b_type == GGML_TYPE_F32 && key.d_type == GGML_TYPE_F32 ? "" : std::string("_") + ggml_type_name(key.b_type) + "_" + ggml_type_name(key.d_type)) +
+                                  "_k" + std::to_string(key.K) +
+@@ -10715,7 +10717,7 @@ static bool ggml_vk_moe_vec_supported(const ggml_backend_vk_context * ctx, const
+ // Whether the dispatch of a kernel with M rows per expert and n_used expert slots fits the device's limits on the workgroup
+ // size and count, sized as ggml_vk_moe_gate_up and ggml_vk_moe_down_sum size it.
+ static bool ggml_vk_moe_dispatch_fits(const vk_device & device, uint32_t sum_slots, uint64_t M, uint64_t n_used, uint32_t ksplit) {
+-    const vk_moe_vec_config c = ggml_vk_moe_vec_config(sum_slots);
++    const vk_moe_vec_config c = ggml_vk_moe_vec_config(device, sum_slots);
+     const uint64_t size = (uint64_t)device->subgroup_size * c.nsg;
+     // gate+up has KSPLIT subgroups for every ROWS gate rows of an expert, and KSPLIT for the up rows. The sum has a workgroup for
+     // every ROWS rows.
+@@ -11021,7 +11023,7 @@ static void ggml_vk_moe_down_sum(ggml_backend_vk_context * ctx, vk_context & sub
+     const ggml_tensor * weight_scale = ggml_vk_moe_vec_scale(mm, pc.scale_stride, pc.scale_row);
+ 
+     const vk_moe_vec_key key = { a->type, b->type, dst->type, (uint32_t)a->ne[0], pc.nei0, -1, add_id != nullptr, 1 };
+-    const vk_moe_vec_config c = ggml_vk_moe_vec_config(key.sum_slots);
++    const vk_moe_vec_config c = ggml_vk_moe_vec_config(ctx->device, key.sum_slots);
+     GGML_ASSERT(pc.M % c.rows == 0);
+     const vk_subbuffer b_buf = ggml_vk_tensor_subbuffer(ctx, b);
+     const vk_subbuffer a_buf = ggml_vk_moe_subbuffer(ctx, a, pc.a_offset0, b_buf);
+@@ -11070,7 +11072,7 @@ static void ggml_vk_moe_gate_up(ggml_backend_vk_context * ctx, vk_context & subc
+ 
+     const vk_moe_vec_key key = { a->type, b->type, dst->type, (uint32_t)a->ne[0], 0, (int32_t)ggml_get_glu_op(dst), bias_g != nullptr,
+                                  ggml_vk_moe_gate_up_ksplit(ids == nullptr) };
+-    const vk_moe_vec_config c = ggml_vk_moe_vec_config(key.sum_slots);
++    const vk_moe_vec_config c = ggml_vk_moe_vec_config(ctx->device, key.sum_slots);
+     GGML_ASSERT(pc.M % c.rows == 0);
+     // KSPLIT subgroups for every ROWS gate rows of an expert, and KSPLIT for the up rows.
+     const uint32_t n_subgroups = 2 * key.ksplit * pc.nei0 * pc.M / c.rows;
+@@ -14553,8 +14555,8 @@ void ggml_vk_lightning_indexer(ggml_backend_vk_context * ctx, vk_context& subctx
      const uint32_t n_streams = q->ne[3];
      const uint32_t n_masks   = m->ne[3];
  
@@ -35,7 +92,7 @@ index 494a125..76bd2b7 100644
      const uint32_t n_tiles_t  = CEIL_DIV(n_tokens, 8);
  
      // q, w and dst are f32 and m is f16, so their strides are passed in elements;
-@@ -16309,6 +16309,14 @@ static void ggml_backend_vk_set_tensor_2d_async(ggml_backend_t backend, ggml_ten
+@@ -17767,6 +17769,14 @@ static void ggml_backend_vk_set_tensor_2d_async(ggml_backend_t backend, ggml_ten
  
      bool ret = ggml_vk_buffer_write_2d_async(cpy_ctx, buf, dst_offset, data, stride_data, stride_tensor, size, n_copies);
  
@@ -50,15 +107,15 @@ index 494a125..76bd2b7 100644
      if (!ret) {
          const size_t staging_size = size * n_copies;
          ggml_vk_ensure_sync_staging_buffer(ctx, staging_size);
-@@ -16489,6 +16497,7 @@ void ggml_vk_synchronize(ggml_backend_vk_context * ctx) {
+@@ -17948,6 +17958,7 @@ void ggml_vk_synchronize(ggml_backend_vk_context * ctx) {
  
      vk_context compute_ctx;
      vk_command_buffer* cmd_buf = nullptr;
 +    bool fence_submitted = false;
      if (do_transfer) {
-         compute_ctx = ctx->compute_ctx.lock();
+         compute_ctx = ggml_vk_get_compute_ctx(ctx);
          if (compute_ctx->s) {
-@@ -16506,7 +16515,9 @@ void ggml_vk_synchronize(ggml_backend_vk_context * ctx) {
+@@ -17965,7 +17976,9 @@ void ggml_vk_synchronize(ggml_backend_vk_context * ctx) {
              VK_CHECK(ctx->device->device.waitForFences({ ctx->fence }, true, UINT64_MAX), "synchronize waitForFences", ctx->device);
              ctx->device->device.resetFences({ ctx->fence });
          } else {
@@ -69,7 +126,7 @@ index 494a125..76bd2b7 100644
          }
          ctx->submit_pending = true;
      }
-@@ -16514,6 +16525,8 @@ void ggml_vk_synchronize(ggml_backend_vk_context * ctx) {
+@@ -17973,6 +17986,8 @@ void ggml_vk_synchronize(ggml_backend_vk_context * ctx) {
      if (ctx->submit_pending) {
          if (ctx->device->serialize_submissions) {
              ctx->submit_pending = false;
@@ -78,7 +135,7 @@ index 494a125..76bd2b7 100644
          } else if (ctx->device->async_use_transfer_queue && ctx->transfer_semaphore_last_submitted < ctx->transfer_semaphore.value) {
              vk::TimelineSemaphoreSubmitInfo tl_info{
                  1, &ctx->transfer_semaphore.value,
-@@ -17837,7 +17850,7 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
+@@ -19145,7 +19160,7 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
          bool submit = (submitted_nodes >= ctx->device->max_nodes_per_submit) ||
                        (flops_per_submit != 0 && batch_flops >= flops_per_submit) ||
                        (i + ctx->num_additional_fused_ops >= last_node) ||
@@ -88,7 +145,7 @@ index 494a125..76bd2b7 100644
          bool enqueued = ggml_vk_build_graph(ctx, cgraph, i, cgraph->nodes[submit_node_idx], submit_node_idx, i + ctx->num_additional_fused_ops >= last_node, almost_ready, submit);
  
 diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/lightning_indexer.comp b/ggml/src/ggml-vulkan/vulkan-shaders/lightning_indexer.comp
-index df9536e..f780323 100644
+index df9536eac..f78032392 100644
 --- a/ggml/src/ggml-vulkan/vulkan-shaders/lightning_indexer.comp
 +++ b/ggml/src/ggml-vulkan/vulkan-shaders/lightning_indexer.comp
 @@ -21,7 +21,11 @@ layout(constant_id = 1) const uint FaBlockBytesK = 4;
@@ -103,17 +160,265 @@ index df9536e..f780323 100644
  #define BT        8
  #define TS        (WG_SIZE / BK)
  #define TPI       (BT / TS)
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec.comp
+index 53110429e..407b8606b 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec.comp
+@@ -50,7 +50,7 @@ void iter(inout FLOAT_TYPE temp[NUM_COLS][NUM_ROWS], const uint first_row, const
+     const uint iqs = (col%QUANT_K)/QUANT_R; // quant index
+     const uint iybs = col - col%QUANT_K; // y block start index
+     uint ibi = first_row*p.ncols;
+-    [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++    [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+         const uint ib = (ibi + col)/QUANT_K; // block index
+         ibi += n + 1 < num_rows ? p.ncols : 0;
+         vec4 v = dequantize4(ib, iqs, a_offset);
+@@ -91,7 +91,7 @@ void iter(inout FLOAT_TYPE temp[NUM_COLS][NUM_ROWS], const uint first_row, const
+ 
+         const vec4 b = load_b(j, iybs, iqs, lastiter, OOB_y, OOB_z, OOB_w);
+         uint ibi = first_row*p.ncols;
+-        [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++        [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+             const uint ib = (ibi + col)/QUANT_K; // block index
+             ibi += n + 1 < num_rows ? p.ncols : 0;
+ 
+@@ -128,7 +128,7 @@ void iter_aligned_nonquant(inout FLOAT_TYPE temp[NUM_COLS][NUM_ROWS], const uint
+         const vec4 b = load_b_vec4((j*p.batch_stride_b + b_offset + iybs + iqs) / 4);
+ 
+         uint ibi = first_row*p.ncols;
+-        [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++        [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+             const uint ib = (ibi + col)/QUANT_K; // block index
+             ibi += n + 1 < num_rows ? p.ncols : 0;
+ 
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_base.glsl b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_base.glsl
+index dbe24336e..ce0b5e071 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_base.glsl
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_base.glsl
+@@ -135,7 +135,7 @@ bool result_in_range(const uint e) {
+ }
+ 
+ #ifndef ROW_COUNT
+-#define ROW_COUNT NUM_ROWS
++#define ROW_COUNT num_rows // not NUM_ROWS: unrolling the last rows takes registers that AMD GCN needs for more waves
+ #endif
+ 
+ #ifdef USE_SUBGROUP_ADD_NO_SHMEM
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq1_m.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq1_m.comp
+index 24db485d4..7f9c8c92f 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq1_m.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq1_m.comp
+@@ -20,7 +20,7 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint ib32,
+     const uint sc_shift = 6 * (ib32 & 1);
+ 
+     // Loop over rows in the superblock
+-    [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++    [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+         // Load per-block scales and shift for quantization
+         const uint16_t[4] scales = data_a[ibi].scales;
+         const u16vec4 s = u16vec4(scales[0], scales[1], scales[2], scales[3]) >> 12;
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq1_s.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq1_s.comp
+index 72de927b0..0cfa56ad7 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq1_s.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq1_s.comp
+@@ -19,7 +19,7 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint ib32,
+             // index for data_a
+             uint ibi = a_offset + first_row * num_blocks_per_row + i;
+ 
+-            [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++            [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+                 const float d = float(data_a[ibi].d);
+                 const uint qh = data_a[ibi].qh[ib32];
+ 
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_s.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_s.comp
+index 5f619fe51..eccb876b1 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_s.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_s.comp
+@@ -13,7 +13,7 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint itid,
+     const uint ib32 = itid / 2; // 0..7
+ 
+     uint ibi = a_offset + first_row * num_blocks_per_row + i;
+-    [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++    [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+         const float d = float(data_a[ibi].d);
+         const uint scale = (uint(data_a[ibi].scales[ib32]) >> nibble_shift) & 0xF;
+         const float db = d * (0.5 + scale) * 0.25;
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_xs.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_xs.comp
+index 2359d5e65..29355437f 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_xs.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_xs.comp
+@@ -14,7 +14,7 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint itid,
+     uint ibi = a_offset + first_row * num_blocks_per_row + i;
+     // Precompute db multiplication factors
+     float db_vals[NUM_ROWS];
+-    [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++    [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+         const float d = float(data_a[ibi].d);
+         const uint scale_raw = data_a[ibi].scales[ib32];
+         const uint scale = (scale_raw >> nibble_shift) & 0xF;
+@@ -23,7 +23,7 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint itid,
+         ibi += n + 1 < num_rows ? num_blocks_per_row : 0;
+     }
+     ibi = a_offset + first_row * num_blocks_per_row + i;
+-    [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++    [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+         // Preload grid and sign data for all l values
+         vec4 grid0_vals[2], grid1_vals[2];
+         uint sign_vals[2], sign7_vals[2];
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_xxs.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_xxs.comp
+index e7301e8fb..5362ba8b2 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_xxs.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq2_xxs.comp
+@@ -12,7 +12,7 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint itid,
+     const uint ib32 = itid / 2; // 0..7
+ 
+     uint ibi = a_offset + first_row * num_blocks_per_row + i;
+-    [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++    [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+         const float d = float(data_a[ibi].d);
+         const uint signscale = pack32(u16vec2(
+             data_a_packed16[ibi].qs[4 * ib32 + 2],
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq3_s.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq3_s.comp
+index a3b24ce0e..aab606489 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq3_s.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq3_s.comp
+@@ -18,7 +18,7 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint itid,
+     const uint y_idx = i * QUANT_K + 32 * ib32;
+ 
+     uint ibi = a_offset + first_row * num_blocks_per_row + i;
+-    [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++    [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+         const float d = float(data_a[ibi].d);
+         const uint scale = (uint(data_a[ibi].scales[ib32/2]) >> (4 * (ib32 & 1))) & 0xF;
+         const float dscale = d * (1 + 2 * scale);
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq3_xxs.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq3_xxs.comp
+index 51c0377ec..2594225e9 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq3_xxs.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq3_xxs.comp
+@@ -12,7 +12,7 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint itid,
+     const uint ib32 = itid / 2; // 0..7
+ 
+     uint ibi = a_offset + first_row * num_blocks_per_row + i;
+-    [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++    [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+         const float d = float(data_a[ibi].d);
+         const uint signscale = pack32(u16vec2(
+             data_a_packed16[ibi].qs[QUANT_K / 8 + 2 * ib32],
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq4_xs.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq4_xs.comp
+index beae1fe9f..379a9ddd2 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq4_xs.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_iq4_xs.comp
+@@ -15,7 +15,7 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint ib32,
+     const uint y_idx = i * QUANT_K + 32 * ib32;
+ 
+     uint ibi = a_offset + first_row * num_blocks_per_row + i;
+-    [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++    [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+         const float d = float(data_a[ibi].d);
+         const uint sl = (uint(data_a[ibi].scales_l[ib32/2]) >> (4 * (ib32 & 1))) & 0xF;
+         const uint sh = (data_a[ibi].scales_h >> (2 * ib32)) & 3;
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe.comp
+index fd689e8a6..4a92a62ff 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe.comp
+@@ -28,7 +28,7 @@ layout(constant_id = 5) const bool BIAS = false;
+ layout(constant_id = 6) const bool DOWN_SUM = false;
+ layout(constant_id = 7) const uint OP = 0;           // the GLU op (ggml_glu_op)
+ layout(constant_id = 8) const uint KSPLIT = 1;       // gate+up: subgroups that split K for the same rows
+-const uint MAX_ROWS = 2;                             // the most ROWS (see ggml_vk_moe_vec_config)
++const uint MAX_ROWS = 4;                             // the most ROWS (see ggml_vk_moe_vec_config)
+ const uint ROW_LANES = SG * KSPLIT;                  // the lanes that work on the same rows
+ 
+ #include "unary_ops.glsl"
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q2_k.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q2_k.comp
+index 45c8ccb33..8d0914f15 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q2_k.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q2_k.comp
+@@ -14,7 +14,7 @@ uint csel = 0;
+ void calc_superblock(const uint a_offset, const uint b_offset, const uint itid, const uint v_im, const uint ix, const uint q_offset, const uint y_offset, const uint i, const uint num_blocks_per_row, const uint first_row, const uint num_rows, const uint row_stride, const bool all_threads, const uint col0) {
+     const uint y_idx = i * QUANT_K + y_offset;
+ 
+-    [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++    [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+         const uint ib0 = a_offset + (first_row + min(n, num_rows - 1)*row_stride)*num_blocks_per_row;
+         csel ^= 1;
+ 
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q3_k.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q3_k.comp
+index 221e0259e..d1256af5c 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q3_k.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q3_k.comp
+@@ -13,7 +13,7 @@ uint csel = 0;
+ void calc_superblock(const uint a_offset, const uint b_offset, const uint ix, const uint itid8, const uint v_im, const uint v_im4, const uint v_in, const uint32_t hm_m[4], const uint q_offset, const uint y_offset, const uint s_shift, const uint i, const uint num_blocks_per_row, const uint first_row, const uint num_rows, const uint row_stride, const bool all_threads, const uint col0) {
+     const uint y_idx = i * QUANT_K + y_offset;
+ 
+-    [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++    [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+         const uint ib0 = a_offset + (first_row + min(n, num_rows - 1)*row_stride)*num_blocks_per_row;
+         csel ^= 1;
+ 
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q4_k.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q4_k.comp
+index 1e0240b49..69451afb0 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q4_k.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q4_k.comp
+@@ -12,7 +12,7 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint v_im,
+     const uint y1_idx = i * QUANT_K + y_offset;
+     const uint y2_idx = y1_idx + 128;
+ 
+-    [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++    [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+         const uint ib0 = a_offset + (first_row + min(n, num_rows - 1)*row_stride)*num_blocks_per_row;
+         const FLOAT_TYPEV2 dm = FLOAT_TYPEV2(data_a[ib0 + i].dm);
+ 
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q5_k.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q5_k.comp
+index ad67bfae3..6b26c0cbb 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q5_k.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q5_k.comp
+@@ -12,7 +12,7 @@ void calc_superblock(const uint a_offset, const uint b_offset, const uint v_im,
+     const uint y1_idx = i * QUANT_K + y_offset;
+     const uint y2_idx = y1_idx + 128;
+ 
+-    [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++    [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+         const uint ib0 = a_offset + (first_row + min(n, num_rows - 1)*row_stride)*num_blocks_per_row;
+         const FLOAT_TYPEV2 dm = FLOAT_TYPEV2(data_a[ib0 + i].dm);
+ 
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q6_k.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q6_k.comp
+index ddabacb25..51a7837c2 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q6_k.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_q6_k.comp
+@@ -14,7 +14,7 @@ uint csel = 0;
+ void calc_superblock(const uint a_offset, const uint b_offset, const uint itid, const uint ix, const uint ql_offset, const uint qh_offset, const uint s_offset, const uint y_offset, const uint i, const uint num_blocks_per_row, const uint first_row, const uint num_rows, const uint row_stride, const bool all_threads, const uint col0) {
+     const uint y_idx = i * QUANT_K + y_offset;
+ 
+-    [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++    [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+         const uint ib0 = a_offset + (first_row + min(n, num_rows - 1)*row_stride)*num_blocks_per_row;
+         csel ^= 1;
+ 
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_tq2_0.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_tq2_0.comp
+index 237411be9..9ac55047d 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_tq2_0.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_tq2_0.comp
+@@ -13,7 +13,7 @@ FLOAT_TYPE temp[NUM_COLS][NUM_ROWS];
+ void calc_superblock(const uint a_offset, const uint b_offset, const uint v_im, const uint q_offset, const uint y_offset, const uint i, const uint num_blocks_per_row, const uint first_row, const uint num_rows, const uint col0) {
+     const uint y_idx = i * QUANT_K + y_offset;
+ 
+-    [[unroll]] for (uint n = 0; n < NUM_ROWS; ++n) {
++    [[unroll]] for (uint n = 0; n < num_rows; ++n) {
+         const uint ib0 = a_offset + (first_row + min(n, num_rows - 1))*num_blocks_per_row;
+         if (i >= num_blocks_per_row) {
+             continue;
 diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
-index dfa0504..1899ffb 100644
+index 67099e201..163f6dcee 100644
 --- a/src/llama-moe-cache.cpp
 +++ b/src/llama-moe-cache.cpp
-@@ -2516,13 +2516,28 @@ struct llama_moe_cache::impl {
+@@ -2892,6 +2892,21 @@ struct llama_moe_cache::impl {
              }
          }
  
 +        // small batches read the missing experts through the page cache, so the RAM keeps the ones used most, and
 +        // ask for them in whole pieces: page faults alone read a few pages at a time
-+        const bool through_ram = reader && g.host;
++        const bool through_ram = reader && g.host && host_tier(g).n_host_slots == 0;
 +        if (through_ram) {
 +            llama_memory_ranges mr;
 +            for (const ggml_tensor * w : l.experts) {
@@ -128,12 +433,13 @@ index dfa0504..1899ffb 100644
 +
          // upload the missing experts, consecutive experts going to consecutive slots are uploaded together
          size_t bytes = 0;
-         for (size_t ip = 0; ip < l.experts.size(); ++ip) {
-             const ggml_tensor * w    = l.experts[ip];
-             ggml_tensor       * bank = g.banks[ip];
-             const size_t expert_size = w->nb[2];
--            const bool use_reader    = reader && !pins.has(w);
-+            const bool use_reader    = reader && !pins.has(w) && !through_ram;
-             for (size_t i = 0; i < fills.size();) {
-                 size_t n = 1;
-                 while (i + n < fills.size() && fills[i + n].expert == fills[i].expert + (int32_t) n && fills[i + n].slot == fills[i].slot + (int32_t) n) {
+         const bool use_host_cache = !fills.empty() && prepare_host_cache(pil, g, fills);
+@@ -2919,6 +2934,8 @@ struct llama_moe_cache::impl {
+                 llama_moe_cache_for_each_fill_run(fills, [&](const moe_cache_lru::fill & fill, size_t n) {
+                     if (!g.host) {
+                         read_upload(w, (size_t) fill.expert*expert_size, bank, (size_t) fill.slot*expert_size, n*expert_size);
++                    } else if (through_ram) {
++                        ggml_backend_tensor_set_async(backend, bank, (const uint8_t *) w->data + fill.expert*expert_size, (size_t) fill.slot*expert_size, n*expert_size);
+                     } else {
+                         upload_model(backend, w, (size_t) fill.expert*expert_size, bank, (size_t) fill.slot*expert_size, n*expert_size, nullptr);
+                     }

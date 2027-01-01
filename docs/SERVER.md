@@ -1,4 +1,4 @@
-# OpenMesh Server 0.4.4
+# OpenMesh Server 0.4.5
 
 O computador que hospeda o OpenMesh mantém os modelos, o Ignis e as credenciais dos executores. O cliente guarda a URL e uma chave por conexão. Comece com um perfil local vazio. Desktop e servidor compartilham a API de publicação, com perfis independentes. Para executar os dois na mesma máquina escolha portas diferentes.
 
@@ -123,7 +123,7 @@ Referências de implementação em [ComfyUI](https://docs.comfy.org/development/
 
 ## Prontidão local, ferramentas e recuperação em 0.3.2
 
-O OpenMesh compila o Ignis fixado com o patch de prontidão em `apps/desktop/scripts/ignis-runtime.patch`. O motor de distribuição é o llama.cpp b13435 desde a 0.4.2: o b12271 encerra o processo no Vulkan quando os especialistas são divididos. Quem atualiza baixa o motor novo na primeira abertura, e o antigo só é apagado depois que o novo funciona. A montagem usa uma pasta diferente por revisão e hash do patch. O diretório do motor deve manter juntos os binários da mesma distribuição.
+O OpenMesh compila o Ignis fixado com o patch de prontidão em `apps/desktop/scripts/ignis-runtime.patch`. O motor de distribuição é o llama.cpp b13895 desde a 0.4.5. No Linux com ROCm continua o b13435, porque o llama.cpp parou de publicar esse pacote. Quem atualiza baixa o motor novo na primeira abertura, e o antigo só é apagado depois que o novo funciona. A montagem usa uma pasta diferente por revisão e hash do patch. O diretório do motor deve manter juntos os binários da mesma distribuição.
 
 `server publish` define a autorização. No catálogo publicado, um GGUF ainda sem teste na instância atual tem `state=pending` e `ready=false`. Use `server load ID 4096` para pré-aquecer. O primeiro pedido de inferência também passa pelo teste. O inventário não inicia todos os modelos só porque uma chave permite usá-los.
 
