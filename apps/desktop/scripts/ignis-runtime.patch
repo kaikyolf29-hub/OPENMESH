@@ -72,16 +72,27 @@ index 6eb63d3..a6b2ea2 100644
 +        eprintln!("llama_moe_cache: 28 layers: ubatches of up to 8 tokens look up and fill the cache within the graph");
 +    }
 diff --git a/crates/fake-llama-server/tests/comum/mod.rs b/crates/fake-llama-server/tests/comum/mod.rs
-index f112de1..19194e1 100644
+index f112de1..7e2ff0a 100644
 --- a/crates/fake-llama-server/tests/comum/mod.rs
 +++ b/crates/fake-llama-server/tests/comum/mod.rs
 @@ -54,0 +55 @@ fn variante(id: &str, backend: Backend) -> Variant {
 +        url_base: None,
-@@ -138 +139,3 @@ pub fn ambiente_com(op: Opcoes, pastas_locais: Option<PastasLocais>) -> Ambiente
+@@ -96,0 +98,2 @@ pub struct Opcoes {
++    /// Chip da placa simulada (gfx803 = RX 580).
++    pub gfx: &'static str,
+@@ -108,0 +112 @@ impl Default for Opcoes {
++            gfx: "gfx1032",
+@@ -138 +142,3 @@ pub fn ambiente_com(op: Opcoes, pastas_locais: Option<PastasLocais>) -> Ambiente
 -        store.install_from_files(&manifest, v, Path::new(FAKE), &[("fake.json", serde_json::to_vec(&c).unwrap().as_slice())]).unwrap();
 +        let extras = [("fake.json", serde_json::to_vec(&c).unwrap()), ("libggml-fake.so", b"fake".to_vec())];
 +        let extras = extras.each_ref().map(|(nome, dados)| (*nome, dados.as_slice()));
 +        store.install_from_files(&manifest, v, Path::new(FAKE), &extras).unwrap();
+@@ -139,0 +146,2 @@ pub fn ambiente_com(op: Opcoes, pastas_locais: Option<PastasLocais>) -> Ambiente
++    let mut deteccao = deteccao_simulada();
++    deteccao.placas[0].alvo_gfx = Some(op.gfx.into());
+@@ -143 +151 @@ pub fn ambiente_com(op: Opcoes, pastas_locais: Option<PastasLocais>) -> Ambiente
+-            detection_override: Some(deteccao_simulada()),
++            detection_override: Some(deteccao),
 diff --git a/crates/fake-llama-server/tests/contexto.rs b/crates/fake-llama-server/tests/contexto.rs
 index 3189755..54737b4 100644
 --- a/crates/fake-llama-server/tests/contexto.rs
@@ -115,10 +126,10 @@ index 3189755..54737b4 100644
 +}
 diff --git a/crates/fake-llama-server/tests/dividido.rs b/crates/fake-llama-server/tests/dividido.rs
 new file mode 100644
-index 0000000..f462c7f
+index 0000000..33cf8c1
 --- /dev/null
 +++ b/crates/fake-llama-server/tests/dividido.rs
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,104 @@
 +//! Modo dividido na placa simulada (RX 6600, 8 GB, com RAM de sobra): qual arranjo abre, o que acontece quando ele falha
 +//! e a escolha pelo teste de velocidade.
 +
@@ -191,6 +202,22 @@ index 0000000..f462c7f
 +    assert_eq!(arranjo(&info), (false, json!(0.95)));
 +    assert_eq!(info.readiness.profile["experts"]["mtp"], false, "adiantar tokens foi mais lento");
 +    assert_eq!(m.ensure_loaded(&id).await.unwrap().base_url, info.base_url);
++    m.shutdown_all().await;
++}
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
++async fn rx_580_fica_no_preferido_sem_ganho_claro_e_nao_testa_adiantar_tokens() {
++    // prender na RAM ganharia 3%, menos que a variação das medidas; adiantar tokens derruba o driver desta placa
++    let op = vulkan(json!({"tps_com_arg": [["none", 20.6], ["draft-mtp", 60.0]]}));
++    let amb = ambiente(Opcoes { gfx: "gfx803", ..op });
++    let m = &amb.motor;
++    let id = modelo_moe(m, amb.dir.path());
++    m.run_benchmark_model(&id).unwrap();
++    esperar("teste no modo dividido", Duration::from_secs(90), || !m.medidas_do_modelo(&id).is_empty() && !m.bench_running()).await;
++    assert_eq!(m.medidas_do_modelo(&id)["sim-vulkan"], 20.0);
++    let info = m.ensure_loaded(&id).await.unwrap();
++    assert_eq!(arranjo(&info), (false, json!(0.95)));
++    assert_eq!(info.readiness.profile["experts"]["mtp"], false);
 +    m.shutdown_all().await;
 +}
 +
@@ -378,19 +405,23 @@ index d1c0351..9f4d3f1 100644
 +    }
 +
 diff --git a/crates/ignis-core/src/benchmark.rs b/crates/ignis-core/src/benchmark.rs
-index e9cb4d4..a1950c0 100644
+index e9cb4d4..1dbb033 100644
 --- a/crates/ignis-core/src/benchmark.rs
 +++ b/crates/ignis-core/src/benchmark.rs
-@@ -52 +52,16 @@ struct CompletionResp {
+@@ -52 +52,20 @@ struct CompletionResp {
 -async fn measure(client: &reqwest::Client, base: &str) -> Result<(f64, f64), String> {
 +/// Mede o modo dividido. Texto repetido daria resultados bons demais: pediria sempre os mesmos especialistas e seria fácil
 +/// de adivinhar. Por isso lê o código deste arquivo e escreve por mais tempo.
 +pub async fn medir_dividido(client: &reqwest::Client, base: &str) -> Result<(f64, f64), String> {
 +    let codigo: String = include_str!("benchmark.rs").chars().take(3500).collect();
 +    let pedido = format!("{codigo}\n```\n\nExplicação do código acima e uma versão em Python:\n");
-+    tokio::time::timeout(Duration::from_secs(300), measure(client, base, &pedido, 128))
-+        .await
-+        .unwrap_or_else(|_| Err("a medição passou de 5 minutos".into()))
++    tokio::time::timeout(Duration::from_secs(300), async {
++        // a primeira vez lê os especialistas do SSD e prejudicaria quem é medido antes; vale a segunda
++        measure(client, base, &pedido, 128).await?;
++        measure(client, base, &pedido, 128).await
++    })
++    .await
++    .unwrap_or_else(|_| Err("a medição passou de 5 minutos".into()))
 +}
 +
 +/// Tempo de uma resposta típica de um programa de código: lê uns 1000 tokens novos e escreve 300.
@@ -399,14 +430,14 @@ index e9cb4d4..a1950c0 100644
 +}
 +
 +async fn measure(client: &reqwest::Client, base: &str, pedido: &str, tokens: u32) -> Result<(f64, f64), String> {
-@@ -62,2 +77,2 @@ async fn measure(client: &reqwest::Client, base: &str) -> Result<(f64, f64), Str
+@@ -62,2 +81,2 @@ async fn measure(client: &reqwest::Client, base: &str) -> Result<(f64, f64), Str
 -            "prompt": prompt_text(),
 -            "n_predict": 48,
 +            "prompt": pedido,
 +            "n_predict": tokens,
-@@ -110,0 +126 @@ pub async fn bench_one_com(
+@@ -110,0 +130 @@ pub async fn bench_one_com(
 +        ambiente: vec![],
-@@ -130 +146 @@ pub async fn bench_one_com(
+@@ -130 +150 @@ pub async fn bench_one_com(
 -            match tokio::time::timeout(LIMITE_POR_CANDIDATO, measure(client, &server.base_url)).await {
 +            match tokio::time::timeout(LIMITE_POR_CANDIDATO, measure(client, &server.base_url, &prompt_text(), 48)).await {
 diff --git a/crates/ignis-core/src/budget.rs b/crates/ignis-core/src/budget.rs
@@ -1553,7 +1584,7 @@ index 0000000..064f6cd
 +    }
 +}
 diff --git a/crates/ignis-core/src/service.rs b/crates/ignis-core/src/service.rs
-index 81d6a21..19565be 100644
+index 81d6a21..b0956d4 100644
 --- a/crates/ignis-core/src/service.rs
 +++ b/crates/ignis-core/src/service.rs
 @@ -94,0 +95,2 @@ pub struct MedidasModelo {
@@ -1664,17 +1695,19 @@ index 81d6a21..19565be 100644
 @@ -1085 +1145 @@ impl Motor {
 -                let mut p = budget::plan_com(&shape, &rec, &budget::PedidoContexto { contexto: pedido.contexto, cache });
 +                let mut p = budget::plan_com(&shape, &rec, &budget::PedidoContexto { cache, ..pedido });
-@@ -1093,0 +1154 @@ impl Motor {
-+            let mut folga = budget::FOLGA_DIVIDIDO_MB;
-@@ -1095,2 +1156,3 @@ impl Motor {
+@@ -1093,0 +1154,3 @@ impl Motor {
++            // na Vulkan o motor não vê o que os outros programas ocupam na placa; com 512 MB, 3 de 5 aberturas numa RX 580
++            // ficaram sem memória na primeira tentativa, e com 1024 a velocidade foi a mesma
++            let mut folga = budget::FOLGA_DIVIDIDO_MB * if cand.backend == Backend::Vulkan { 2 } else { 1 };
+@@ -1095,2 +1158,3 @@ impl Motor {
 -                self.set_fase(Fase::Carregando, format!("Carregando {} no motor {}…", model.nome, cand.nome));
 -                let spec = supervisor::LaunchSpec {
 +                let abrindo = if so_este.is_some() { Fase::Testando } else { Fase::Carregando };
 +                self.set_fase(abrindo, format!("Carregando {} no motor {}…", model.nome, cand.nome));
 +                let mut spec = supervisor::LaunchSpec {
-@@ -1105,0 +1168 @@ impl Motor {
+@@ -1105,0 +1170 @@ impl Motor {
 +                    ambiente: vec![],
-@@ -1111,0 +1175,56 @@ impl Motor {
+@@ -1111,0 +1177,56 @@ impl Motor {
 +                let polaris = cfg!(windows) && cand.backend == Backend::Vulkan && principal.as_ref().is_some_and(|g| g.polaris());
 +                if polaris {
 +                    // no Windows, a fila só de cálculo destas placas gasta o dobro do tempo em cada conta
@@ -1731,7 +1764,7 @@ index 81d6a21..19565be 100644
 +                        spec.args_extras.extend(["-ub", "4096", "-b", "4096"].map(String::from));
 +                    }
 +                }
-@@ -1122 +1241,8 @@ impl Motor {
+@@ -1122 +1243,8 @@ impl Motor {
 -                    Ok(server) => {
 +                    Ok(mut server) => {
 +                        // sem a busca na placa, prender os especialistas só gasta RAM: fica anotado para não repetir a cada abertura
@@ -1741,7 +1774,7 @@ index 81d6a21..19565be 100644
 +                            self.guardar_arranjo(&model.id, &det.fingerprint(), &cand.variante, outro);
 +                            continue;
 +                        }
-@@ -1125,0 +1252,28 @@ impl Motor {
+@@ -1125,0 +1254,28 @@ impl Motor {
 +                        let key = profile.key.clone();
 +                        let readiness =
 +                            match crate::prontidao::prove(&mut server, &self.local, profile, contexto_carregado, &self.prontidao).await {
@@ -1770,21 +1803,21 @@ index 81d6a21..19565be 100644
 +                                ),
 +                            );
 +                        }
-@@ -1126,0 +1281 @@ impl Motor {
+@@ -1126,0 +1283 @@ impl Motor {
 +                            readiness,
-@@ -1139 +1294,5 @@ impl Motor {
+@@ -1139 +1296,5 @@ impl Motor {
 -                            contexto_possivel: budget::contexto_possivel(&shape, &rec, cache),
 +                            contexto_possivel: if plano.especialistas_fora {
 +                                Some(contexto_carregado)
 +                            } else {
 +                                budget::contexto_possivel(&shape, &rec, cache)
 +                            },
-@@ -1150 +1309,3 @@ impl Motor {
+@@ -1150 +1311,3 @@ impl Motor {
 -                        self.set_fase(Fase::Pronto, format!("{} pronto no motor {}", model.nome, cand.nome));
 +                        if so_este.is_none() {
 +                            self.set_fase(Fase::Pronto, format!("{} pronto no motor {}", model.nome, cand.nome));
 +                        }
-@@ -1178,0 +1340,19 @@ impl Motor {
+@@ -1178,0 +1342,19 @@ impl Motor {
 +                        // presos na RAM, os especialistas podem ser a memória que faltou
 +                        if motivo.contains("sem memória") && options.ram_fixa && trocar_arranjo(&plano) {
 +                            continue;
@@ -1804,28 +1837,28 @@ index 81d6a21..19565be 100644
 +                            self.aviso("aviso", format!("A placa ficou sem memória; tentando com contexto de {}.", plano.contexto));
 +                            continue;
 +                        }
-@@ -1179,0 +1360 @@ impl Motor {
+@@ -1179,0 +1362 @@ impl Motor {
 +                            plano.especialistas_fora = false;
-@@ -1194,0 +1376,4 @@ impl Motor {
+@@ -1194,0 +1378,4 @@ impl Motor {
 +                        if trocar_arranjo(&plano) {
 +                            self.aviso("aviso", format!("O modo dividido falhou no motor {}; tentando de outro jeito.", cand.nome));
 +                            continue;
 +                        }
-@@ -1197 +1382 @@ impl Motor {
+@@ -1197 +1384 @@ impl Motor {
 -                            self.q8_falhou.lock().unwrap().insert(cand.variante.clone());
 +                            self.q8_falhou.lock().unwrap().insert(format!("{}:{}:{pedido:?}", model.id, cand.variante));
-@@ -1212 +1397 @@ impl Motor {
+@@ -1212 +1399 @@ impl Motor {
 -                            self.fa_falhou.lock().unwrap().insert(cand.variante.clone());
 +                            self.fa_falhou.lock().unwrap().insert(format!("{}:{}:{pedido:?}", model.id, cand.variante));
-@@ -1217 +1402 @@ impl Motor {
+@@ -1217 +1404 @@ impl Motor {
 -                        self.mark_failed(&cand.variante);
 +                        self.bad_profiles.lock().unwrap().insert(profile.key);
-@@ -1228,0 +1414,4 @@ impl Motor {
+@@ -1228,0 +1416,4 @@ impl Motor {
 +        // Restore a previous selection without replaying the caller's request.
 +        if so_este.is_none() && self.settings().motor_forcado.is_some() && self.restore_profile(model_id).is_ok() {
 +            self.aviso("aviso", "Perfil anterior selecionado. Gere novamente após conferir o motor.");
 +        }
-@@ -1231,0 +1421,53 @@ impl Motor {
+@@ -1231,0 +1423,56 @@ impl Motor {
 +    fn especialistas_manual(&self, id: &str, variante: &str) -> crate::prontidao::Experts {
 +        self.experts.lock().unwrap().get(&(id.to_string(), variante.to_string())).cloned().unwrap_or_default()
 +    }
@@ -1849,8 +1882,11 @@ index 81d6a21..19565be 100644
 +    }
 +
 +    fn arranjos(&self, backend: Backend, plano: &Plano) -> Vec<crate::prontidao::Experts> {
-+        let polaris = self.detection().is_some_and(|d| d.principal().is_some_and(|g| g.polaris()));
-+        crate::prontidao::Experts::arranjos(backend, polaris, plano.cabe_na_ram)
++        crate::prontidao::Experts::arranjos(backend, self.polaris(), plano.cabe_na_ram)
++    }
++
++    fn polaris(&self) -> bool {
++        self.detection().is_some_and(|d| d.principal().is_some_and(|g| g.polaris()))
 +    }
 +
 +    fn guardar_arranjo(&self, model_id: &str, fingerprint: &str, variante: &str, arranjo: crate::prontidao::Experts) {
@@ -1879,15 +1915,15 @@ index 81d6a21..19565be 100644
 +        Ok(())
 +    }
 +
-@@ -1237 +1479 @@ impl Motor {
+@@ -1237 +1484 @@ impl Motor {
 -            return budget::PedidoContexto { contexto: Some(s.contexto_preferido.min(8192)), cache: budget::CacheKv::F16 };
 +            return budget::PedidoContexto { contexto: Some(s.contexto_preferido.min(8192)), cache: budget::CacheKv::F16, dividir: false };
-@@ -1242 +1484,3 @@ impl Motor {
+@@ -1242 +1489,3 @@ impl Motor {
 -            cache: o.cache_kv.unwrap_or(s.cache_kv),
 +            // dividido, cada MB da conversa sai do cache de especialistas: 8 bits por padrão
 +            cache: o.cache_kv.unwrap_or(if o.dividir { budget::CacheKv::Q8_0 } else { s.cache_kv }),
 +            dividir: o.dividir,
-@@ -1245,0 +1490,7 @@ impl Motor {
+@@ -1245,0 +1495,7 @@ impl Motor {
 +    /// Contexto que o modo dividido vai pedir para este modelo (None = modo desligado).
 +    pub fn contexto_dividido(&self, model: &InstalledModel) -> Option<u32> {
 +        let p = self.pedido_para(model);
@@ -1895,7 +1931,7 @@ index 81d6a21..19565be 100644
 +        p.dividir.then(|| p.contexto.unwrap_or(budget::CONTEXTO_AUTO_TETO).min(treino))
 +    }
 +
-@@ -1308,0 +1560,7 @@ impl Motor {
+@@ -1308,0 +1565,7 @@ impl Motor {
 +        let deadline = std::time::Instant::now();
 +        while self.ativos_slot[sl].load(Ordering::SeqCst) > 0 {
 +            if deadline.elapsed() > Duration::from_secs(120) {
@@ -1903,35 +1939,35 @@ index 81d6a21..19565be 100644
 +            }
 +            tokio::time::sleep(Duration::from_millis(50)).await;
 +        }
-@@ -1315 +1572,0 @@ impl Motor {
+@@ -1315 +1577,0 @@ impl Motor {
 -        drop(g);
-@@ -1316,0 +1574 @@ impl Motor {
+@@ -1316,0 +1579 @@ impl Motor {
 +        drop(g);
-@@ -1497,4 +1755 @@ impl Motor {
+@@ -1497,4 +1760 @@ impl Motor {
 -            let m = e.medidas.entry(model_id.to_string()).or_default();
 -            if m.fingerprint != fingerprint {
 -                *m = MedidasModelo { fingerprint: fingerprint.to_string(), ..Default::default() };
 -            }
 +            let m = medidas_de(&mut e, model_id, fingerprint);
-@@ -1897,0 +2153 @@ impl Motor {
+@@ -1897,0 +2158 @@ impl Motor {
 +            ..Default::default()
-@@ -1902,0 +2159,5 @@ impl Motor {
+@@ -1902,0 +2164,5 @@ impl Motor {
 +    /// Há um ffmpeg para o motor abrir vídeos?
 +    pub fn ve_video(&self) -> bool {
 +        self.store.pasta_ffmpeg().is_some()
 +    }
 +
-@@ -1999 +2260,2 @@ impl Motor {
+@@ -1999 +2265,2 @@ impl Motor {
 -        im.tamanho = total;
 +        // a visão é contada à parte, pelo próprio arquivo
 +        im.tamanho = f.tamanho;
-@@ -2219,0 +2482,3 @@ impl Motor {
+@@ -2219,0 +2487,3 @@ impl Motor {
 +            if me.candidates().iter().any(|c| c.disponivel && c.variante != VARIANTE_PROPRIA && me.engine_exe(&c.variante).is_some()) {
 +                me.store.remove_other_versions(&m.llama_cpp.versao);
 +            }
-@@ -2311,0 +2577 @@ impl Motor {
+@@ -2311,0 +2582 @@ impl Motor {
 +        let mut arranjos = HashMap::new();
-@@ -2318,0 +2585,7 @@ impl Motor {
+@@ -2318,0 +2590,7 @@ impl Motor {
 +            let dividido = budget::plan_com(&model.shape(), &rec, &self.pedido_para(&model));
 +            if dividido.especialistas_fora {
 +                let (r, arranjo) = self.testar_arranjos(&model, c, &dividido).await;
@@ -1939,10 +1975,10 @@ index 81d6a21..19565be 100644
 +                resultados.push(r);
 +                continue;
 +            }
-@@ -2340 +2613 @@ impl Motor {
+@@ -2340 +2618 @@ impl Motor {
 -                MedidasModelo { fingerprint: fp, por_motor, quando: now_unix(), teste: Some(resultados.clone()) },
 +                MedidasModelo { fingerprint: fp, por_motor, quando: now_unix(), teste: Some(resultados.clone()), arranjos },
-@@ -2359,0 +2633,59 @@ impl Motor {
+@@ -2359,0 +2638,61 @@ impl Motor {
 +    /// Abre o modelo no modo dividido como ele abre de verdade, em cada arranjo desta placa, e devolve o mais rápido.
 +    async fn testar_arranjos(
 +        self: &Arc<Self>,
@@ -1956,7 +1992,8 @@ index 81d6a21..19565be 100644
 +        let mut melhor: Option<(f64, f64, f64, crate::prontidao::Experts)> = None;
 +        let mut erro = None;
 +        let mut fila: std::collections::VecDeque<_> = self.arranjos(c.backend, plano).into();
-+        let mut falta_mtp = model.tem_mtp();
++        // numa RX 580, adiantar tokens não deu ganho e derrubou o driver da AMD durante o teste
++        let mut falta_mtp = model.tem_mtp() && !self.polaris();
 +        while let Some(e) = fila.pop_front() {
 +            self.experts.lock().unwrap().insert(chave.clone(), e.clone());
 +            let medida = match self.carregar(&model.id, Some(&c.variante)).await {
@@ -1968,8 +2005,9 @@ index 81d6a21..19565be 100644
 +            match medida {
 +                Ok((leitura, geracao)) => {
 +                    let segundos = benchmark::segundos_por_resposta(leitura, geracao);
-+                    // adiantar tokens gasta memória da placa e rende conforme o texto: só fica se ganhar com folga
-+                    let meta = melhor.as_ref().map_or(f64::MAX, |m| if e.mtp { m.0 * 0.95 } else { m.0 });
++                    // a fila começa pelo preferido, e a mesma opção variou até 12% numa RX 580: outra só fica no lugar se
++                    // ganhar com folga
++                    let meta = melhor.as_ref().map_or(f64::MAX, |m| m.0 * 0.9);
 +                    if segundos < meta {
 +                        melhor = Some((segundos, leitura, geracao, e));
 +                    }
