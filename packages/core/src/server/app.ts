@@ -12,6 +12,7 @@ import { messagesErrorBody } from "./anthropic-api.js";
 import { InspectorHub, registerInspectorRoutes } from "./inspector.js";
 import type { MediaJobs } from "./media.js";
 import { registerMessagesRoutes } from "./messages-route.js";
+import { clientOrigin, createdFile, isSameComputer, type ModelTools, toolScopes } from "./model-tools.js";
 import {
   type ChunkContext,
   chatCompletionBodySchema,
@@ -46,6 +47,8 @@ export interface AppOptions {
   statusIntervalMs?: number;
   /** Kanata 3.1 media jobs. Without it `/v1/media/jobs` answers 404. */
   media?: MediaJobs;
+  /** Lets agents call image and voice models of this computer. */
+  modelTools?: ModelTools;
 }
 
 /** Created timestamp for /v1/models entries: the OpenMesh 1.0 line-up date, fixed so lists are stable. */
@@ -84,6 +87,13 @@ export function createApp(options: AppOptions): Hono {
     return c.json(errorBody("server.error.notFound", {}, "not_found_error", "not_found"), 404);
   });
 
+  const { modelTools } = options;
+  if (modelTools)
+    app.get("/v1/media/files/:name", async (c) => {
+      const file = await createdFile(modelTools.folder, c.req.param("name"));
+      return file ?? c.notFound();
+    });
+
   if (options.apiKey) {
     const expected = options.apiKey;
     const requireKey: MiddlewareHandler = async (c, next) => {
@@ -99,6 +109,20 @@ export function createApp(options: AppOptions): Hono {
     app.use("/v1/*", requireKey);
     app.use("/openmesh/*", requireKey);
   }
+
+  if (modelTools)
+    app.use("/v1/*", async (c, next) => {
+      const local = isSameComputer(c);
+      toolScopes.set(c.req.raw, {
+        ...modelTools,
+        base: clientOrigin(c),
+        owner: "router",
+        local,
+        allowed: () => local,
+        onlyWithTools: true,
+      });
+      await next();
+    });
 
   const modelEntries = () => {
     const entries: Record<string, unknown>[] = [];

@@ -10,6 +10,7 @@ import { CircuitBreaker } from "../resilience/index.js";
 import { Router } from "../router/index.js";
 import { createApp } from "./app.js";
 import { CapacityError } from "./device-queue.js";
+import { clientOrigin, createdFile, isSameComputer, type ModelTools, toolScopes } from "./model-tools.js";
 import {
   directJob,
   formats,
@@ -34,6 +35,8 @@ export interface PublicationConfig {
   inspect?: () => ReturnType<typeof inspectIgnis>;
   memoryMiB?: (id: string) => number | undefined;
   verify?: (id: string) => Promise<boolean>;
+  /** Lets a chat model call the image and voice models of this computer. */
+  modelTools?: ModelTools;
 }
 
 /** Explicit private interface only (including Tailscale's shared-address range). */
@@ -412,6 +415,12 @@ export async function startPublishedServer(
     return app;
   };
   const app = new Hono<{ Variables: { grant: Grant; owner: string } }>();
+  const { modelTools } = publication;
+  if (modelTools)
+    app.get("/v1/media/files/:name", async (c) => {
+      const file = await createdFile(modelTools.folder, c.req.param("name"));
+      return file ?? c.json(missing, 404);
+    });
   app.use("*", async (c, next) => {
     c.header("cache-control", "private, no-store");
     const keys = [
@@ -642,11 +651,20 @@ export async function startPublishedServer(
             c.req.header("idempotency-key") ?? c.req.header("x-request-id") ?? crypto.randomUUID(),
           ]),
         );
+        if (modelTools && capabilities.tools)
+          toolScopes.set(request, {
+            ...modelTools,
+            base: clientOrigin(c),
+            owner: c.get("owner"),
+            local: isSameComputer(c),
+            allowed: (id) => allowed(grant, id),
+          });
         const response = await chatApp(model).fetch(request);
         if (mode) response.headers.set("x-openmesh-reasoning", String(mode));
         return response;
       }
-      const response = await fetchEngine(engine.origin + path, init);
+      const send = entry.openmesh.kind === "image" && modelTools ? modelTools.engine : fetchEngine;
+      const response = await send(engine.origin + path, init);
       return new Response(response.body, {
         status: response.status,
         headers: {

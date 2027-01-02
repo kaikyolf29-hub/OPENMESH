@@ -7,6 +7,7 @@ import type { Context } from "hono";
 import type { ClientKind, Effort, ProviderFailure, VirtualModelId } from "../contracts/index.js";
 import type { RouteInput, Router, RouterEvent } from "../router/index.js";
 import { parseModelId } from "../virtual-models/index.js";
+import { routeWithTools, toolScopes } from "./model-tools.js";
 import { CallLedger, checkedOutput, verifiedRequests } from "./tool-contract.js";
 
 export function safeEqual(a: string, b: string): boolean {
@@ -114,7 +115,11 @@ export async function beginRoute(
   else clientSignal.addEventListener("abort", onAbort, { once: true });
   const release = (): void => clientSignal.removeEventListener("abort", onAbort);
 
-  const routed = router.route({ ...input, client: clientKind(c), signal: abort.signal });
+  const routed = routeWithTools(
+    router,
+    { ...input, client: clientKind(c), signal: abort.signal },
+    toolScopes.get(c.req.raw),
+  );
   let first: IteratorResult<RouterEvent>;
   try {
     first = await routed.next();

@@ -127,7 +127,7 @@ export function healthOf(circuit: CircuitSnapshot, quotaExhausted: boolean): Ins
 const LATENCY_WEIGHT = 0.3;
 
 /** Adds up the tokens of every attempt that reported them, failed or cancelled ones included. */
-function totalUsage(attempts: readonly AttemptRecord[]): TokenUsage | undefined {
+export function totalUsage(attempts: readonly AttemptRecord[]): TokenUsage | undefined {
   let total: TokenUsage | undefined;
   for (const { usage } of attempts) {
     if (!usage) continue;

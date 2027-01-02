@@ -130,6 +130,12 @@
       "streamInterrupted": "O provedor parou no meio da resposta e nenhum outro provedor conseguiu continuar.",
       "unauthorized": "Chave de API ausente ou inválida. Envie como \"Authorization: Bearer <chave>\" ou \"x-api-key: <chave>\"."
     },
+    "modelTools": {
+      "audio": "Ouvir o áudio",
+      "creatingImage": "Criando a imagem com {model}. Pode levar alguns minutos.",
+      "image": "Imagem criada",
+      "speaking": "Criando o áudio com {model}."
+    },
     "resetEmail": {
       "body": "Alguém pediu para redefinir a senha da sua conta OpenMesh. Clique no botão para escolher uma nova. O link vale por uma hora.",
       "button": "Escolher nova senha",

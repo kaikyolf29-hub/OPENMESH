@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMesh model provider",
-    "version": "0.4.5",
+    "version": "0.4.6",
     "description": "OpenMesh router, Desktop and headless publication protocol. Keep each URL and key together. Model ids are opaque. Discover routes on every connection."
   },
   "servers": [
@@ -156,7 +156,8 @@
           "default": {
             "$ref": "#/components/responses/ApiError"
           }
-        }
+        },
+        "description": "OpenMesh may add its own tools (names starting with openmesh_) so the chat model can create images and audio with other models of the computer. It runs those calls itself and never returns them. The result arrives in the text as a Markdown image or link to /media/files/{name}. The router adds them only when the request already has tools. Send tool_choice none to keep them out."
       }
     },
     "/responses": {
@@ -784,6 +785,48 @@
                 }
               },
               "model/gltf-binary": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/media/files/{name}": {
+      "get": {
+        "operationId": "readCreatedFile",
+        "summary": "Read an image or audio file that a chat model created",
+        "description": "The address comes ready in the chat text. Its random name is the permission, so no key is needed.",
+        "x-openmesh-server": "both",
+        "security": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}\\.(png|wav)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/wav": {
                 "schema": {
                   "type": "string",
                   "format": "binary"

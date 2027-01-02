@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -206,5 +206,62 @@ it("changes live grants without losing another owner's media result or exposing 
   } finally {
     await core.close();
     http.close();
+  }
+});
+
+it("lets an agent on the router draw with the embedded engine and keeps the file", async () => {
+  const root = mkdtempSync(join(tmpdir(), "om-draw-"));
+  const png = `iVBORw0KGgo${"A".repeat(20)}`;
+  let drawnWith: string | undefined;
+  const engine = createServer((req, res) => {
+    const json = (value: unknown) => res.end(JSON.stringify(value));
+    res.setHeader("content-type", "application/json");
+    if (req.url === "/motor/audio")
+      return json({ imagem: { preparado: true, modelo_em_uso: { nome: "Draw" }, motores: [] } });
+    if (req.url === "/v1/images/generations") {
+      drawnWith = req.headers.authorization;
+      return json({ data: [{ b64_json: png }] });
+    }
+    if (req.url !== "/v1/chat/completions") return json({ data: [{ id: "big" }] });
+    const fn = { name: "openmesh_create_image", arguments: '{"prompt":"a cat"}' };
+    const delta = { tool_calls: [{ index: 0, id: "c", type: "function", function: fn }] };
+    res.setHeader("content-type", "text/event-stream");
+    res.end(
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`,
+    );
+  });
+  await new Promise<void>((done) => engine.listen(0, "127.0.0.1", done));
+  const origin = `http://127.0.0.1:${(engine.address() as AddressInfo).port}`;
+  const core = await startDesktopCore(
+    {
+      env: { TEST: "fixture" },
+      config: {
+        server: { apiKeyEnv: "TEST", port: 0 },
+        credentials: [{ id: "local", provider: "ignis", tier: "local", baseUrl: `${origin}/v1` }],
+        profiles: { "mesh-go": { mode: "direct", lockedModel: { credential: "local", model: "big" } } },
+      },
+      dataDir: join(root, "pro"),
+      embedded: { origin, token: "private" },
+      publication: { host: "127.0.0.1", port: 0, grants: [] },
+    },
+    () => {},
+  );
+  try {
+    const answer = await fetch(`${core.url}/v1/chat/completions`, {
+      method: "POST",
+      headers: { authorization: "Bearer fixture", "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "mesh-go",
+        messages: [{ role: "user", content: "a cat" }],
+        tools: [{ type: "function", function: { name: "read", parameters: { type: "object" } } }],
+      }),
+    });
+    const [, name = ""] = /media\/files\/([a-f0-9]+\.png)/.exec(await answer.text()) ?? [];
+    expect(drawnWith).toBe("Bearer private");
+    expect(existsSync(join(root, "created", name))).toBe(true);
+    expect((await fetch(`${core.url}/v1/media/files/${name}`)).status).toBe(200);
+  } finally {
+    await core.close();
+    engine.close();
   }
 });
