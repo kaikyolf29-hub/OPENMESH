@@ -266,10 +266,11 @@ index 9d97bb4..54746d3 100644
 -                json!({"modo": "cai_depois", "cai_depois_ms": 800, "log_erro": "HIP error: an illegal memory access was encountered", "tps_geracao": 80.0}),
 +                json!({"modo": "cai_depois", "cai_depois_ms": 4000, "log_erro": "HIP error: an illegal memory access was encountered", "tps_geracao": 80.0}),
 diff --git a/crates/ignis-core/Cargo.toml b/crates/ignis-core/Cargo.toml
-index 34aa09a..51f19bb 100644
+index 34aa09a..f04378a 100644
 --- a/crates/ignis-core/Cargo.toml
 +++ b/crates/ignis-core/Cargo.toml
-@@ -45,0 +46 @@ windows = { version = "0.61", features = [
+@@ -45,0 +46,2 @@ windows = { version = "0.61", features = [
++    "Win32_System_Performance",
 +    "Win32_System_Diagnostics_ToolHelp",
 diff --git a/crates/ignis-core/src/api.rs b/crates/ignis-core/src/api.rs
 index d1c0351..9f4d3f1 100644
@@ -452,22 +453,27 @@ index e9cb4d4..1dbb033 100644
 -            match tokio::time::timeout(LIMITE_POR_CANDIDATO, measure(client, &server.base_url)).await {
 +            match tokio::time::timeout(LIMITE_POR_CANDIDATO, measure(client, &server.base_url, &prompt_text(), 48)).await {
 diff --git a/crates/ignis-core/src/budget.rs b/crates/ignis-core/src/budget.rs
-index 061d60a..9926b9b 100644
+index 061d60a..d46269b 100644
 --- a/crates/ignis-core/src/budget.rs
 +++ b/crates/ignis-core/src/budget.rs
-@@ -6,0 +7,4 @@ const MB: u64 = 1024 * 1024;
+@@ -6,0 +7,9 @@ const MB: u64 = 1024 * 1024;
 +/// Modo dividido: menor espaço na placa para os especialistas mais usados.
 +const CACHE_ESPECIALISTAS_MIN_MB: u64 = 1024;
 +/// Modo dividido: folga na placa. Se ela transborda para a RAM, a velocidade cai muito.
 +pub const FOLGA_DIVIDIDO_MB: u64 = 512;
-@@ -64,0 +69,3 @@ pub struct PedidoContexto {
++/// Modo dividido na Vulkan: a folga inicial, em MB. No Windows este motor conta como livre o que os outros programas ocupam,
++/// então a folga acompanha `ocupada`. Numa RX 580, 1 GB bastou com até 1,2 GB ocupados e faltou com 1,6 GB (navegador aberto).
++pub fn folga_vulkan_mb(ocupada: Option<u64>, total: Option<u64>) -> u64 {
++    ocupada.unwrap_or(0).clamp(1024, (total.unwrap_or(0) / 4).max(2048))
++}
+@@ -64,0 +74,3 @@ pub struct PedidoContexto {
 +    /// Especialistas divididos entre a placa e a RAM (só modelos MoE).
 +    #[serde(default)]
 +    pub dividir: bool,
-@@ -68 +75 @@ pub struct PedidoContexto {
+@@ -68 +80 @@ pub struct PedidoContexto {
 -#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 +#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-@@ -74,0 +82,9 @@ pub struct ModelShape {
+@@ -74,0 +87,9 @@ pub struct ModelShape {
 +    /// Bytes dos especialistas (0 = não é MoE).
 +    #[serde(default)]
 +    pub especialistas: u64,
@@ -477,17 +483,17 @@ index 061d60a..9926b9b 100644
 +    /// Bytes do arquivo de visão/áudio, já somados em `tamanho_arquivo`.
 +    #[serde(default)]
 +    pub visao: u64,
-@@ -111,0 +128,6 @@ pub struct Plano {
+@@ -111,0 +133,6 @@ pub struct Plano {
 +    /// Todas as camadas na placa, com os especialistas na RAM e um cache deles na placa.
 +    #[serde(default)]
 +    pub especialistas_fora: bool,
 +    /// No modo dividido, sobra RAM para prender os especialistas nela (o llama.cpp exige 4 GB de folga).
 +    #[serde(default)]
 +    pub cabe_na_ram: bool,
-@@ -123 +145 @@ impl Plano {
+@@ -123 +150 @@ impl Plano {
 -        if self.todas_na_placa {
 +        if self.todas_na_placa || self.especialistas_fora {
-@@ -130,0 +153,23 @@ impl Plano {
+@@ -130,0 +158,23 @@ impl Plano {
 +/// RAM para guardar conversas anteriores (`--cache-ram`). O llama.cpp usaria até 8 GB sem olhar o computador:
 +/// aqui é um quarto do que sobra depois do modelo e da folga, e nada quando sobra pouco.
 +/// No modo dividido os especialistas são lidos do arquivo e cedem lugar: até 1 GB evita reler a conversa
@@ -511,7 +517,7 @@ index 061d60a..9926b9b 100644
 +    (ram_livre_mb / 512).clamp(4, 16)
 +}
 +
-@@ -217,0 +263,49 @@ pub fn plan_com(shape: &ModelShape, rec: &Recursos, pedido: &PedidoContexto) ->
+@@ -217,0 +268,49 @@ pub fn plan_com(shape: &ModelShape, rec: &Recursos, pedido: &PedidoContexto) ->
 +    let normal = plan_inteiro(shape, rec, pedido);
 +    if !pedido.dividir || shape.especialistas == 0 {
 +        return normal;
@@ -561,25 +567,35 @@ index 061d60a..9926b9b 100644
 +}
 +
 +fn plan_inteiro(shape: &ModelShape, rec: &Recursos, pedido: &PedidoContexto) -> Plano {
-@@ -239 +333 @@ pub fn contexto_possivel(shape: &ModelShape, rec: &Recursos, cache: CacheKv) ->
+@@ -239 +338 @@ pub fn contexto_possivel(shape: &ModelShape, rec: &Recursos, cache: CacheKv) ->
 -    let p = plan_com(shape, rec, &PedidoContexto { contexto: Some(treino), cache });
 +    let p = plan_com(shape, rec, &PedidoContexto { contexto: Some(treino), cache, dividir: false });
-@@ -263,0 +358,2 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
+@@ -263,0 +363,2 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
 +            especialistas_fora: false,
 +            cabe_na_ram: false,
-@@ -297,0 +394,2 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
+@@ -297,0 +399,2 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
 +                especialistas_fora: false,
 +                cabe_na_ram: false,
-@@ -321,0 +420,2 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
+@@ -321,0 +425,2 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
 +            especialistas_fora: false,
 +            cabe_na_ram: false,
-@@ -335,0 +436,2 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
+@@ -335,0 +441,2 @@ fn plan_core(shape: &ModelShape, rec: &Recursos, cap: u32, cache: CacheKv, tenta
 +        especialistas_fora: false,
 +        cabe_na_ram: false,
-@@ -351 +453 @@ mod tests {
+@@ -351 +458 @@ mod tests {
 -        ModelShape { tamanho_arquivo: size, camadas, kv_bytes_por_token: kv_kb * 1024, contexto_max: ctx_max, embd }
 +        ModelShape { tamanho_arquivo: size, camadas, kv_bytes_por_token: kv_kb * 1024, contexto_max: ctx_max, embd, ..Default::default() }
-@@ -359,0 +462,12 @@ mod tests {
+@@ -359,0 +467,22 @@ mod tests {
++    #[test]
++    fn folga_na_vulkan_acompanha_os_outros_programas() {
++        let rx580 = Some(8176);
++        assert_eq!(folga_vulkan_mb(Some(945), rx580), 1024);
++        assert_eq!(folga_vulkan_mb(Some(1627), rx580), 1627);
++        assert_eq!(folga_vulkan_mb(Some(2981), rx580), 2048);
++        assert_eq!(folga_vulkan_mb(Some(6000), Some(16_368)), 4092);
++        assert_eq!(folga_vulkan_mb(None, None), 1024);
++    }
++
 +    #[test]
 +    fn cache_de_conversas_respeita_a_ram() {
 +        assert_eq!(cache_conversas_mb(9216, 0, false), 2048, "16 GB com o modelo na placa");
@@ -592,10 +608,10 @@ index 061d60a..9926b9b 100644
 +        assert_eq!([1024, 4096, 9216].map(pontos_de_retorno), [4, 8, 16]);
 +    }
 +
-@@ -427 +541 @@ mod tests {
+@@ -427 +556 @@ mod tests {
 -        PedidoContexto { contexto, cache }
 +        PedidoContexto { contexto, cache, dividir: false }
-@@ -494,0 +609,43 @@ mod tests {
+@@ -494,0 +624,43 @@ mod tests {
 +    /// Qwen4 35B-A3B em 4 bits (UD-IQ4_XS): 20,5 GB, dos quais uns 16,5 GB de especialistas.
 +    fn qwen4_35b() -> ModelShape {
 +        ModelShape {
@@ -900,7 +916,7 @@ index 89c6095..9990d4f 100644
 +    }
 +
 diff --git a/crates/ignis-core/src/gpu/mod.rs b/crates/ignis-core/src/gpu/mod.rs
-index c51b29d..80b7571 100644
+index c51b29d..dfbd3d1 100644
 --- a/crates/ignis-core/src/gpu/mod.rs
 +++ b/crates/ignis-core/src/gpu/mod.rs
 @@ -90,0 +91,4 @@ impl Gpu {
@@ -908,6 +924,58 @@ index c51b29d..80b7571 100644
 +    pub fn polaris(&self) -> bool {
 +        self.alvo_gfx.as_deref() == Some("gfx803")
 +    }
+@@ -460,0 +465,10 @@ pub fn extra_lib_dirs() -> Vec<std::path::PathBuf> {
++/// VRAM desta placa ocupada por todos os programas. Só no Windows: no Linux o próprio motor já desconta os outros.
++pub async fn vram_ocupada(placa: &Gpu) -> Option<u64> {
++    let (fabricante, dispositivo) = (placa.fabricante, placa.pci_dispositivo?);
++    let medir = move || {
++        let mesma = |a: &windows::DxgiAdapter| Vendor::from_pci(a.vendor as u32) == fabricante && a.device == dispositivo;
++        windows::enumerate().into_iter().find(mesma).and_then(|a| windows::ocupada_mb(&a.luid))
++    };
++    tokio::task::spawn_blocking(medir).await.ok().flatten()
++}
++
+diff --git a/crates/ignis-core/src/gpu/windows.rs b/crates/ignis-core/src/gpu/windows.rs
+index d77d25f..6e3ddfc 100644
+--- a/crates/ignis-core/src/gpu/windows.rs
++++ b/crates/ignis-core/src/gpu/windows.rs
+@@ -12,0 +13,3 @@ pub struct DxgiAdapter {
++    /// Nome da placa nos contadores do Windows.
++    #[serde(default)]
++    pub luid: String,
+@@ -57,0 +61 @@ pub fn enumerate() -> Vec<DxgiAdapter> {
++                luid: format!("luid_0x{:08X}_0x{:08X}_phys_0", desc.AdapterLuid.HighPart, desc.AdapterLuid.LowPart),
+@@ -67,0 +72,30 @@ pub fn enumerate() -> Vec<DxgiAdapter> {
++
++/// Memória da placa ocupada por todos os programas, pelo mesmo contador do Gerenciador de Tarefas. O `Budget` do DXGI é o
++/// limite de um programa só e não desconta os outros.
++#[cfg(windows)]
++pub fn ocupada_mb(luid: &str) -> Option<u64> {
++    use windows::core::{HSTRING, PCWSTR};
++    use windows::Win32::System::Performance::{
++        PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterValue, PdhOpenQueryW, PDH_FMT_COUNTERVALUE,
++        PDH_FMT_LARGE, PDH_HCOUNTER, PDH_HQUERY,
++    };
++
++    let caminho = HSTRING::from(format!(r"\GPU Adapter Memory({luid})\Dedicated Usage"));
++    let (mut consulta, mut contador) = (PDH_HQUERY::default(), PDH_HCOUNTER::default());
++    let mut valor = PDH_FMT_COUNTERVALUE::default();
++    unsafe {
++        if PdhOpenQueryW(PCWSTR::null(), 0, &mut consulta) != 0 {
++            return None;
++        }
++        let ok = PdhAddEnglishCounterW(consulta, &caminho, 0, &mut contador) == 0
++            && PdhCollectQueryData(consulta) == 0
++            && PdhGetFormattedCounterValue(contador, PDH_FMT_LARGE, None, &mut valor) == 0;
++        PdhCloseQuery(consulta);
++        ok.then(|| valor.Anonymous.largeValue as u64 / (1024 * 1024))
++    }
++}
++
++#[cfg(not(windows))]
++pub fn ocupada_mb(_luid: &str) -> Option<u64> {
++    None
++}
 diff --git a/crates/ignis-core/src/lib.rs b/crates/ignis-core/src/lib.rs
 index 0d44b5a..3bc9e13 100644
 --- a/crates/ignis-core/src/lib.rs
@@ -1597,7 +1665,7 @@ index 0000000..a546773
 +    }
 +}
 diff --git a/crates/ignis-core/src/service.rs b/crates/ignis-core/src/service.rs
-index 81d6a21..c620c00 100644
+index 81d6a21..063ebd4 100644
 --- a/crates/ignis-core/src/service.rs
 +++ b/crates/ignis-core/src/service.rs
 @@ -94,0 +95,2 @@ pub struct MedidasModelo {
@@ -1708,19 +1776,20 @@ index 81d6a21..c620c00 100644
 @@ -1085 +1145 @@ impl Motor {
 -                let mut p = budget::plan_com(&shape, &rec, &budget::PedidoContexto { contexto: pedido.contexto, cache });
 +                let mut p = budget::plan_com(&shape, &rec, &budget::PedidoContexto { cache, ..pedido });
-@@ -1093,0 +1154,3 @@ impl Motor {
-+            // na Vulkan o motor não vê o que os outros programas ocupam na placa; com 512 MB, 3 de 5 aberturas numa RX 580
-+            // ficaram sem memória na primeira tentativa, e com 1024 a velocidade foi a mesma
-+            let mut folga = budget::FOLGA_DIVIDIDO_MB * if cand.backend == Backend::Vulkan { 2 } else { 1 };
-@@ -1095,2 +1158,3 @@ impl Motor {
+@@ -1093,0 +1154,4 @@ impl Motor {
++            let mut folga = match &principal {
++                Some(g) if cand.backend == Backend::Vulkan => budget::folga_vulkan_mb(gpu::vram_ocupada(g).await, g.vram_total_mb),
++                _ => budget::FOLGA_DIVIDIDO_MB,
++            };
+@@ -1095,2 +1159,3 @@ impl Motor {
 -                self.set_fase(Fase::Carregando, format!("Carregando {} no motor {}…", model.nome, cand.nome));
 -                let spec = supervisor::LaunchSpec {
 +                let abrindo = if so_este.is_some() { Fase::Testando } else { Fase::Carregando };
 +                self.set_fase(abrindo, format!("Carregando {} no motor {}…", model.nome, cand.nome));
 +                let mut spec = supervisor::LaunchSpec {
-@@ -1105,0 +1170 @@ impl Motor {
+@@ -1105,0 +1171 @@ impl Motor {
 +                    ambiente: vec![],
-@@ -1111,0 +1177,56 @@ impl Motor {
+@@ -1111,0 +1178,56 @@ impl Motor {
 +                let polaris = cfg!(windows) && cand.backend == Backend::Vulkan && principal.as_ref().is_some_and(|g| g.polaris());
 +                if polaris {
 +                    // no Windows, a fila só de cálculo destas placas gasta o dobro do tempo em cada conta
@@ -1777,7 +1846,7 @@ index 81d6a21..c620c00 100644
 +                        spec.args_extras.extend(["-ub", "4096", "-b", "4096"].map(String::from));
 +                    }
 +                }
-@@ -1122 +1243,8 @@ impl Motor {
+@@ -1122 +1244,8 @@ impl Motor {
 -                    Ok(server) => {
 +                    Ok(mut server) => {
 +                        // sem a busca na placa, prender os especialistas só gasta RAM: fica anotado para não repetir a cada abertura
@@ -1787,7 +1856,7 @@ index 81d6a21..c620c00 100644
 +                            self.guardar_arranjo(&model.id, &det.fingerprint(), &cand.variante, outro);
 +                            continue;
 +                        }
-@@ -1125,0 +1254,28 @@ impl Motor {
+@@ -1125,0 +1255,28 @@ impl Motor {
 +                        let key = profile.key.clone();
 +                        let readiness =
 +                            match crate::prontidao::prove(&mut server, &self.local, profile, contexto_carregado, &self.prontidao).await {
@@ -1816,21 +1885,21 @@ index 81d6a21..c620c00 100644
 +                                ),
 +                            );
 +                        }
-@@ -1126,0 +1283 @@ impl Motor {
+@@ -1126,0 +1284 @@ impl Motor {
 +                            readiness,
-@@ -1139 +1296,5 @@ impl Motor {
+@@ -1139 +1297,5 @@ impl Motor {
 -                            contexto_possivel: budget::contexto_possivel(&shape, &rec, cache),
 +                            contexto_possivel: if plano.especialistas_fora {
 +                                Some(contexto_carregado)
 +                            } else {
 +                                budget::contexto_possivel(&shape, &rec, cache)
 +                            },
-@@ -1150 +1311,3 @@ impl Motor {
+@@ -1150 +1312,3 @@ impl Motor {
 -                        self.set_fase(Fase::Pronto, format!("{} pronto no motor {}", model.nome, cand.nome));
 +                        if so_este.is_none() {
 +                            self.set_fase(Fase::Pronto, format!("{} pronto no motor {}", model.nome, cand.nome));
 +                        }
-@@ -1178,0 +1342,19 @@ impl Motor {
+@@ -1178,0 +1343,19 @@ impl Motor {
 +                        // presos na RAM, os especialistas podem ser a memória que faltou
 +                        if motivo.contains("sem memória") && options.ram_fixa && trocar_arranjo(&plano) {
 +                            continue;
@@ -1838,7 +1907,7 @@ index 81d6a21..c620c00 100644
 +                        // o motor não vê a placa que os outros programas usam: deixa mais espaço para eles, o que só custa
 +                        // um pouco de velocidade, antes de diminuir o contexto
 +                        if motivo.contains("sem memória") && plano.especialistas_fora && folga < 2048 {
-+                            folga *= 2;
++                            folga = (folga * 2).min(2048);
 +                            self.aviso(
 +                                "aviso",
 +                                format!("A placa ficou sem memória; tentando com {folga} MB livres para os outros programas."),
@@ -1850,28 +1919,28 @@ index 81d6a21..c620c00 100644
 +                            self.aviso("aviso", format!("A placa ficou sem memória; tentando com contexto de {}.", plano.contexto));
 +                            continue;
 +                        }
-@@ -1179,0 +1362 @@ impl Motor {
+@@ -1179,0 +1363 @@ impl Motor {
 +                            plano.especialistas_fora = false;
-@@ -1194,0 +1378,4 @@ impl Motor {
+@@ -1194,0 +1379,4 @@ impl Motor {
 +                        if trocar_arranjo(&plano) {
 +                            self.aviso("aviso", format!("O modo dividido falhou no motor {}; tentando de outro jeito.", cand.nome));
 +                            continue;
 +                        }
-@@ -1197 +1384 @@ impl Motor {
+@@ -1197 +1385 @@ impl Motor {
 -                            self.q8_falhou.lock().unwrap().insert(cand.variante.clone());
 +                            self.q8_falhou.lock().unwrap().insert(format!("{}:{}:{pedido:?}", model.id, cand.variante));
-@@ -1212 +1399 @@ impl Motor {
+@@ -1212 +1400 @@ impl Motor {
 -                            self.fa_falhou.lock().unwrap().insert(cand.variante.clone());
 +                            self.fa_falhou.lock().unwrap().insert(format!("{}:{}:{pedido:?}", model.id, cand.variante));
-@@ -1217 +1404 @@ impl Motor {
+@@ -1217 +1405 @@ impl Motor {
 -                        self.mark_failed(&cand.variante);
 +                        self.bad_profiles.lock().unwrap().insert(profile.key);
-@@ -1228,0 +1416,4 @@ impl Motor {
+@@ -1228,0 +1417,4 @@ impl Motor {
 +        // Restore a previous selection without replaying the caller's request.
 +        if so_este.is_none() && self.settings().motor_forcado.is_some() && self.restore_profile(model_id).is_ok() {
 +            self.aviso("aviso", "Perfil anterior selecionado. Gere novamente após conferir o motor.");
 +        }
-@@ -1231,0 +1423,56 @@ impl Motor {
+@@ -1231,0 +1424,56 @@ impl Motor {
 +    fn especialistas_manual(&self, id: &str, variante: &str) -> crate::prontidao::Experts {
 +        self.experts.lock().unwrap().get(&(id.to_string(), variante.to_string())).cloned().unwrap_or_default()
 +    }
@@ -1928,15 +1997,15 @@ index 81d6a21..c620c00 100644
 +        Ok(())
 +    }
 +
-@@ -1237 +1484 @@ impl Motor {
+@@ -1237 +1485 @@ impl Motor {
 -            return budget::PedidoContexto { contexto: Some(s.contexto_preferido.min(8192)), cache: budget::CacheKv::F16 };
 +            return budget::PedidoContexto { contexto: Some(s.contexto_preferido.min(8192)), cache: budget::CacheKv::F16, dividir: false };
-@@ -1242 +1489,3 @@ impl Motor {
+@@ -1242 +1490,3 @@ impl Motor {
 -            cache: o.cache_kv.unwrap_or(s.cache_kv),
 +            // dividido, cada MB da conversa sai do cache de especialistas: 8 bits por padrão
 +            cache: o.cache_kv.unwrap_or(if o.dividir { budget::CacheKv::Q8_0 } else { s.cache_kv }),
 +            dividir: o.dividir,
-@@ -1245,0 +1495,7 @@ impl Motor {
+@@ -1245,0 +1496,7 @@ impl Motor {
 +    /// Contexto que o modo dividido vai pedir para este modelo (None = modo desligado).
 +    pub fn contexto_dividido(&self, model: &InstalledModel) -> Option<u32> {
 +        let p = self.pedido_para(model);
@@ -1944,7 +2013,7 @@ index 81d6a21..c620c00 100644
 +        p.dividir.then(|| p.contexto.unwrap_or(budget::CONTEXTO_AUTO_TETO).min(treino))
 +    }
 +
-@@ -1308,0 +1565,7 @@ impl Motor {
+@@ -1308,0 +1566,7 @@ impl Motor {
 +        let deadline = std::time::Instant::now();
 +        while self.ativos_slot[sl].load(Ordering::SeqCst) > 0 {
 +            if deadline.elapsed() > Duration::from_secs(120) {
@@ -1952,35 +2021,35 @@ index 81d6a21..c620c00 100644
 +            }
 +            tokio::time::sleep(Duration::from_millis(50)).await;
 +        }
-@@ -1315 +1577,0 @@ impl Motor {
+@@ -1315 +1578,0 @@ impl Motor {
 -        drop(g);
-@@ -1316,0 +1579 @@ impl Motor {
+@@ -1316,0 +1580 @@ impl Motor {
 +        drop(g);
-@@ -1497,4 +1760 @@ impl Motor {
+@@ -1497,4 +1761 @@ impl Motor {
 -            let m = e.medidas.entry(model_id.to_string()).or_default();
 -            if m.fingerprint != fingerprint {
 -                *m = MedidasModelo { fingerprint: fingerprint.to_string(), ..Default::default() };
 -            }
 +            let m = medidas_de(&mut e, model_id, fingerprint);
-@@ -1897,0 +2158 @@ impl Motor {
+@@ -1897,0 +2159 @@ impl Motor {
 +            ..Default::default()
-@@ -1902,0 +2164,5 @@ impl Motor {
+@@ -1902,0 +2165,5 @@ impl Motor {
 +    /// Há um ffmpeg para o motor abrir vídeos?
 +    pub fn ve_video(&self) -> bool {
 +        self.store.pasta_ffmpeg().is_some()
 +    }
 +
-@@ -1999 +2265,2 @@ impl Motor {
+@@ -1999 +2266,2 @@ impl Motor {
 -        im.tamanho = total;
 +        // a visão é contada à parte, pelo próprio arquivo
 +        im.tamanho = f.tamanho;
-@@ -2219,0 +2487,3 @@ impl Motor {
+@@ -2219,0 +2488,3 @@ impl Motor {
 +            if me.candidates().iter().any(|c| c.disponivel && c.variante != VARIANTE_PROPRIA && me.engine_exe(&c.variante).is_some()) {
 +                me.store.remove_other_versions(&m.llama_cpp.versao);
 +            }
-@@ -2311,0 +2582 @@ impl Motor {
+@@ -2311,0 +2583 @@ impl Motor {
 +        let mut arranjos = HashMap::new();
-@@ -2318,0 +2590,7 @@ impl Motor {
+@@ -2318,0 +2591,7 @@ impl Motor {
 +            let dividido = budget::plan_com(&model.shape(), &rec, &self.pedido_para(&model));
 +            if dividido.especialistas_fora {
 +                let (r, arranjo) = self.testar_arranjos(&model, c, &dividido).await;
@@ -1988,10 +2057,10 @@ index 81d6a21..c620c00 100644
 +                resultados.push(r);
 +                continue;
 +            }
-@@ -2340 +2618 @@ impl Motor {
+@@ -2340 +2619 @@ impl Motor {
 -                MedidasModelo { fingerprint: fp, por_motor, quando: now_unix(), teste: Some(resultados.clone()) },
 +                MedidasModelo { fingerprint: fp, por_motor, quando: now_unix(), teste: Some(resultados.clone()), arranjos },
-@@ -2359,0 +2638,61 @@ impl Motor {
+@@ -2359,0 +2639,61 @@ impl Motor {
 +    /// Abre o modelo no modo dividido como ele abre de verdade, em cada arranjo desta placa, e devolve o mais rápido.
 +    async fn testar_arranjos(
 +        self: &Arc<Self>,
