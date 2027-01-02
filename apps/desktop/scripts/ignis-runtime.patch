@@ -126,10 +126,10 @@ index 3189755..54737b4 100644
 +}
 diff --git a/crates/fake-llama-server/tests/dividido.rs b/crates/fake-llama-server/tests/dividido.rs
 new file mode 100644
-index 0000000..33cf8c1
+index 0000000..27e358a
 --- /dev/null
 +++ b/crates/fake-llama-server/tests/dividido.rs
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,115 @@
 +//! Modo dividido na placa simulada (RX 6600, 8 GB, com RAM de sobra): qual arranjo abre, o que acontece quando ele falha
 +//! e a escolha pelo teste de velocidade.
 +
@@ -174,7 +174,7 @@ index 0000000..33cf8c1
 +}
 +
 +fn vulkan(extra: Value) -> Opcoes {
-+    let mut c = cfg(20.0);
++    let mut c = cfg(200.0);
 +    c.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
 +    Opcoes { motores: vec![("sim-vulkan", c)], ..Default::default() }
 +}
@@ -186,7 +186,7 @@ index 0000000..33cf8c1
 +
 +#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 +async fn teste_de_velocidade_escolhe_o_arranjo() {
-+    let amb = ambiente(vulkan(json!({"tps_com_arg": [["0.95", 30.0], ["draft-mtp", 25.0]]})));
++    let amb = ambiente(vulkan(json!({"tps_com_arg": [["0.95", 300.0], ["draft-mtp", 250.0]]})));
 +    let m = &amb.motor;
 +    let id = modelo_moe(m, amb.dir.path());
 +    // sem teste, vale o da placa; e pedir de novo não recarrega
@@ -197,7 +197,7 @@ index 0000000..33cf8c1
 +
 +    m.run_benchmark_model(&id).unwrap();
 +    esperar("teste no modo dividido", Duration::from_secs(60), || !m.medidas_do_modelo(&id).is_empty() && !m.bench_running()).await;
-+    assert_eq!(m.medidas_do_modelo(&id)["sim-vulkan"], 30.0);
++    assert_eq!(m.medidas_do_modelo(&id)["sim-vulkan"], 300.0);
 +    let info = m.ensure_loaded(&id).await.unwrap();
 +    assert_eq!(arranjo(&info), (false, json!(0.95)));
 +    assert_eq!(info.readiness.profile["experts"]["mtp"], false, "adiantar tokens foi mais lento");
@@ -206,18 +206,29 @@ index 0000000..33cf8c1
 +}
 +
 +#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-+async fn rx_580_fica_no_preferido_sem_ganho_claro_e_nao_testa_adiantar_tokens() {
-+    // prender na RAM ganharia 3%, menos que a variação das medidas; adiantar tokens derruba o driver desta placa
-+    let op = vulkan(json!({"tps_com_arg": [["none", 20.6], ["draft-mtp", 60.0]]}));
-+    let amb = ambiente(Opcoes { gfx: "gfx803", ..op });
++async fn rx_580_so_mede_o_arranjo_que_nao_derruba_o_driver() {
++    let amb = ambiente(Opcoes { gfx: "gfx803", ..vulkan(json!({"tps_com_arg": [["none", 600.0], ["draft-mtp", 600.0]]})) });
 +    let m = &amb.motor;
 +    let id = modelo_moe(m, amb.dir.path());
 +    m.run_benchmark_model(&id).unwrap();
 +    esperar("teste no modo dividido", Duration::from_secs(90), || !m.medidas_do_modelo(&id).is_empty() && !m.bench_running()).await;
-+    assert_eq!(m.medidas_do_modelo(&id)["sim-vulkan"], 20.0);
++    assert_eq!(m.medidas_do_modelo(&id)["sim-vulkan"], 200.0);
 +    let info = m.ensure_loaded(&id).await.unwrap();
 +    assert_eq!(arranjo(&info), (false, json!(0.95)));
 +    assert_eq!(info.readiness.profile["experts"]["mtp"], false);
++    m.shutdown_all().await;
++}
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
++async fn sem_ganho_claro_fica_o_preferido() {
++    // 3% é menos que a variação das medidas
++    let amb = ambiente(vulkan(json!({"tps_com_arg": [["0.95", 206.0], ["draft-mtp", 206.0]]})));
++    let m = &amb.motor;
++    let id = modelo_moe(m, amb.dir.path());
++    m.run_benchmark_model(&id).unwrap();
++    esperar("teste no modo dividido", Duration::from_secs(90), || !m.medidas_do_modelo(&id).is_empty() && !m.bench_running()).await;
++    assert_eq!(m.medidas_do_modelo(&id)["sim-vulkan"], 200.0);
++    assert_eq!(arranjo(&m.ensure_loaded(&id).await.unwrap()), (true, Value::Null));
 +    m.shutdown_all().await;
 +}
 +
@@ -1009,10 +1020,10 @@ index 64f293b..67d0f4e 100644
 +
 diff --git a/crates/ignis-core/src/prontidao.rs b/crates/ignis-core/src/prontidao.rs
 new file mode 100644
-index 0000000..064f6cd
+index 0000000..a546773
 --- /dev/null
 +++ b/crates/ignis-core/src/prontidao.rs
-@@ -0,0 +1,570 @@
+@@ -0,0 +1,572 @@
 +//! Testes privados do processo recém-iniciado. Nenhum pedido de cliente entra aqui.
 +use crate::{
 +    budget::{Encaixe, Plano},
@@ -1066,8 +1077,9 @@ index 0000000..064f6cd
 +            // com RAM de sobra o llama.cpp já prende os especialistas sozinho na CUDA
 +            Backend::Cuda => vec![processador.clone(), Self { cpu_share: Some(0.5), ..processador }, placa],
 +            // https://github.com/ggml-org/llama.cpp/pull/34984: de 21,9 para 12,9 ms por token numa RX 7800 XT
-+            Backend::Vulkan if cabe_na_ram && !polaris => vec![presos, processador],
-+            Backend::Vulkan if cabe_na_ram => vec![processador, presos],
++            // numa RX 580 com Windows, sem o processador ajudando o driver da AMD caiu em 2 de 2 testes de velocidade
++            Backend::Vulkan if polaris => vec![processador],
++            Backend::Vulkan if cabe_na_ram => vec![presos, processador],
 +            _ => vec![processador, placa],
 +        }
 +    }
@@ -1575,7 +1587,8 @@ index 0000000..064f6cd
 +        let cpu = "--moe-cache-fit --moe-cache-cpu-share 0.95 --moe-cache-host-mib 0";
 +        let pinned = "--moe-cache-fit --load-mode none";
 +        assert_eq!(flags(Backend::Vulkan, false, true), [pinned, cpu]);
-+        assert_eq!(flags(Backend::Vulkan, true, true), [cpu, pinned]);
++        assert_eq!(flags(Backend::Vulkan, true, true), [cpu]);
++        assert_eq!(flags(Backend::Vulkan, true, false), [cpu]);
 +        assert_eq!(flags(Backend::Vulkan, false, false), [cpu, "--moe-cache-fit"]);
 +        assert_eq!(flags(Backend::Cuda, false, true)[0], cpu);
 +        // o motor ROCm do Linux é mais antigo e não conhece a cópia na RAM
@@ -1584,7 +1597,7 @@ index 0000000..064f6cd
 +    }
 +}
 diff --git a/crates/ignis-core/src/service.rs b/crates/ignis-core/src/service.rs
-index 81d6a21..b0956d4 100644
+index 81d6a21..c620c00 100644
 --- a/crates/ignis-core/src/service.rs
 +++ b/crates/ignis-core/src/service.rs
 @@ -94,0 +95,2 @@ pub struct MedidasModelo {
@@ -1992,7 +2005,7 @@ index 81d6a21..b0956d4 100644
 +        let mut melhor: Option<(f64, f64, f64, crate::prontidao::Experts)> = None;
 +        let mut erro = None;
 +        let mut fila: std::collections::VecDeque<_> = self.arranjos(c.backend, plano).into();
-+        // numa RX 580, adiantar tokens não deu ganho e derrubou o driver da AMD durante o teste
++        // numa RX 580, adiantar tokens não deu ganho
 +        let mut falta_mtp = model.tem_mtp() && !self.polaris();
 +        while let Some(e) = fila.pop_front() {
 +            self.experts.lock().unwrap().insert(chave.clone(), e.clone());
