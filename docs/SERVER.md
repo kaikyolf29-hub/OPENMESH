@@ -1,4 +1,4 @@
-# OpenMesh Server 0.4.5
+# OpenMesh Server 0.4.6
 
 O computador que hospeda o OpenMesh mantém os modelos, o Ignis e as credenciais dos executores. O cliente guarda a URL e uma chave por conexão. Comece com um perfil local vazio. Desktop e servidor compartilham a API de publicação, com perfis independentes. Para executar os dois na mesma máquina escolha portas diferentes.
 
@@ -151,6 +151,20 @@ No Desktop, abra Catálogo > Neste computador e ligue **Modo dividido** no model
 - Pela API do Ignis: `POST /motor/modelos/opcoes` com `{"id":"ID","dividir":true,"contexto":98304}`. Guarda sem carregar e vale na próxima carga.
 - Publicar não muda: mesmo ID, mesma chave, mesmas rotas. `openmesh.limits.context` informa o contexto que o modelo abre. O primeiro pedido carrega o modelo, e um texto longo leva minutos para ser lido: o servidor espera o começo da resposta por até 10 minutos.
 - Medido na RX 580 8 GB com 16 GB de RAM no Windows, Qwen4 35B-A3B em 4 bits (UD-IQ4_XS), contexto de 98304 e pedido de 7 mil tokens: entrada de 114 tokens/s, saída de 9,9 em código e 11 em texto. Na 0.4.2 eram 85, 4,5 e 5. Sem medida na RX 6600.
+
+### Um modelo chama outro (imagem e voz)
+
+Desde a 0.4.6, o modelo de conversa em uso chama outros modelos do computador para o que ele não faz. Quem executa é o OpenMesh: o cliente não muda nada e nunca recebe essas chamadas.
+
+- O OpenMesh acrescenta três ferramentas ao pedido: `openmesh_create_image` (Z-Image Turbo), `openmesh_speak` (OmniVoice ou Chatterbox) e `openmesh_download_model`. Elas só entram quando o modelo passou no teste de ferramentas (`openmesh.tools`).
+- O resultado chega no texto da resposta como imagem ou link em Markdown, em `GET /v1/media/files/NOME`. O nome aleatório é a permissão, então o endereço abre sem a chave. Os arquivos ficam na pasta `created` do perfil e não são apagados sozinhos.
+- A resposta termina quando o arquivo fica pronto, sem reabrir o modelo de conversa só para avisar. Ele continua apenas quando ainda tem trabalho a fazer com o arquivo.
+- Para gerar uma imagem, o Ignis tira da placa o modelo de conversa parado. Depois o OpenMesh fecha o modelo de imagem, e o próximo pedido recarrega a conversa. A voz só faz essa troca com menos de 3000 MB livres na placa.
+- Enquanto trabalha, o servidor envia um ponto de raciocínio (`reasoning_content`) a cada 15 segundos para a conexão não cair.
+- Se o modelo não está instalado, o de conversa diz o nome, o tamanho e a licença e pergunta se pode baixar. O servidor recusa o download até o usuário escrever algo depois da pergunta.
+- Downloads e modelos fora da chave só valem para pedidos feitos no próprio computador. Um cliente remoto usa apenas os modelos da chave dele. Um proxy na mesma máquina precisa enviar `X-Forwarded-For`, como fazem o Caddy e o Tailscale.
+- No roteador (11471), as ferramentas entram só em pedidos que já trazem `tools`, porque nem todo provedor aceita.
+- Ficam de fora os pedidos com `tool_choice` diferente de `auto`, com saída em JSON ou com `max_tokens` menor que 300. Use `"tool_choice": "none"` para desligar num pedido.
 
 ### Histórico de ferramentas e resposta
 

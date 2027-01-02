@@ -18,6 +18,7 @@ import { Router, type RouterOptions } from "../router/index.js";
 import { createApp } from "./app.js";
 import { InspectorHub } from "./inspector.js";
 import { MediaJobs } from "./media.js";
+import type { ModelTools } from "./model-tools.js";
 
 /**
  * What the Pro package plugs into the server: router hooks, the Inspector calls, and a callback
@@ -49,6 +50,8 @@ export interface StartServerOptions {
   /** Pro features. Its hooks replace `hooks`. */
   pro?: ProPlugin;
   logger?: Logger;
+  /** Lets agents call image and voice models of this computer. */
+  modelTools?: ModelTools;
   version?: string;
   router?: Partial<Omit<RouterOptions, "config" | "adapters" | "credentials" | "hooks" | "logger">>;
 }
@@ -139,6 +142,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Run
     media,
     logger,
     hub,
+    ...(options.modelTools ? { modelTools: options.modelTools } : {}),
     ...(options.pro ? { pro: options.pro.inspector } : {}),
     ...(apiKey ? { apiKey } : {}),
     ...(options.version ? { version: options.version } : {}),

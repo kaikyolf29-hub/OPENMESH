@@ -130,6 +130,12 @@
       "streamInterrupted": "The provider stopped in the middle of the answer and no other provider could continue it.",
       "unauthorized": "Missing or invalid API key. Send it as \"Authorization: Bearer <key>\" or \"x-api-key: <key>\"."
     },
+    "modelTools": {
+      "audio": "Listen to the audio",
+      "creatingImage": "Creating the image with {model}. This can take a few minutes.",
+      "image": "Created image",
+      "speaking": "Creating the audio with {model}."
+    },
     "resetEmail": {
       "body": "Someone asked to reset the password of your OpenMesh account. Click the button to choose a new one. The link works for one hour.",
       "button": "Choose a new password",

@@ -8,8 +8,10 @@ import {
   type Grant,
   inspectIgnis,
   keyDigest,
+  type ModelTools,
   type PublicationConfig,
   PublicationJobs,
+  patientFetch,
   publicationHostAllowed,
   publicationInventory,
   type RequestRecord,
@@ -90,6 +92,15 @@ export async function startDesktopCore(input: SidecarInput, record: (value: Requ
       .catch(() => undefined);
     record({ ...route, ...(model && { finalModel: model }) });
   };
+  let jobs: PublicationJobs | undefined;
+  const modelTools: ModelTools | undefined =
+    input.embedded && input.dataDir
+      ? {
+          engine: embeddedFetch(input.embedded, patientFetch),
+          origin: input.embedded.origin,
+          folder: join(input.dataDir, "..", "created"),
+        }
+      : undefined;
   try {
     const server = await startServer({
       config,
@@ -97,6 +108,14 @@ export async function startDesktopCore(input: SidecarInput, record: (value: Requ
       host: "127.0.0.1",
       logger: silentLogger,
       ...(fetcher && { adapterOptions: { fetch: fetcher } }),
+      ...(modelTools && {
+        modelTools: {
+          ...modelTools,
+          // A published model may be using the card. Its requests already hold this queue.
+          acquire: async (signal) =>
+            (await jobs?.device("ignis").acquire(signal ?? new AbortController().signal)) ?? (() => {}),
+        },
+      }),
       ...(pro ? { pro: { ...pro, hooks } } : { hooks }),
     });
     let published: Awaited<ReturnType<typeof startPublishedServer>> | undefined;
@@ -138,7 +157,8 @@ export async function startDesktopCore(input: SidecarInput, record: (value: Requ
           };
         });
         if (new Set(executors.map((e) => e.id)).size !== executors.length) throw Error("config");
-        const jobs = new PublicationJobs(settings.devices);
+        const queue = new PublicationJobs(settings.devices);
+        jobs = queue;
         const { host, port } = input.publication;
         const grants: Grant[] = [];
         const publication: PublicationConfig = {
@@ -146,7 +166,8 @@ export async function startDesktopCore(input: SidecarInput, record: (value: Requ
           port,
           grants,
           executors,
-          jobs,
+          jobs: queue,
+          ...(modelTools && { modelTools }),
           inspect: () => inspectIgnis(call),
           verify: (id) => verifyBackend(call, id),
           memoryMiB: (id) => settings.modelMemoryMiB?.[id],
@@ -165,7 +186,7 @@ export async function startDesktopCore(input: SidecarInput, record: (value: Requ
             );
             return existing ?? { digest, models: g.models, allLocal: g.allLocal === true };
           });
-          for (const prev of grants) if (!updated.includes(prev)) jobs.remove(prev.digest);
+          for (const prev of grants) if (!updated.includes(prev)) queue.remove(prev.digest);
           grants.splice(0, grants.length, ...updated);
           if (!grants.length) {
             const current = published;

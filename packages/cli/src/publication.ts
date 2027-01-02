@@ -124,6 +124,7 @@ export async function publicationCommand(
     inspect: engine.inspect,
     memoryMiB: (id: string) => config.modelMemoryMiB?.[id],
     verify: (id: string) => verifyBackend(engine.call, id),
+    modelTools: { engine: engine.patient, origin: engine.origin, folder: join(home, "created") },
   };
   const inventory = async () => (await publicationInventory(publication, engine.origin, engine.request)).rows;
   async function command([op, value, ...rest]: string[]) {

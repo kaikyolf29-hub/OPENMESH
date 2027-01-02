@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
-import { inspectIgnis, modelEntry } from "@openmesh/core";
+import { inspectIgnis, modelEntry, patientFetch } from "@openmesh/core";
 import { CliError } from "./errors.js";
 
 export async function startEngine(binary: string, profile: string, secrets: string[] = []) {
@@ -31,13 +31,16 @@ export async function startEngine(binary: string, profile: string, secrets: stri
     if (ready.ignis !== "pronto" || !Number.isInteger(ready.porta) || ready.porta < 1 || ready.porta > 65535)
       throw Error("port");
     const origin = `http://127.0.0.1:${ready.porta}`;
-    const request: typeof fetch = (input, init) => {
-      const url = new URL(input instanceof Request ? input.url : input);
-      if (url.origin !== origin) throw new Error("origin");
-      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-      headers.set("authorization", `Bearer ${token}`);
-      return fetch(input, { ...init, headers, redirect: "error" });
-    };
+    const withToken =
+      (fetcher: typeof fetch): typeof fetch =>
+      (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.origin !== origin) throw new Error("origin");
+        const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+        headers.set("authorization", `Bearer ${token}`);
+        return fetcher(input, { ...init, headers, redirect: "error" });
+      };
+    const request = withToken(fetch);
     async function call(path: string, body?: object) {
       const result = await request(origin + path, {
         signal: AbortSignal.timeout(600_000),
@@ -55,7 +58,16 @@ export async function startEngine(binary: string, profile: string, secrets: stri
       return data.map(modelEntry).filter((m) => m !== undefined);
     }
     const inspect = () => inspectIgnis(call);
-    return { origin, request, call, list, inspect, ended, stop: () => child.kill() };
+    return {
+      origin,
+      request,
+      patient: withToken(patientFetch),
+      call,
+      list,
+      inspect,
+      ended,
+      stop: () => child.kill(),
+    };
   } catch {
     child.kill();
     throw new CliError("cli.server.unavailable");
