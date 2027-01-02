@@ -232,7 +232,9 @@ async function missing(scope: ToolScope, kind: Kind, messages: ChatMessage[], fa
     };
   const { key, turns } = conversation(scope, kind, messages);
   if (offers.size >= 1000) offers.clear();
-  offers.set(key, turns);
+  // The first offer counts: a model may try again right after the "yes", and that is not a new question.
+  const answered = (offers.get(key) ?? turns) < turns;
+  if (!answered) offers.set(key, turns);
   return {
     ok: false,
     reason: "not_installed",
@@ -240,7 +242,9 @@ async function missing(scope: ToolScope, kind: Kind, messages: ChatMessage[], fa
     download_gb: Number(((family.falta_baixar ?? 0) / 1e9).toFixed(1)),
     license: family.modelo.licenca,
     commercial_use: family.modelo.uso_comercial,
-    next: ASK_FIRST,
+    next: answered
+      ? `If the user has just agreed to this download, call openmesh_download_model now. Otherwise: ${ASK_FIRST}`
+      : ASK_FIRST,
   };
 }
 

@@ -181,6 +181,8 @@ it("names the missing model and downloads it only after the user has answered", 
       // A hasty model tries to download without asking.
       [download],
       [{ content: "Posso baixar?" }],
+      // It tries the image again before downloading. That must not count as a new question.
+      [use("openmesh_create_image", { prompt: "a cat" })],
       [download],
       [{ content: "Baixando." }],
     ],
