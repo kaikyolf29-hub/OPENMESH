@@ -1088,10 +1088,10 @@ index 64f293b..67d0f4e 100644
 +
 diff --git a/crates/ignis-core/src/prontidao.rs b/crates/ignis-core/src/prontidao.rs
 new file mode 100644
-index 0000000..a546773
+index 0000000..3bac0a1
 --- /dev/null
 +++ b/crates/ignis-core/src/prontidao.rs
-@@ -0,0 +1,572 @@
+@@ -0,0 +1,573 @@
 +//! Testes privados do processo recém-iniciado. Nenhum pedido de cliente entra aqui.
 +use crate::{
 +    budget::{Encaixe, Plano},
@@ -1145,7 +1145,8 @@ index 0000000..a546773
 +            // com RAM de sobra o llama.cpp já prende os especialistas sozinho na CUDA
 +            Backend::Cuda => vec![processador.clone(), Self { cpu_share: Some(0.5), ..processador }, placa],
 +            // https://github.com/ggml-org/llama.cpp/pull/34984: de 21,9 para 12,9 ms por token numa RX 7800 XT
-+            // numa RX 580 com Windows, sem o processador ajudando o driver da AMD caiu em 2 de 2 testes de velocidade
++            // numa RX 580 com 16 GB, sem o processador ajudando escreve código mais devagar, gasta 4,6 GB a mais de RAM e
++            // enche a placa: o driver da AMD caiu em 2 de 2 testes de velocidade
 +            Backend::Vulkan if polaris => vec![processador],
 +            Backend::Vulkan if cabe_na_ram => vec![presos, processador],
 +            _ => vec![processador, placa],
