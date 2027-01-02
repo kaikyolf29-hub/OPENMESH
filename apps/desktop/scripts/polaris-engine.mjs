@@ -35,7 +35,8 @@ async function vulkanSdk() {
   // copy_only leaves the registry and the PATH alone.
   const options = ["--accept-licenses", "--default-answer", "--confirm-command", "install", "copy_only=1"];
   execFileSync(installer, ["--root", root, ...options], { stdio: "inherit" });
-  await rm(installer);
+  // Windows can hold the file for a moment after the installer exits; rm only retries when recursive.
+  await rm(installer, { recursive: true, maxRetries: 10, retryDelay: 500 });
   return root;
 }
 

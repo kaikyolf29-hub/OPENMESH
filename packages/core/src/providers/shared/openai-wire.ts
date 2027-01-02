@@ -28,7 +28,7 @@ export type OpenAIContentPart =
   | { type: "text"; text: string }
   | { type: "image_url"; image_url: { url: string; detail?: "low" | "high" | "auto" } }
   | { type: "input_audio"; input_audio: { data: string; format: "wav" | "mp3" } }
-  /** Local engine only: https://github.com/ggml-org/llama.cpp/blob/b13435/tools/server/README.md */
+  /** Local engine only: https://github.com/ggml-org/llama.cpp/blob/b13895/tools/server/README.md */
   | { type: "input_video"; input_video: { data: string } }
   /** https://developers.openai.com/api/docs/guides/file-inputs (Chat Completions takes PDFs here). */
   | { type: "file"; file: { file_data?: string; file_id?: string; filename?: string } };
